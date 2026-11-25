@@ -16,7 +16,6 @@ const { Transport } = require("../lib/transport/tcp");
 const { Stream } = require("stream");
 const EventEmitter = require("events");
 const permissions = require("../lib/core/permissions");
-const posix = require("../build/Release/posix");
 
 if (!global["SHINY_SERVER_VERSION"]) {
   global["SHINY_SERVER_VERSION"] = "0.0.0.0";
@@ -266,7 +265,7 @@ async function createBaselineInput() {
   const pw = {
     uid: process.getuid(),
     gid: process.getgid(),
-    home: posix.getpwuid(process.getuid()).home,
+    home: os.userInfo().homedir,
   };
 
   const endpoint = await new Transport().alloc_p();
@@ -328,7 +327,7 @@ function expectedSpawnRParams(appSpec, pw) {
         cwd: appSpec.appDir,
         stdio: ["pipe", "pipe", "pipe"],
         env: map.compact({
-          HOME: posix.getpwuid(process.getuid()).home,
+          HOME: os.userInfo().homedir,
           LANG: process.env["LANG"],
           PATH: process.env["PATH"],
         }),
@@ -388,7 +387,20 @@ describe("app-worker", () => {
       home: "/home/someone_else",
     };
 
-    await testLaunchWorker_p(appSpec, logFilePath, pw, endpoint, workerId);
+    // Chowning the user's bookmark dir to someone else needs root; stub it.
+    const chown = sinon.stub().resolves();
+    const restore = app_worker.__set__(
+      "fs_promises",
+      Object.assign(Object.create(null), app_worker.__get__("fs_promises"), {
+        chown,
+      })
+    );
+    try {
+      await testLaunchWorker_p(appSpec, logFilePath, pw, endpoint, workerId);
+    } finally {
+      restore();
+    }
+    assert(chown.calledWith(sinon.match(/someone_else$/), 1111, 1112));
   });
 
   it("fails to launch when user is missing", async () => {
@@ -470,5 +482,64 @@ describe("app-worker", () => {
         "unexpected error message: " + ex.message
       );
     }
+  });
+
+  describe("user bookmark state dir ownership", () => {
+    // chown can't succeed for another user when testing as non-root, so stub
+    // it; everything else uses the real filesystem.
+    const realFsPromises = app_worker.__get__("fs_promises");
+    let chown;
+    let restore;
+
+    beforeEach(() => {
+      chown = sinon.stub().resolves();
+      restore = app_worker.__set__(
+        "fs_promises",
+        Object.assign(Object.create(null), realFsPromises, { chown })
+      );
+    });
+
+    afterEach(() => {
+      restore();
+    });
+
+    it("chowns it to the already-resolved user", async () => {
+      const { appSpec, pw, endpoint, logFilePath, workerId } =
+        await createBaselineInput();
+      const userDir = path.join(
+        appSpec.settings.appDefaults.bookmarkStateDir,
+        appSpec.runAs
+      );
+
+      await testLaunchWorker_p(appSpec, logFilePath, pw, endpoint, workerId);
+
+      assert(chown.calledOnce, "expected exactly one chown");
+      assert.deepStrictEqual(chown.firstCall.args, [userDir, pw.uid, pw.gid]);
+    });
+
+    it("removes it and fails the launch if chown fails, so a later launch retries", async () => {
+      const { appSpec, pw, endpoint, logFilePath, workerId } =
+        await createBaselineInput();
+      const userDir = path.join(
+        appSpec.settings.appDefaults.bookmarkStateDir,
+        appSpec.runAs
+      );
+      const err = Object.assign(new Error("EPERM: operation not permitted"),
+        { code: "EPERM" });
+      chown.rejects(err);
+
+      await assert.rejects(
+        testLaunchWorker_p(appSpec, logFilePath, pw, endpoint, workerId, false),
+        /EPERM/
+      );
+      await assert.rejects(fs.access(userDir), { code: "ENOENT" });
+      assert.strictEqual(mock_spawn.callCount, 0, "R should not have been launched");
+
+      // Once chown works again, the next launch creates and chowns the dir.
+      chown.reset();
+      chown.resolves();
+      await testLaunchWorker_p(appSpec, logFilePath, pw, endpoint, workerId);
+      assert.deepStrictEqual(chown.firstCall.args, [userDir, pw.uid, pw.gid]);
+    });
   });
 });

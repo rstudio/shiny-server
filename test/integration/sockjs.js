@@ -28,6 +28,9 @@ var testServer = require('../support/server');
 var testConfig = require('../support/config');
 var sockjsClient = require('../support/sockjs-client');
 var errorcode = require('../../lib/proxy/errorcode');
+var DirectoryRouter = require('../../lib/router/directory-router');
+var Q = require('q');
+var sinon = require('sinon');
 
 var APP_FILES = {
   'site/myapp/server.R': '# not actually run\n',
@@ -345,6 +348,45 @@ describe('sockjs', function() {
           assert.strictEqual(r.status, 200);
           assert.strictEqual(upgrades(server).length, 0);
         });
+      });
+    });
+  });
+
+  describe('when a router rejects', function() {
+    // Routers can fail for operational reasons -- UserDirsRouter rejects when
+    // an account lookup times out. That router needs root, so stand in for it
+    // by making the site_dir router reject. Before sockjs.js handled the
+    // rejection, .done() rethrew it and lib/main.js shut the server down.
+    var stub;
+
+    beforeEach(function() {
+      stub = sinon.stub(DirectoryRouter.prototype, 'getAppSpec_p')
+        .callsFake(function() {
+          return Q.reject(new Error('account lookup timed out'));
+        });
+      return start_p();
+    });
+
+    afterEach(function() {
+      if (DirectoryRouter.prototype.getAppSpec_p === stub)
+        stub.restore();
+    });
+
+    it('closes the channel and leaves the server running', function() {
+      return sockjsClient.connect_p(server.port, '/myapp/').then(function(conn) {
+        track(conn);
+        conn.send('0|o|');
+        return readUntil_p(conn, parseChannelClose);
+      })
+      .then(function() {
+        assert.ok(stub.called, 'expected the stubbed router to be consulted');
+        // /ping is itself routed, so let it through before checking liveness.
+        stub.restore();
+        return server.get_p('/ping');
+      })
+      .then(function(r) {
+        assert.strictEqual(r.status, 200);
+        assert.strictEqual(upgrades(server).length, 0);
       });
     });
   });
