@@ -29,7 +29,6 @@ import split = require("split");
 var map = require("../core/map");
 var paths = require("../core/paths");
 var permissions = require("../core/permissions");
-var userDb = require("../core/user-db");
 import { Endpoint } from "../transport/tcp";
 import { AppSpec } from "./app-spec";
 import * as python from "../core/python";
@@ -156,7 +155,7 @@ export function launchWorker_p(
       endpoint,
       logStream,
       workerId,
-      pw.home!
+      pw
     );
 
     return worker;
@@ -251,11 +250,12 @@ async function createLogFile(
 
 /**
  * Creates the top-level (system) bookmark state directory, then the user's
- * bookmark state directory, and then the app's bookmark state directory.
+ * bookmark state directory, owned by `pw`.
  */
 async function createBookmarkStateDirectory(
   bookmarkStateDir: string,
-  username: string
+  username: string,
+  pw: Passwd
 ): Promise<void> {
   if (bookmarkStateDir === null || bookmarkStateDir === "") {
     return;
@@ -264,7 +264,7 @@ async function createBookmarkStateDirectory(
   async function createDir(
     dir: string,
     mode: string,
-    username?: string,
+    owner?: Passwd,
     label?: string
   ): Promise<void> {
     if (label) {
@@ -275,34 +275,44 @@ async function createBookmarkStateDirectory(
 
     try {
       await fs_promises.mkdir(dir, mode);
-      logger.info(`created ${label}bookmark state directory: ${dir}`);
-
-      if (typeof username === "string") {
-        var pw = await userDb.lookupUser_p(username);
-        if (!pw) throw new Error("User " + username + " does not exist");
-        await fs_promises.chown(dir, pw.uid, pw.gid);
-      }
-    } catch (ex) {
-      try {
-        const stat = await fs_promises.stat(dir);
-        if (!stat.isDirectory()) {
-          logger.error(
-            `${label}bookmark state directory existed, was a file: ${dir}`
-          );
-        }
+    } catch (ex: any) {
+      if (ex.code === "EEXIST") {
         // We couldn't create it because it already existed--that's fine.
+        try {
+          const stat = await fs_promises.stat(dir);
+          if (!stat.isDirectory()) {
+            logger.error(
+              `${label}bookmark state directory existed, was a file: ${dir}`
+            );
+          }
+        } catch {}
         return;
-      } catch {}
-
+      }
       logger.error(`Failed to create ${label}bookmark state directory: ${dir}`);
       throw ex;
+    }
+    logger.info(`created ${label}bookmark state directory: ${dir}`);
+
+    if (owner) {
+      try {
+        await fs_promises.chown(dir, owner.uid, owner.gid);
+      } catch (ex) {
+        logger.error(
+          `Failed to set owner of ${label}bookmark state directory: ${dir}`
+        );
+        // Don't leave the directory behind with the wrong owner: later
+        // launches would see EEXIST and never retry the chown, leaving it
+        // permanently inaccessible to the user.
+        await fs_promises.rmdir(dir).catch(() => {});
+        throw ex;
+      }
     }
   }
 
   var userBookmarkStateDir = path.join(bookmarkStateDir, username);
 
   await createDir(bookmarkStateDir, "711");
-  await createDir(userBookmarkStateDir, "700", username, "user");
+  await createDir(userBookmarkStateDir, "700", pw, "user");
 }
 
 async function createAppWorker(
@@ -310,8 +320,9 @@ async function createAppWorker(
   endpoint: Endpoint,
   logStream: fs.WriteStream | string,
   workerId: string,
-  home: string
+  pw: Passwd
 ): Promise<AppWorker> {
+  const home = pw.home!;
   // Spawn worker process via su, to ensure proper setgid, initgroups, setuid,
   // etc. are called correctly.
   //
@@ -386,7 +397,8 @@ async function createAppWorker(
 
     await createBookmarkStateDirectory(
       appSpec.settings.appDefaults.bookmarkStateDir,
-      appSpec.runAs as string
+      appSpec.runAs as string,
+      pw
     );
 
     const proc = child_process.spawn(spawnSpec.command, spawnSpec.args, {

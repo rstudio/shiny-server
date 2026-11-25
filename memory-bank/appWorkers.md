@@ -293,8 +293,13 @@ user, since the server may not be able to unlink it otherwise.
 ## Bookmark state directories
 
 Before spawning, `createBookmarkStateDirectory`
-(`lib/worker/app-worker.ts:256`) creates `<bookmarkStateDir>` with mode `711` and
-`<bookmarkStateDir>/<username>` with mode `700`, chowned to the user. The
+(`lib/worker/app-worker.ts:255`) creates `<bookmarkStateDir>` with mode `711` and
+`<bookmarkStateDir>/<username>` with mode `700`, chowned to the user. It chowns
+with the `pw` that `launchWorker_p` was handed rather than looking the account
+up again, and only `EEXIST` from `mkdir` counts as "already there". If the
+`chown` fails, the freshly made user directory is removed and the launch
+rejects: leaving it root-owned would be permanent, because later launches see
+`EEXIST` and never retry the `chown` (`test/app-worker.js:520`). The
 per-app subdirectory (`<basename>-<md5 of appDir>`) is created lazily by R inside
 the `save.interface` callback (`R/SockJSAdapter.R:55-72`). Default is
 `/var/lib/shiny-server/bookmarks` (`lib/router/config-router-util.js:61`).
