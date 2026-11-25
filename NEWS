@@ -8,9 +8,6 @@ shiny-server 1.5.25
   concurrent connections, so it presented as a rare, flaky connect that a
   retry usually resolved. (#609)
 
-shiny-server 1.5.24
---------------------------------------------------------------------------------
-
 * Removed the `posix` native Node addon (and with it the node-gyp build and
   the `nan` dependency). User, group, and group-membership lookups are now
   performed with platform account utilities, which remain aware of
@@ -22,6 +19,9 @@ shiny-server 1.5.24
   before: manually running an old and a new server against the same pidfile at
   the same time is unsupported (package upgrades, which stop the old service
   first, are unaffected).
+
+shiny-server 1.5.24
+--------------------------------------------------------------------------------
 
 * Upgraded the bundled Node.js from v20.17.0 to v24.22.1.
 
