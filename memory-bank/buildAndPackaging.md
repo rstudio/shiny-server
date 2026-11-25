@@ -42,8 +42,15 @@ called from it. The order matters and is non-obvious:
 6. `cpack -G DEB|RPM` (`packaging/make-package.sh:68`) — *this* is what
    actually copies the tree into the package, which is why steps 4-5 must
    precede it.
-7. Re-installs devDependencies afterwards so the workspace is usable for tests
-   (`packaging/make-package.sh:71`).
+7. Checks the package's file list for leftovers of the removed `posix`
+   node-gyp addon (`binding.gyp`, `build/Release/posix.node`,
+   `node_modules/nan/`) and fails if any are present
+   (`packaging/make-package.sh:70`). The package is found by the exact
+   `CPACK_PACKAGE_FILE_NAME` in the freshly generated `CPackConfig.cmake`, not
+   by globbing: `packaging/build/` survives between runs, so a glob could pick
+   an older version's package.
+8. Re-installs devDependencies afterwards so the workspace is usable for tests
+   (`packaging/make-package.sh:98`).
 
 So: CMake compiles almost nothing. It is used as a **staging and packaging
 engine**, plus a tiny C++ build.

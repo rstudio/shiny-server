@@ -68,7 +68,20 @@ popd
 "$CPACK" -G "$GENERATOR"
 
 # Verify the payload does not carry the removed node-gyp addon artifacts.
-PACKAGE_FILE=`ls shiny-server*.deb shiny-server*.rpm 2>/dev/null | head -1`
+# Check the package this run just produced, by its exact name. build/ is kept
+# between runs, so globbing could pick up an older version's package instead.
+PACKAGE_BASENAME=`sed -n 's/^set(CPACK_PACKAGE_FILE_NAME "\(.*\)")$/\1/p' CPackConfig.cmake`
+if [ "$GENERATOR" == "DEB" ]
+then
+	PACKAGE_FILE="$PACKAGE_BASENAME.deb"
+else
+	PACKAGE_FILE="$PACKAGE_BASENAME.rpm"
+fi
+if [ -z "$PACKAGE_BASENAME" ] || [ ! -f "$PACKAGE_FILE" ]
+then
+	echo "ERROR: expected package not found: $PACKAGE_FILE" >&2
+	exit 1
+fi
 if [ "$GENERATOR" == "DEB" ]
 then
 	PAYLOAD=`dpkg-deb -c "$PACKAGE_FILE"`
