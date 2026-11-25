@@ -97,6 +97,12 @@ routers and `_.compact`s falsy entries, so conditional routers can be passed
 inline. It delegates to `getFirstAppSpec_p` → `qutil.forEachPromise_p`
 (`lib/core/qutil.js:91`), which walks serially and stops at the first truthy
 result — including `true`. A rejection from any router rejects the whole chain.
+Both callers must handle that rejection: `UserDirsRouter` rejects on an
+operational account-lookup failure (e.g. a `getent` timeout). `lib/proxy/http.js`
+turns it into an error response, and `lib/proxy/sockjs.js:97` logs it and closes
+just that channel. Without the latter, `.done()` would rethrow and `lib/main.js`
+would shut the whole server down (`test/integration/sockjs.js`, "when a router
+rejects").
 
 ## ConfigRouter: servers → locations
 
