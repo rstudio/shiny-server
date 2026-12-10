@@ -63,7 +63,7 @@ lines into the spec output; `SHINY_LOG_LEVEL=OFF npm test` silences that noise.
 
 ## Current real state of `npm test`
 
-**329 passing, 0 failing, ~5s** on `master` as of 2026-10-27 (macOS, Node v24.22.1).
+**329 passing, 0 failing, ~5s** on `master` as of 2026-10-27 (macOS).
 `npm run test:r` adds 8 more and takes about a second once R is warm.
 
 The macOS-only `test/app-worker.js` failure (the `/blah` mkdir case returns `EROFS`
@@ -74,7 +74,7 @@ rather than `EACCES` on darwin) is fixed — the assertion now accepts either er
   transitively. If your shell's `node` is not ABI-compatible with whatever built
   `build/Release/`, mocha dies before running a single test with
   `ERR_DLOPEN_FAILED ... NODE_MODULE_VERSION`. Run tests with a Node matching
-  `.nvmrc` (currently v24.22.1), or `npm rebuild` against the Node you're using.
+  `.nvmrc`, or `npm rebuild` against the Node you're using.
   `nan` and `.nvmrc` move together for this reason: `nan` 2.20 does not compile
   against Node 24's V8 headers, so bumping one without the other fails in
   node-gyp before a single test runs.
