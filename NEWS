@@ -4,6 +4,15 @@ shiny-server 1.5.25
 * Upgraded the bundled Node.js from v24.22.1 to v24.23.0. This picks up the
   security fixes from v24.22.3.
 
+* Upgraded the npm dependencies to their latest releases, including
+  faye-websocket 0.11 -> 0.12 and mocha 11 -> 12. This clears every known
+  advisory, runtime and development alike, among them critical ones in
+  websocket-driver, which handles all WebSocket traffic, and cross-spawn.
+
+* npm now installs only package versions that have been published for at
+  least 7 days (`min-release-age` in a new `.npmrc`), so a compromised or broken
+  release has time to be caught and pulled before it reaches a build.
+
 * Fixed a long-standing bug where an occasional client was dropped immediately
   after connecting (SockJS close code 2010, "Another connection still open").
   This only affected clients on HTTP fallback transports (e.g., xhr-polling)

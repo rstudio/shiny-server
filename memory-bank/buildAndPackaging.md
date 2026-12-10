@@ -119,6 +119,16 @@ startup with a NODE_MODULE_VERSION mismatch. `.nvmrc` exists mostly so
 `install-node.sh` has a single source of truth; a developer who `nvm use`s it
 gets an ABI-compatible local Node as a bonus, not as the supported path.
 
+**`bin/npm` alone does not isolate scripts.** npm itself runs under the
+vendored node, but whatever it launches (`npm test`'s mocha, node-gyp during
+`npm ci`/`npm install`, lifecycle scripts) resolves `node` from `PATH`.
+Verified 2026-12-10: with nvm's v22 first on `PATH`, `bin/npm ci` built
+`posix.node` for ABI 127, and `bin/npm test` ran under Node 22. That failed
+`test/url-util.js`, because DEP0169 is only a runtime warning on Node 24.
+Either put `ext/node/bin` first on `PATH` as well, or `nvm use` (the
+maintainer's habit for console work), which gives the same Node and the same
+bundled npm.
+
 ## Vendored pandoc
 
 `external/pandoc/CMakeLists.txt` downloads `pandoc` and `pandoc-citeproc`

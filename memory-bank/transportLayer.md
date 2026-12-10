@@ -167,6 +167,12 @@ which differs from the `0733` the code actually creates.
 dials, so the host/port in the URL may be ignored; but this would need fixing
 (or at least verifying) before the transport could be trusted again.
 
+Worse since faye-websocket 0.12 (2026-12-10): neither 0.11 nor 0.12 reads a
+top-level `socketPath` option (only `options.net`, and it then sets host/port
+from the URL anyway). And 0.12's websocket-driver 0.8 parses the URL with WHATWG
+`new URL()`, which **throws** on the `:undefined` port where `url.parse`
+tolerated it. Reviving this transport means rewriting `createWebSocketClient`.
+
 ## How the worker learns its address
 
 The address is **not** passed on the command line. `lib/worker/app-worker.ts:317-319`
