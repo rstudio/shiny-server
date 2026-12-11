@@ -1,6 +1,6 @@
 ---
 title: Proxy Layer
-description: How Shiny Server moves bytes between browsers and worker processes — ShinyProxy/http-proxy-3 for plain HTTP, the SockJS server (native WebSocket + XHR/streaming/polling fallbacks) relayed to workers as faye-websocket clients, the robust-sockjs reconnection state machine, the multiplex channel protocol, SockJS close codes in errorcode.js, connection accounting (acquire/release of http/sock/pending), injected headers (shiny-shared-secret, x-frame-options), and the error pages users see.
+description: How Shiny Server moves bytes between browsers and worker processes — ShinyProxy/http-proxy-3 for plain HTTP, the SockJS server (native WebSocket + XHR/streaming/polling fallbacks) relayed to workers as faye-websocket clients, the __token__ connection tokens that stop cross-site WebSocket hijacking, the robust-sockjs reconnection state machine, the multiplex channel protocol, SockJS close codes in errorcode.js, connection accounting (acquire/release of http/sock/pending), injected headers (shiny-shared-secret, x-frame-options), and the error pages users see.
 ---
 
 # Proxy Layer
@@ -234,13 +234,15 @@ heartbeat/disconnect delays are config-driven. Two entry points into the same se
 the express middleware (`lib/server-init.js`, returns truthy if it handled the
 request) and the `upgrade` handler (`lib/server-init.js`).
 
-The SockJS `prefix` is the regex `.*/__sockjs__(?:/[no]=\w+)?`
-(`lib/proxy/sockjs.js:42`) — deliberately greedy, so *any* URL containing
+The SockJS `prefix` is the regex `.*/__sockjs__(?:/[no]=\w+)?(?:/t=\w+)?`
+(`lib/proxy/sockjs.js`) — deliberately greedy, so *any* URL containing
 `/__sockjs__` anywhere is captured regardless of which app prefix or path params
 precede it. Defaults: heartbeat 25s, disconnect delay 5s
 (`lib/proxy/sockjs.js:26-33`, matching `lib/router/config-router.js:121-129`).
 
-The optional robust-session group in that prefix must stay **non-capturing**.
+The optional robust-session and token groups in that prefix must stay
+**non-capturing**, and in that order: shiny-server-client sorts its path params
+`n, o, t, w, s` (`shiny-server-client/lib/sockjs.js`).
 SockJS appends its own numbered capture groups (server number, then session id)
 to the prefix when it builds its route regexes and reads the matches back
 positionally, so a capturing group here shifts every later group by one and the
@@ -282,6 +284,84 @@ to the still-live `RobustConn`, which is the entire point of the design.
   client asked for a robust connection, close with `ACCESS_DENIED`
   (`:85-89`). (The primary enforcement is client-side, via the `reconnect` flag passed
   to the worker at spawn.)
+
+### Connection tokens (`lib/proxy/sockjs-token.js`)
+
+**The threat.** Browsers apply no same-origin policy to WebSockets, and the
+SockJS HTTP transports are no better: sockjs-node reflects any `Origin` into
+`Access-Control-Allow-Origin` with credentials allowed, its send requests are
+CORS "simple" requests, and the JSONP/htmlfile/iframe transports never send a
+checkable `Origin` at all. So without a check, a page on any site can open a
+Shiny session as the visitor (cookies, intranet/loopback reach). The app
+itself can't check, because the worker-side WebSocket is a fresh connection
+with no browser `Origin`.
+
+**The defense** is the one the now-discontinued Shiny Server Pro used from
+2013 on (its `lib/auth/token-manager.js`): a CSRF-style token in the SockJS URL.
+
+1. The page (`preShinyInit({..., token:true})`, injected by
+   `R/SockJSAdapter.R` and `python/SockJSAdapter.py`) makes shiny-server-client
+   GET `__token__` relative to the app page, via `jQuery.ajax`
+   (`shiny-server-client/lib/decorators/token.js`), before **every** connection
+   attempt, reconnects included.
+2. It adds the token as the `t=` path param.
+3. `sockjsServer.on('connection')` verifies `t` on every physical connection,
+   *before* `robustify`, and closes with `ACCESS_DENIED` (4500, no reconnect)
+   otherwise. Multiplex channels inherit the physical connection's verdict, and
+   may only reach the physical connection's own app (see multiplex below).
+   Once verified, the `t=` segment is cut out of `conn.url`, so no later log
+   line (trace, `Websocket 404`, …) can print a token; nothing downstream reads
+   it.
+
+Another origin can make the browser send the `__token__` GET but can't read the
+answer: no CORS headers, `nosniff` (so `<script src>` won't run it), `no-store`.
+Because the token is in the URL path, every transport is covered alike, and
+nothing depends on `Host`/`X-Forwarded-Host`, so reverse proxies need no change.
+
+Design choices that differ from Pro's:
+
+- **Bound to a directory.** The HMAC covers the raw URL directory the token was
+  fetched from (`/docs/__token__` → `/docs/`), and verification compares it
+  exactly with the part of `conn.url` before the first `/__sockjs__/`. Without
+  this, anyone who can reach *some* path (one a fronting proxy leaves open)
+  could mint a token and hand it to a visitor whose browser can reach a guarded
+  path. A real client always matches: it resolves `__token__` against the page
+  and builds its SockJS URL from `location.pathname`'s directory, both the same
+  directory (checked in headless Chrome for Shiny, Python, `.Rmd` at a
+  non-index name and in a subdirectory, `shiny_prerendered`, and `.qmd`). A
+  page with a `<base href>` elsewhere would break this; none of those emit one.
+- **Stateless.** `<expiry hex>_<HMAC-SHA256(expiry, dir)>` under a per-process random
+  secret, so minting floods cost no memory. One `TokenIssuer` per process, not
+  per config load, so a SIGHUP doesn't invalidate tokens in flight. A process
+  restart does, harmlessly: clients fetch a new token on reconnect.
+- **Optional shared secret across instances** (`sockjs_token_secret_file`).
+  Without it, several instances behind a load balancer without sticky sessions
+  refuse each other's tokens whenever `__token__` and the SockJS connection
+  land on different instances (4500, which the client does not retry). Most
+  apps need stickiness anyway (downloads, uploads, server-side DT and robust
+  resume all depend on the session's R process, which lives on one instance),
+  but WebSocket-only apps without those worked unsticky before tokens, so the
+  directive keeps them working. `ConfigRouter` reads the file on every config
+  load (trimmed, at least 32 bytes) and `loadConfig_p` hands it to
+  `TokenIssuer.setSecret`; null reverts to the per-process secret. A failed
+  read fails the load, so a bad SIGHUP keeps the old secret. Pro never had
+  this: its tokens lived in a per-process table.
+- **Reusable until expiry (30s)**, as Pro's were in practice
+  (`expireOnUse` false): SockJS can open more than one session while falling
+  back between transports.
+- The refusal happens *after* sockjs-node has created its transport session, so
+  the attacker still gets an `o` frame, then `c[4500,...]`; nothing reaches
+  routing or a worker.
+
+Not covered: DNS rebinding (the attacker's page becomes same-origin and can
+fetch a token), and the token still appears in the HTTP access log (morgan)
+for XHR transports, deliberately: it expires in 30s and only works in its
+directory, and redacting would mean changing a log format admins parse.
+
+Test trap: sockjs-node keeps its session table in a **module-level** variable,
+so it outlives each test's server; reuse a fixed session id across tests and you
+attach to a closed session an earlier test left behind
+(`test/integration/sockjs-token.js` uses random ids for this reason).
 
 ### Worker death → browser
 
@@ -384,7 +464,15 @@ at `:158`. Ids are decimal, unique only within one `MultiplexSocket`.
   HTTP URLs but can't see inside the WebSocket payload, so absolute URLs would break.
   Empty payload means "use the physical connection's URL" (that's the primary
   channel). Otherwise the server strips `/__sockjs__/…` from the parent URL and
-  `path.join`s (`:79-83`).
+  `path.join`s (`:79-83`). The result can name any path (`../other/`), so
+  `lib/proxy/sockjs.js` (`routesToSameApp_p`) refuses a channel with
+  `ACCESS_DENIED` unless it routes to the same app (`AppSpec.getKey()`) as the
+  physical connection's URL. A fronting proxy only sees the physical URL, so
+  without this a client let through to one path could reach every app. Subapps
+  pass: shiny's `addSubApp()` gives iframes a relative `app<hex>/?w=&__subapp__=1`,
+  served by the page's own worker. A plain "stays under the connection's
+  directory" check would not be enough: a connection at a non-app `/apps/` could
+  still open `secret/`.
 - `m` — channel message.
 - `c` — close; data is `JSON.stringify({code, reason})`.
 

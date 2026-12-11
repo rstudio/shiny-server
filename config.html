@@ -715,6 +715,38 @@
           </p>
         </li>
         <li>
+          <h3 class="code"><a name="sockjs_token_secret_file"></a>sockjs_token_secret_file</h3>
+          <p class="desc">A file holding the secret that signs the short-lived tokens app pages fetch before connecting. Set this only if you run several Shiny Server instances behind a load balancer without sticky sessions: give every instance the same file, so a token fetched from one instance is accepted by another. Without it, each instance makes up its own secret when it starts, and connections fail whenever a page's token and its connection reach different instances. Generate the secret with <code>openssl rand -hex 32</code> (at least 32 characters; whitespace around it is ignored), and make the file readable only by the user the shiny-server process itself runs as (usually root), never by a <a class="code" href="#run_as">run_as</a> user, since any app that could read the secret could forge tokens. Use it only for the instances behind one load balancer: a token fetched from any of them works on all of them. Changes take effect on reload; to rotate the secret, update the file on every instance and reload them together, since instances with different secrets refuse each other's tokens.</p>
+            <table class="params">
+              <colgroup>
+                <col style="width: 105px"></col>
+                <col style="width: 90px"></col>
+                <col style="width: 90px"></col>
+                <col></col>
+                <col style="width: 90px"></col>
+              </colgroup>
+              <tr>
+                <th>Parameter</th>
+                <th>Data type</th>
+                <th>Type</th>
+                <th>Description</th>
+                <th>Default</th>
+              </tr>
+                <tr>
+                  <td>path</td>
+                  <td>Path</td>
+                  <td>required</td>
+                  <td>The path to the secret file.</td>
+                  <td></td>
+                </tr>
+            </table>
+
+          <p>
+            <label>Applies to:</label> Top-level<br/>
+            <label>Inheritable:</label> Yes<br/>
+          </p>
+        </li>
+        <li>
           <h3 class="code"><a name="simple_scheduler"></a>simple_scheduler</h3>
           <p class="desc">A basic scheduler which will spawn one single-threaded R worker for each application. If no scheduler is specified, this is the default scheduler.</p>
             <table class="params">

@@ -128,7 +128,7 @@ class ShinyInjectHeadMiddleware:
 
         self.script = """  <script src="__assets__/sockjs.min.js"></script>
     <script src="__assets__/shiny-server-client.min.js"></script>
-    <script>preShinyInit({{reconnect:{0},disableProtocols:[{1}]}});</script>
+    <script>preShinyInit({{reconnect:{0},disableProtocols:[{1}],token:true}});</script>
     <link rel="stylesheet" type="text/css" href="__assets__/shiny-server.css">{2}
   </head>
         """.format(
