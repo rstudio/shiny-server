@@ -15,7 +15,7 @@ The `memory-bank/` directory contains architectural documentation, with YAML fro
 - `projectbrief.md` — What Shiny Server is, deployment model, subsystem map, maintenance posture. **Read first when orienting.**
 - `requestLifecycle.md` — The spine document: startup order, middleware stack, and the end-to-end dispatch of HTTP / WebSocket / SockJS requests. Read this when you need the whole story rather than one layer.
 - `systemPatterns.md` — Code conventions: the IIFE prototype block, inheritance styles, the global `logger`, Q and the `_p` suffix, the "commit the compiled `.js`" rule. **Read before writing or reviewing code in `lib/`.**
-- `techContext.md` — Dependency set and pinned forks, shrinkwrap policy, license compliance, TypeScript adoption, Node version pinning, day-to-day commands.
+- `techContext.md` — Dependency set and pinned forks, shrinkwrap policy, license compliance, Node version pinning, `.npmrc` release age, the `overrides` that keep `npm audit` at zero, npm traps. Read before adding, upgrading or auditing a dependency.
 - `configSystem.md` — The bespoke config language: lexer, parser, schema, inheritance, per-app overlays, adding a directive.
 - `routerChain.md` — URL → `AppSpec` resolution, the router wrapper stack, `AppSpec.getKey()` and scheduler pooling.
 - `proxyLayer.md` — `ShinyProxy`, the three traffic paths, connection accounting, SockJS robustness and multiplexing.
@@ -83,6 +83,11 @@ npm run dev          # nodemon against dev/shiny-server.conf, port 3838
 > ```
 >
 > `/r-hello/` is unaffected — it needs only R and the `shiny` package.
+>
+> This is deliberately not automated (no `predev` hook, no `uv run` in the
+> server): `uv run` creates and populates a missing venv on the fly, which would
+> put network access and package installation into a running server's request
+> path, as the `run_as` user. Provisioning stays the operator's job.
 
 > **Node ABI gotcha.** `build/Release/posix.node` is a native addon compiled against the Node version in `.nvmrc`. If your ambient `node` is a different major version, *everything* fails immediately with `ERR_DLOPEN_FAILED` / `NODE_MODULE_VERSION` mismatch — including `npm test`. Either `nvm use`, or prefix with the vendored runtime: `PATH="$PWD/ext/node/bin:$PATH" npm test`.
 

@@ -1,6 +1,6 @@
 ---
 title: Core Utilities
-description: Inventory and rationale for the shared helper modules under lib/core/ and lib/events/ — Q promise idioms in qutil.js (serialized, forEachPromise_p, map_p, wrap, the .eat() monkeypatch), null-prototype maps, fsutil, paths, permissions, iputil (ip-address v9), url-util, re-quote, shutdown, connect-util, python venv resolution, SimpleEventBus, and lib/globals.d.ts. Read this before writing a new helper, when tracing a Q promise chain, or when touching the graceful-shutdown or vacantSched event protocols.
+description: Inventory and rationale for the shared helper modules under lib/core/ and lib/events/ — Q promise idioms in qutil.js (serialized, forEachPromise_p, map_p, wrap, the .eat() monkeypatch), null-prototype maps, fsutil, paths, permissions, iputil (wraps ip-address), url-util, re-quote, shutdown, connect-util, python venv resolution, SimpleEventBus, and lib/globals.d.ts. Read this before writing a new helper, when tracing a Q promise chain, or when touching the graceful-shutdown or vacantSched event protocols.
 ---
 
 # Core Utilities
@@ -191,7 +191,7 @@ spawn in a user switch).
 
 ## `lib/core/iputil.js`
 
-Wraps the `ip-address` package (currently **v10**, `package.json:26`). Exists
+Wraps the `ip-address` package. Exists
 because IPv6 comparison is not string comparison.
 
 - `isValid(addr)` (`:32`), `isWildcard(addr)` (`:18`), `hasZone(addr)` (`:57`),
