@@ -23,3 +23,5 @@ __pycache__/
 !.agents/skills/
 .agents/skills/*
 !.agents/skills/memory-bank/
+!.agents/skills/update-deps/
+!.agents/skills/upgrade-node/
