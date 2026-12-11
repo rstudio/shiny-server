@@ -17,15 +17,16 @@ changes exactly two tracked files: `.nvmrc` and `NEWS`. Everything else
 
 Every step here is agent-doable. There are no human-only steps.
 
-Throughout, run Node and npm through the vendored runtime:
+The maintainer runs `nvm use` before any `npm` or `node` command, and so
+should you. Each Bash call is a fresh shell, so prefix every npm/node command:
 
 ```bash
-export PATH="$PWD/ext/node/bin:$PATH"
+source ~/.nvm/nvm.sh >/dev/null && nvm use >/dev/null && <command>
 ```
 
-`ext/node` ships without npm (`install-node.sh` deletes it), so `npm` resolves
-to the ambient install. It still runs under the vendored `node` because of its
-`#!/usr/bin/env node` shebang. That is intended.
+`nvm use` reads `.nvmrc`, so after step 3 it selects the *new* version. Don't
+rely on `bin/npm` alone: scripts it launches (node-gyp, mocha) use whatever
+`node` is on `PATH`, which builds `posix.node` for the wrong ABI.
 
 ## 0. Preconditions
 
@@ -75,19 +76,24 @@ Write the target version with its leading `v` and a trailing newline:
 printf 'vX.Y.Z\n' > .nvmrc
 ```
 
-## 4. Install the vendored Node
+## 4. Install the new Node, twice
 
 ```bash
 ./external/node/install-node.sh
 ext/node/bin/node --version   # must print the target version
+source ~/.nvm/nvm.sh && nvm install && nvm use
+node --version                # must print the target version
 ```
 
-It downloads the official tarball from nodejs.org into `ext/node` (needs `wget`).
+Both are needed. `install-node.sh` puts the official tarball in `ext/node`
+(needs `wget`); that copy is what ships, and what `bin/node`, `bin/npm` and
+`tools/preflight.sh` use. `nvm install` (which reads `.nvmrc`) adds the same
+version to nvm for console use; it is a no-op if nvm already has it.
 
 ## 5. `npm install` under the new Node (required)
 
 ```bash
-npm install
+source ~/.nvm/nvm.sh >/dev/null && nvm use >/dev/null && npm install
 ```
 
 This step is required, not optional. The root `binding.gyp` makes npm
@@ -98,12 +104,12 @@ call node-gyp directly; `npm install` is the supported route.
 - `npm-shrinkwrap.json` should be unchanged. If it changes, stop and show
   the user the diff before going on.
 - `npm audit` findings are out of scope for this skill. Report the count in
-  the PR, but don't fix them here.
+  the PR, but don't fix them here; that's the `update-deps` skill.
 
 ## 6. Run the test suite
 
 ```bash
-npm test
+source ~/.nvm/nvm.sh >/dev/null && nvm use >/dev/null && npm test
 ```
 
 All tests must pass. Record the passing count for the commit and PR.
@@ -169,8 +175,8 @@ gh pr create --repo rstudio/shiny-server --base master \
 ## Out of scope: major-version bumps
 
 A major bump (e.g. 24 -> 26) changes `NODE_MODULE_VERSION`, and usually needs
-a `nan` upgrade in lockstep (see `memory-bank/techContext.md`, "Node version
-policy"). It may also need `engines` in `package.json` and dependency work.
+a `nan` upgrade in lockstep (see the "Node version" section of
+`memory-bank/techContext.md`). It may also need `engines` in `package.json` and dependency work.
 Tell the user it's out of scope, and don't use this skill for it.
 
 ## Keeping this skill current
