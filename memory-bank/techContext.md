@@ -13,6 +13,8 @@ This doc covers the dependency set and the rules around it. Code conventions
 It deliberately records *why* and *when*, not current version numbers.
 `package.json`, `npm-shrinkwrap.json` and `.nvmrc` are the source of truth for
 versions; `NEWS` and git history record what changed when.
+The step-by-step procedure for a dependency refresh is the `update-deps`
+skill (`.agents/skills/update-deps/SKILL.md`).
 
 ## Dependency set, grouped by role
 
