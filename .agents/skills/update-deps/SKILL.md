@@ -13,10 +13,10 @@ description: |
 
 # Update npm dependencies
 
-Before starting, read `memory-bank/techContext.md`. It explains the forks, the
-shrinkwrap, the license gate, the `.npmrc` release age, and the overrides table
-with each override's removal condition. This skill is the procedure; that doc
-is the background.
+Before starting, read `memory-bank/techContext.md` (the forks, the shrinkwrap,
+the license gate, the `.npmrc` release age, npm traps) and `OVERRIDES.md` at
+the repo root (each override, when it can be removed, and the rules for adding
+one). This skill is the procedure; those docs are the background.
 
 The maintainer's policy: **every registry dependency on its latest release,
 majors included, and `npm audit` at zero, dev dependencies included.**
@@ -120,38 +120,25 @@ Whatever `npm audit` still reports is a transitive dependency that its parent
 (already at latest) pins below the fix. That needs an override. Forking the
 parent is a last resort.
 
-**Review the existing overrides first.** For each row of the overrides table
-in `techContext.md`, check its "Remove when" condition:
+**Review the existing overrides first.** For each row of the table in
+`OVERRIDES.md`, check its "Remove when" condition
+(`npm view <parent>@latest dependencies.<child>`) and retire the ones that no
+longer apply, as described there.
 
-```bash
-npm view <parent>@latest dependencies.<child>
-```
+**Then add what's still needed,** following the rules in `OVERRIDES.md`
+(scoping, the `$<pkg>` form for direct dependencies, a floor at least 7 days
+old, `npm ls` afterwards to catch stale lock entries). In practice:
 
-If the parent's own range now excludes the vulnerable versions, delete the
-override. Confirm afterwards that `npm audit` is unchanged and `npm ls <child>`
-shows a fixed version.
-
-**Adding an override:**
-
-- Scope it under the parent (`"mocha": {"glob": "^15.0.0"}`) unless a scoped
-  override can't reach every copy. A hoisted copy, or a package pulled in by
-  several parents, needs a top-level override. Check with `npm ls <child>`.
-- If the package is also a direct dependency, the override must be the
-  reference form `"<pkg>": "$<pkg>"`. npm rejects anything else.
-- Start the range at a fixed version **at least 7 days old**, so the release
-  age allows it; npm then picks the newest version that passes. Check dates
-  with `npm view <pkg> time --json`.
 - Before adding one, confirm the parent still works with the new major. Ideally
   a test covers it. For nodemon-side overrides, run a quick smoke test: it
   starts, restarts when a watched file changes, and honors `--ignore`.
 - Edit `package.json` with a short `node` script
   (`JSON.stringify(p, null, 2) + "\n"`) so only the intended lines change.
-- Then `npm install`, then `npm ls`. **An entry the override makes "invalid"
-  is kept, not re-resolved.** Delete that one entry (for example
-  `node_modules/nodemon/node_modules/minimatch`) from `npm-shrinkwrap.json`
-  and run `npm install` again. This is the only allowed hand edit of the
-  shrinkwrap. The same trick fixes an in-range fix that `npm audit fix` won't
-  apply.
+- Deleting a stale entry from `npm-shrinkwrap.json` is the only allowed hand
+  edit of the shrinkwrap. The same trick fixes an in-range fix that
+  `npm audit fix` won't apply.
+- Update `OVERRIDES.md` in the same commit: add or remove rows, each with
+  "Why" and "Remove when".
 
 **[human]** Ask before adding overrides. Show the table of findings, the
 proposed override for each, and why updating the parent isn't enough.
@@ -195,11 +182,9 @@ runtime ones. Example from a past run:
 
 ## 8. Memory bank
 
-Update `memory-bank/techContext.md` only where this run changed something
-lasting:
+`OVERRIDES.md` should already match the `overrides` block (step 5). Update
+`memory-bank/techContext.md` only where this run changed something lasting:
 
-- the overrides table: rows added or removed, each with "Why" and "Remove
-  when";
 - new npm traps or deliberately-not-upgraded packages;
 - the frontmatter `description`, if the topics changed.
 
@@ -212,7 +197,7 @@ history in NEWS and git.
 - If tests needed fixing, commit the test change first, on its own. It should
   pass both before and after the dependency changes.
 - Then one commit with `package.json`, `npm-shrinkwrap.json`, any regenerated
-  `lib/*.js`, NEWS and the memory bank. Subject like
+  `lib/*.js`, `OVERRIDES.md`, NEWS and the memory bank. Subject like
   `Upgrade npm dependencies and clear all advisories`. The body lists the
   majors that moved, the advisories cleared by severity (runtime vs dev), and
   the overrides added and removed. End with the Co-Authored-By trailer.
