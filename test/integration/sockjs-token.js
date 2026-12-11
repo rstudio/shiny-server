@@ -156,33 +156,36 @@ describe('SockJS connection tokens', function() {
       });
     }
 
-    it('refuses an XHR session without a token', async function() {
-      var base = '/myapp/__sockjs__/000/' + sessionId();
-      var bodies = [(await post_p(base + '/xhr')).body];
-      if (bodies[0] === 'o\n')
-        bodies.push((await post_p(base + '/xhr')).body);
-      assert.strictEqual(bodies[bodies.length - 1],
-        'c[' + errorcode.ACCESS_DENIED + ',"Access denied"]\n');
+    // Every way a SockJS session can deliver data to the page. Polling
+    // transports answer the first request with just the open frame, so the
+    // close frame may take a second request; streaming ones end the response
+    // once the session closes.
+    [
+      ['XHR polling', 'POST', '/xhr'],
+      ['XHR streaming', 'POST', '/xhr_streaming'],
+      ['EventSource', 'GET', '/eventsource'],
+      ['htmlfile', 'GET', '/htmlfile?c=cb'],
+      ['JSONP', 'GET', '/jsonp?c=cb']
+    ].forEach(function(testCase) {
+      it('refuses a session without a token over ' + testCase[0], async function() {
+        var base = '/myapp/__sockjs__/000/' + sessionId();
+        var closeFrame = new RegExp('c\\[' + errorcode.ACCESS_DENIED + ',');
+        var body = '';
+        for (var i = 0; i < 2 && !closeFrame.test(body); i++) {
+          body = (await server.get_p(base + testCase[2], {
+            method: testCase[1],
+            headers: {'Content-Type': 'text/plain', Origin: 'https://evil.example'}
+          })).body;
+        }
+        assert.match(body, closeFrame);
 
-      // SockJS still takes input for the closed session (until its
-      // disconnect delay passes), but nothing is listening, so it goes
-      // nowhere.
-      await post_p(base + '/xhr_send', JSON.stringify(['0|o|', '0|m|hi']));
-      await delay_p(100);
-      assert.strictEqual(upgrades().length, 0);
-    });
-
-    it('refuses a JSONP session without a token', async function() {
-      var url = '/myapp/__sockjs__/000/' + sessionId() + '/jsonp?c=cb';
-      var r = await server.get_p(url);
-      var bodies = [r.body];
-      if (/"o"/.test(r.body)) {
-        r = await server.get_p(url);
-        bodies.push(r.body);
-      }
-      assert.match(bodies[bodies.length - 1],
-        new RegExp('c\\[' + errorcode.ACCESS_DENIED));
-      assert.strictEqual(upgrades().length, 0);
+        // SockJS still takes input for the closed session (until its
+        // disconnect delay passes), but nothing is listening, so it goes
+        // nowhere.
+        await post_p(base + '/xhr_send', JSON.stringify(['0|o|', '0|m|hi']));
+        await delay_p(100);
+        assert.strictEqual(upgrades().length, 0);
+      });
     });
 
     it('accepts an XHR session with a token', async function() {
