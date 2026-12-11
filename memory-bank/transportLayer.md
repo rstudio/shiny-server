@@ -167,11 +167,11 @@ which differs from the `0733` the code actually creates.
 dials, so the host/port in the URL may be ignored; but this would need fixing
 (or at least verifying) before the transport could be trusted again.
 
-Worse since faye-websocket 0.12 (2026-12-10): neither 0.11 nor 0.12 reads a
-top-level `socketPath` option (only `options.net`, and it then sets host/port
-from the URL anyway). And 0.12's websocket-driver 0.8 parses the URL with WHATWG
-`new URL()`, which **throws** on the `:undefined` port where `url.parse`
-tolerated it. Reviving this transport means rewriting `createWebSocketClient`.
+It is worse than that: `faye-websocket` doesn't read a top-level
+`socketPath` option at all (only `options.net`, and it then sets host/port from
+the URL anyway). And current `websocket-driver` parses the URL with WHATWG
+`new URL()`, which **throws** on the `:undefined` port where the old
+`url.parse` tolerated it. Reviving this transport means rewriting `createWebSocketClient`.
 
 ## How the worker learns its address
 
@@ -226,6 +226,6 @@ today only because no `.ts` file calls it.
 `test/scheduler.js:53-60` fakes the whole Transport with an object literal
 (`alloc_p` returning a stub endpoint with `getLogFileSuffix`, `free`,
 `connect_p`), injected via `Scheduler.setTransport()`. That is the intended seam
-for exercising the proxy/scheduler path without real processes — see the note at
-`plans/2026-08-28-Express-unit-tests.md:111-113`. `test/app-worker.js:272` uses a
+for exercising the proxy/scheduler path without real processes.
+`test/app-worker.js:272` uses a
 *real* TCP `Transport` to allocate against a real port.

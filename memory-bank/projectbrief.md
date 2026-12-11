@@ -95,7 +95,7 @@ rather than one layer of it.
 
 Cross-cutting concerns: `coreUtilities.md` (the `lib/core/` helper layer and
 the Q promise idioms), `loggingAndErrors.md`, `systemPatterns.md` (the coding
-conventions), `techContext.md` (stack and developer workflow),
+conventions), `techContext.md` (dependencies, licenses, Node pinning, npm policy),
 `buildAndPackaging.md` (CMake, vendored Node, deb/rpm), and `testingGuide.md`.
 
 ## Key relationships outside this repo

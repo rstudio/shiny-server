@@ -122,17 +122,17 @@ gets an ABI-compatible local Node as a bonus, not as the supported path.
 **`bin/npm` alone does not isolate scripts.** npm itself runs under the
 vendored node, but whatever it launches (`npm test`'s mocha, node-gyp during
 `npm ci`/`npm install`, lifecycle scripts) resolves `node` from `PATH`.
-Verified 2026-12-10: with nvm's v22 first on `PATH`, `bin/npm ci` built
-`posix.node` for ABI 127, and `bin/npm test` ran under Node 22. That failed
-`test/url-util.js`, because DEP0169 is only a runtime warning on Node 24.
-Either put `ext/node/bin` first on `PATH` as well, or `nvm use` (the
+With a different nvm Node first on `PATH`, `bin/npm ci` builds `posix.node`
+for that Node's ABI and `bin/npm test` runs the suite under it, which fails in
+confusing ways (e.g. `test/url-util.js` depends on a deprecation that differs
+between Node majors). Either put `ext/node/bin` first on `PATH` as well, or `nvm use` (the
 maintainer's habit for console work), which gives the same Node and the same
 bundled npm.
 
 ## Vendored pandoc
 
 `external/pandoc/CMakeLists.txt` downloads `pandoc` and `pandoc-citeproc`
-**1.19.2.1** (`external/pandoc/CMakeLists.txt:3`) from an RStudio S3 build
+(version pinned at the top of that file) from an RStudio S3 build
 bucket, verifies SHA1 against hashes hardcoded at
 `external/pandoc/CMakeLists.txt:11-12`, gunzips them, and copies them into
 `ext/pandoc/` with 0755 (`external/pandoc/CMakeLists.txt:69-72`). Cached
@@ -349,9 +349,6 @@ is a *development* platform only; releases are Linux-only.
   is stale — Ubuntu 16.04, R from a dead apt line, and it bootstraps by
   downloading a prebuilt `ubuntu-12.04` .deb from S3
   (`docker/ubuntu16.04/Dockerfile:71-75`). Treat as historical.
-- The **root `Dockerfile` is untracked** (`??` in `git status` at the time of
-  writing) — a scratch 8-line Ubuntu image that installs build deps and clones
-  the repo. It is not part of the product and not referenced by anything.
 
 ## Gotchas
 
