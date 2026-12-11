@@ -2,8 +2,8 @@ shiny-server 1.5.25
 --------------------------------------------------------------------------------
 
 * SockJS connections now require a short-lived token that the app's page
-  fetches from Shiny Server. The token is valid for the host and app directory
-  it was fetched from. (GHSA-rw5g-hxwv-4prq)
+  fetches from Shiny Server, so only pages Shiny Server served can open app
+  sessions. (GHSA-rw5g-hxwv-4prq)
 
   After upgrading, shinyloadtest recordings made against an earlier version
   won't replay; record them again. If you run several Shiny Server instances
@@ -16,10 +16,6 @@ shiny-server 1.5.25
   a token from `__token__` in the app's directory (e.g. `/myapp/__token__` for
   `/myapp/__sockjs__/`) and pass it as a `/t=` path segment after
   `__sockjs__`.
-
-  If you use a reverse proxy, send the same `Host` header for an app's token
-  requests and SockJS connections, including across load-balanced backends.
-  Use a distinct `Host` for each site that needs to be isolated.
 
 * A SockJS connection can now reach only the app at the URL it was opened on.
   Previously it could also open channels to other apps on the same server,
