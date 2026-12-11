@@ -436,7 +436,15 @@ at `:158`. Ids are decimal, unique only within one `MultiplexSocket`.
   HTTP URLs but can't see inside the WebSocket payload, so absolute URLs would break.
   Empty payload means "use the physical connection's URL" (that's the primary
   channel). Otherwise the server strips `/__sockjs__/…` from the parent URL and
-  `path.join`s (`:79-83`).
+  `path.join`s (`:79-83`). The result can name any path (`../other/`), so
+  `lib/proxy/sockjs.js` (`routesToSameApp_p`) refuses a channel with
+  `ACCESS_DENIED` unless it routes to the same app (`AppSpec.getKey()`) as the
+  physical connection's URL. A fronting proxy only sees the physical URL, so
+  without this a client let through to one path could reach every app. Subapps
+  pass: shiny's `addSubApp()` gives iframes a relative `app<hex>/?w=&__subapp__=1`,
+  served by the page's own worker. A plain "stays under the connection's
+  directory" check would not be enough: a connection at a non-app `/apps/` could
+  still open `secret/`.
 - `m` — channel message.
 - `c` — close; data is `JSON.stringify({code, reason})`.
 
