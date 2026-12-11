@@ -63,8 +63,9 @@ lines into the spec output; `SHINY_LOG_LEVEL=OFF npm test` silences that noise.
 
 ## Current real state of `npm test`
 
-**331 passing, 0 failing, ~5s** as of 2026-12-10 (macOS).
-`npm run test:r` adds 8 more and takes about a second once R is warm.
+The whole suite should pass on Linux and macOS, with no known failures, in a
+few seconds. `npm run test:r` adds a handful of real-R tests and takes about a
+second once R is warm.
 
 The macOS-only `test/app-worker.js` failure (the `/blah` mkdir case returns `EROFS`
 rather than `EACCES` on darwin) is fixed — the assertion now accepts either errno.
