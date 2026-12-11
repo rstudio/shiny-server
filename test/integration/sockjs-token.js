@@ -68,6 +68,14 @@ describe('SockJS connection tokens', function() {
     return client;
   }
 
+  function post_p(path, body, origin = 'https://evil.example') {
+    return server.get_p(path, {
+      method: 'POST',
+      headers: {'Content-Type': 'text/plain', Origin: origin},
+      body: body
+    });
+  }
+
   beforeEach(function() {
     clients = [];
     return testServer.start_p(testConfig.siteDirConfig({}), {
@@ -147,14 +155,6 @@ describe('SockJS connection tokens', function() {
     // Unlike a WebSocket, these are requests a cross-origin page can make
     // without the server's cooperation (a CORS simple request, or a
     // <script> tag), so the token is all that stands in the way.
-
-    function post_p(path, body) {
-      return server.get_p(path, {
-        method: 'POST',
-        headers: {'Content-Type': 'text/plain', Origin: 'https://evil.example'},
-        body: body
-      });
-    }
 
     // Every way a SockJS session can deliver data to the page. Polling
     // transports answer the first request with just the open frame, so the
@@ -244,6 +244,27 @@ describe('SockJS connection tokens', function() {
         return line.includes(token);
       }), []);
     });
+
+    it('redacts the token when an app opens another channel after an XHR poll',
+      async function() {
+        var token = await sockjsClient.fetchToken_p(server.port, '/myapp/');
+        var base = '/myapp/__sockjs__/t=' + token + '/000/' + sessionId();
+        var origin = server.baseUrl;
+
+        assert.strictEqual((await post_p(base + '/xhr', undefined, origin)).body, 'o\n');
+        await post_p(base + '/xhr_send', JSON.stringify(['0|o|', '0|m|hi']), origin);
+        // SockJS refreshes the connection URL when the next poll arrives.
+        assert.strictEqual((await post_p(base + '/xhr', undefined, origin)).body,
+          'a' + JSON.stringify(['0|m|echo:hi']) + '\n');
+        await post_p(base + '/xhr_send', JSON.stringify(['1|o|']), origin);
+
+        var connections = logged().filter(function(line) {
+          return line.startsWith('Accepted SockJS connection for /myapp/');
+        });
+        assert.strictEqual(connections.length, 2);
+        assert.ok(connections.every(function(line) { return !line.includes(token); }),
+          'connection diagnostics must omit the token');
+      });
   });
 
   describe('with robust reconnection', function() {
