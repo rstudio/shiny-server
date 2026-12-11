@@ -138,8 +138,12 @@ else is printed and the process exits 1 (lines 126-129). Two escape hatches:
 
 - `KNOWN_LICENSES` (line 7) — packages whose maintainers omitted the field but
   whose license is known from other files in the package.
-- `OVERRIDE_LICENSES` (line 27) — currently just `argparse@2.0.1`, declared
-  Python-2.0 (ambiguous GPL compatibility) but actually BSD-3-Clause. Each entry
+- `OVERRIDE_LICENSES` (line 27) — `argparse@2.0.1`, declared Python-2.0
+  (ambiguous GPL compatibility) but actually BSD-3-Clause; and `argparse@3.0.4`
+  (approved 2026-12-10), declared PSF-2.0, which is permissive and
+  GPL-compatible. Both are dev-only (eslint and mocha respectively, via
+  js-yaml). Entries are keyed by exact version, so any argparse bump fails the
+  check again and needs a fresh approval. Each entry
   here represents a manual legal determination; add one only with a comment
   explaining the investigation, as the existing entry does.
 - The `shiny-server-client@` exemption at line 117 (first-party AGPL).
