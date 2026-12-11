@@ -309,6 +309,9 @@ with no browser `Origin`.
    *before* `robustify`, and closes with `ACCESS_DENIED` (4500, no reconnect)
    otherwise. Multiplex channels inherit the physical connection's verdict, and
    may only reach the physical connection's own app (see multiplex below).
+   Once verified, the `t=` segment is cut out of `conn.url`, so no later log
+   line (trace, `Websocket 404`, …) can print a token; nothing downstream reads
+   it.
 
 Another origin can make the browser send the `__token__` GET but can't read the
 answer: no CORS headers, `nosniff` (so `<script src>` won't run it), `no-store`.
@@ -339,7 +342,9 @@ Design choices that differ from Pro's:
   routing or a worker.
 
 Not covered: DNS rebinding (the attacker's page becomes same-origin and can
-fetch a token), and the token appears in access logs for XHR transports.
+fetch a token), and the token still appears in the HTTP access log (morgan)
+for XHR transports, deliberately: it expires in 30s and only works in its
+directory, and redacting would mean changing a log format admins parse.
 
 Test trap: sockjs-node keeps its session table in a **module-level** variable,
 so it outlives each test's server; reuse a fixed session id across tests and you

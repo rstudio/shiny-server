@@ -17,6 +17,7 @@
 
 var assert = require('assert');
 var crypto = require('crypto');
+var sinon = require('sinon');
 var WebSocket = require('faye-websocket');
 var testServer = require('../support/server');
 var testConfig = require('../support/config');
@@ -191,6 +192,41 @@ describe('SockJS connection tokens', function() {
       await post_p(base + '/xhr_send', JSON.stringify(['0|o|', '0|m|hi']));
       assert.strictEqual((await post_p(base + '/xhr')).body,
         'a' + JSON.stringify(['0|m|echo:hi']) + '\n');
+    });
+  });
+
+  describe('in the server log', function() {
+    var spies;
+
+    beforeEach(function() {
+      spies = ['trace', 'debug', 'info', 'warn', 'error'].map(function(level) {
+        return sinon.spy(logger, level);
+      });
+    });
+
+    afterEach(function() {
+      spies.forEach(function(spy) { spy.restore(); });
+    });
+
+    function logged() {
+      return spies.flatMap(function(spy) {
+        return spy.args.map(function(args) { return args.join(' '); });
+      });
+    }
+
+    it('leaves out the token of an accepted connection', async function() {
+      // /nope/ is not an app, so its connection gets past the token check
+      // and is then logged once on acceptance and again as a 404.
+      var token = await sockjsClient.fetchToken_p(server.port, '/nope/');
+      var t = track(new sockjsClient.SockJSTransport(server.port,
+        '/nope/__sockjs__/t=' + token));
+      await t.opened_p;
+      t.send('0|o|');
+      while (!logged().some(function(line) { return /404.*\/nope\//.test(line); }))
+        await delay_p(10);
+      assert.deepStrictEqual(logged().filter(function(line) {
+        return line.includes(token);
+      }), []);
     });
   });
 
