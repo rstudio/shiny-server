@@ -318,6 +318,11 @@ describe('sockjs', function() {
     // a response anyway throws, the exception is uncaught, and lib/main.js
     // shuts the whole server down -- every user's session with it. Each URL
     // here is one channel-open away from a branch that writes to `res`.
+    //
+    // These connect with rawConnect_p, which sends the path verbatim. A real
+    // WebSocket client would collapse the ".." cases to "/myapp/" before they
+    // left the test, the way a browser does, but a hostile client can send
+    // them as written.
 
     beforeEach(function() {
       return start_p();
@@ -331,7 +336,7 @@ describe('sockjs', function() {
       ['a path that does not exist', '/nope/']
     ].forEach(function(testCase) {
       it('leave the server running for ' + testCase[0] + ' (' + testCase[1] + ')', function() {
-        return sockjsClient.connect_p(server.port, testCase[1]).then(function(conn) {
+        return sockjsClient.rawConnect_p(server.port, testCase[1]).then(function(conn) {
           track(conn);
           // Opening a channel is what consults the routers. Nothing comes
           // back for a URL that isn't an app, so give the routers a moment.

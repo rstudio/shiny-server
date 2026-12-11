@@ -1,6 +1,6 @@
 ---
 title: Tech Context
-description: The developer-facing stack for Shiny Server — the runtime dependency set and why three of them are pinned GitHub forks (optimist, shiny-server-client, sockjs-client), the npm-shrinkwrap policy, the license-compliance workflow (tools/check-licenses.js, tools/preflight.sh, NOTICE.md), the partial TypeScript adoption and the "commit the compiled .js" rule, the Q promise library and the `_p` convention, Node version pinning via .nvmrc and the vendored ext/node (and why `nan` must move with it), the 2026 dependency sweep that took the stack to Node 24 / Express 5 / TypeScript 6 and what it deliberately left alone, upstream-tracking scripts, the `overrides` that hold `npm audit` at zero and the two `npm outdated` rows that are permanent (q's `future`-tag false positive, @types/node held to the runtime major), and the build/test/run commands (including `npm run dev` and the one-time `uv sync` its Python sample app needs, and what breaks on a macOS dev machine).
+description: The developer-facing stack for Shiny Server — the runtime dependency set and why three of them are pinned GitHub forks (optimist, shiny-server-client, sockjs-client), the npm-shrinkwrap policy, the license-compliance workflow (tools/check-licenses.js, tools/preflight.sh, NOTICE.md), the partial TypeScript adoption and the "commit the compiled .js" rule, the Q promise library and the `_p` convention, Node version pinning via .nvmrc and the vendored ext/node (and why `nan` must move with it), the 2026 dependency sweep that took the stack to Node 24 / Express 5 / TypeScript 6 and what it deliberately left alone, upstream-tracking scripts, the `.npmrc` 7-day `min-release-age` and its interactions, the `overrides` that hold `npm audit` at zero (with when each can be removed), the `@latest`-not-`@*` update recipe and its traps, and the two `npm outdated` rows that are permanent (q's `future`-tag false positive, @types/node held to the runtime major), and the build/test/run commands (including `npm run dev` and the one-time `uv sync` its Python sample app needs, and what breaks on a macOS dev machine).
 ---
 
 # Tech Context
@@ -55,12 +55,13 @@ Notes on the less obvious entries:
 - **`bash@0.0.1`** is a tiny shell-quoting helper. It has no license field in
   its `package.json`, which is why it is hardcoded in `KNOWN_LICENSES`
   (`tools/check-licenses.js:8`).
-- **`overrides`** — three entries, all clearing advisories in trees whose
+- **`overrides`** — six entries, all clearing advisories in trees whose
   parent is already at its latest release, so there is nothing to upgrade *to*:
-  `sockjs`'s transitive `uuid` → `^11.1.1`; `mocha`'s `diff` → `^9` and
-  `serialize-javascript` → `^7`; and a top-level `picomatch` → `^4`. Read "The
-  2026 dependency sweep" and "Keeping `npm audit` at zero" below before touching
-  them.
+  `sockjs`'s transitive `uuid` → `^11.1.1`; `mocha`'s `glob` → `^15` and
+  `minimatch` → `^11`; `nodemon`'s `minimatch` → `^11`; and top-level
+  `picomatch` → `^4`, `websocket-driver` → `^0.8.3` and `faye-websocket` →
+  `$faye-websocket`. Read "Keeping `npm audit` at zero" below before touching
+  them. That section's table also says when each one can be removed.
 
 ### The three GitHub-pinned forks
 
@@ -137,8 +138,12 @@ else is printed and the process exits 1 (lines 126-129). Two escape hatches:
 
 - `KNOWN_LICENSES` (line 7) — packages whose maintainers omitted the field but
   whose license is known from other files in the package.
-- `OVERRIDE_LICENSES` (line 27) — currently just `argparse@2.0.1`, declared
-  Python-2.0 (ambiguous GPL compatibility) but actually BSD-3-Clause. Each entry
+- `OVERRIDE_LICENSES` (line 27) — `argparse@2.0.1`, declared Python-2.0
+  (ambiguous GPL compatibility) but actually BSD-3-Clause; and `argparse@3.0.4`
+  (approved 2026-12-10), declared PSF-2.0, which is permissive and
+  GPL-compatible. Both are dev-only (eslint and mocha respectively, via
+  js-yaml). Entries are keyed by exact version, so any argparse bump fails the
+  check again and needs a fresh approval. Each entry
   here represents a manual legal determination; add one only with a comment
   explaining the investigation, as the existing entry does.
 - The `shiny-server-client@` exemption at line 117 (first-party AGPL).
@@ -265,9 +270,21 @@ requires it.
   compile against Node 24's V8 headers, and a `nan` too old for the Node in
   `.nvmrc` breaks `npm ci` in node-gyp — which then breaks everything that
   loads `build/Release/posix.node`, i.e. essentially everything.
-- There is no `.npmrc`. It used to contain only `scripts-prepend-node-path=true`,
-  which npm 9 removed (the behavior is now unconditional); the file was deleted
-  as inert.
+- **`.npmrc` sets `min-release-age=7`** (added 2026-12-10): npm resolves only
+  versions that have been on the registry for at least 7 days, so a compromised
+  or broken release has time to be pulled before it lands here. It needs npm
+  >= 11.10. The npm bundled with the `.nvmrc` Node has it (11.21.3 with
+  v24.23.0), and so do `bin/npm` and CI, which use that same npm. An older npm,
+  e.g. the one from a different nvm Node, ignores the setting with an "Unknown
+  project config" warning. So `nvm use` before running `npm` directly.
+  - `npm install pkg@latest` and `npm outdated`'s Wanted column both respect
+    the window; `outdated`'s Latest column does not.
+  - When the window blocks the fix for an advisory, `npm audit fix` warns and
+    exits non-zero. To take an urgent fix sooner, add the package to
+    `min-release-age-exclude[]` temporarily. Override ranges should start at a
+    version old enough to pass (npm then picks the newest that does).
+  - An earlier `.npmrc` held only `scripts-prepend-node-path=true`, which npm 9
+    removed; it was deleted as inert in #596.
 
 ## Upstream tracking
 
@@ -430,20 +447,32 @@ together allow non-root test configs) ahead of both.
 
 ## Keeping `npm audit` at zero
 
-As of 2026-08-29 `npm audit` reports **0 vulnerabilities**, and holding that line
-required three `overrides` rather than upgrades. The pattern in every case: the
-*direct* dev dependency is already at its latest published release, and the
-advisory is in a transitive dep it pins below the fix. There is nothing to
-upgrade to, so the pin has to be overridden.
+As of 2026-12-10 `npm audit` reports **0 vulnerabilities**, and holding that line
+takes `overrides` rather than upgrades. The pattern in every case: the parent is
+already at its latest published release, and the advisory is in a transitive
+dep it pins below the fix. There is nothing to upgrade to, so the pin has to be
+overridden.
 
-| Override | Why |
-| --- | --- |
-| `mocha` → `diff` `^9`, `serialize-javascript` `^7` | mocha 11.8.0 (latest; 12 is still RC) pins `diff ^7` and `serialize-javascript ^6`. Both overrides are safe because mocha's API surface on them is tiny: `diff.createPatch` in `lib/reporters/base.js`, and `serializeJavascript(opts, {unsafe, ignoreFunction})` in `lib/nodejs/buffered-worker-pool.js` (parallel mode only, which this project does not use). Verified by forcing a string-mismatch assertion and checking the reporter still renders a diff. |
-| `picomatch` `^4` (top level) | nodemon 3.1.14 (latest) → chokidar 3 → `anymatch`/`readdirp`, which pin `picomatch ^2`; the last 2.x is the vulnerable one, so the only fix is a major bump. **This one must be top-level.** Scoping it under `nodemon` reaches readdirp's edge but not anymatch's, leaving 2.3.1 hoisted and the advisory open. Nothing else in the tree wants `picomatch`, so a global override is unambiguous. Verified end to end: chokidar still fires `add` events and honours `ignored`, and nodemon still restarts on a file change. |
-| `nodemon` → `brace-expansion` `^5.0.9` | nodemon's minimatch 10 floats to a vulnerable 5.0.x. Scoped deliberately: the tree also holds `brace-expansion` 1.x (eslint, via rewire) and 2.x (mocha), and a global override would drag them across two majors for no reason. Those two copies are kept patched within their own majors instead (see the 2026-10-27 refresh below). |
+npm never removes an override or warns that one has gone stale. **On every
+dependency update, check each row's "Remove when" condition** (`npm view
+<parent>@latest dependencies.<child>`). If it holds, delete the override, run
+`npm install`, and confirm that `npm audit` is unchanged and `npm ls <child>`
+shows a fixed version.
 
-`npm audit fix` is not useful here — for the mocha chain it proposes
-*downgrading* mocha to 11.3.0, which does not fix anything.
+| Override | Why | Remove when |
+| --- | --- | --- |
+| `sockjs` → `uuid` `^11.1.1` | See "The 2026 dependency sweep" above: the advisory doesn't actually apply, and sockjs can't be upgraded. | Effectively permanent: sockjs 0.3.24 is the last release (2023) and still wants `uuid ^8.3.2`. |
+| `websocket-driver` `^0.8.3`, `faye-websocket` `$faye-websocket` (top level) | **Runtime.** websocket-driver <= 0.8.2 has 8 DoS/memory-exhaustion advisories, and it carries all inbound WebSocket traffic. sockjs 0.3.24 pins `websocket-driver ^0.7.4` and `faye-websocket ^0.11.3` directly, and the `sockjs-client` fork nests faye 0.11 too, so a `sockjs`-scoped override would miss a copy. Nothing else wants either package, so top-level is unambiguous. faye-websocket is also a direct dependency, so its override must be the `$faye-websocket` reference: npm rejects an override that conflicts with a direct dependency's spec. Both overrides together leave 0.12.0 / 0.8.3 as the only copies. | Effectively permanent, like `uuid` above. Also delete it if the `sockjs-client` fork is ever rebuilt on faye 0.12. |
+| `mocha` → `glob` `^15.0.0`, `minimatch` `^11.0.10` | mocha 12.0.3 pins `glob ^13` and `minimatch ^10.2.2`. No 13.x glob has the fix (glob <= 14.0.5 is vulnerable), and minimatch <= 11.0.7 is. mocha uses minimatch directly as well as through glob, so both need overriding. mocha calls glob on every run to find spec files, so a passing suite covers glob 15. | mocha's own ranges admit `glob >= 14.0.6` and `minimatch >= 11.0.8`. |
+| `nodemon` → `minimatch` `^11.0.10` | nodemon 3.1.14 (latest) pins `minimatch ^10.2.1`. minimatch 11.0.10 also brings a fixed `brace-expansion ^5.0.12`, which retired the old `nodemon` → `brace-expansion` override. Verified: nodemon starts, restarts on a file change, and honours `--ignore`. | nodemon's range admits `minimatch >= 11.0.8`. |
+| `picomatch` `^4` (top level) | nodemon 3.1.14 (latest) → chokidar 3 → `anymatch`/`readdirp`, which pin `picomatch ^2`; the last 2.x is the vulnerable one, so the only fix is a major bump. **This one must be top-level.** Scoping it under `nodemon` reaches readdirp's edge but not anymatch's, leaving 2.3.1 hoisted and the advisory open. Nothing else in the tree wants `picomatch`, so a global override is unambiguous. Verified end to end: chokidar still fires `add` events and honours `ignored`, and nodemon still restarts on a file change. | nodemon moves off chokidar 3, or anymatch/readdirp admit picomatch 4. |
+
+Retired: `mocha` → `diff ^9`, `serialize-javascript ^7` (2026-12-10). mocha
+12.0.3 declares exactly those ranges itself.
+
+`npm audit fix --force` is not useful here: it proposes *downgrades* that fix
+nothing (mocha 11.3/11.4, nodemon 3.1.11, sockjs 0.3.19). Plain `npm audit fix`
+is still fine for in-range fixes.
 
 ### The 2026-10-27 refresh
 
@@ -467,6 +496,31 @@ The holdout was mocha's `brace-expansion` 2.1.4, and it is worth knowing why:
   `npm-shrinkwrap.json` and run `npm install`, which re-resolves just that
   node to the newest in-range version.
 
+### The 2026-12-10 refresh
+
+`npm audit` had drifted to 7 findings (2 critical: `websocket-driver` via
+sockjs, runtime; `cross-spawn`, dev). Every registry dependency was moved to its
+latest release, under the new 7-day `min-release-age`, and the overrides table
+above was reworked. Things worth knowing next time:
+
+- **Use `npm install <pkg>@latest`, not `<pkg>@*`.** For a package that's
+  already installed, npm 10/11 treats `@*` as "newest within the existing
+  `^` range", so it never crosses a major. Two exceptions: `@types/node@<node
+  major>`, and leave out the three `github:` forks, which `@latest` would swap
+  for registry versions. Either form rewrites exact pins to `^` (`bash`,
+  `pause`), which is harmless for these two.
+- **faye-websocket 0.12 / websocket-driver 0.8 parse URLs with WHATWG
+  `new URL()`.** It collapses `..` and `%2e%2e` path segments. Inbound traffic
+  is unaffected, because the server reads the raw request line. But it broke
+  the two `..` cases in `test/integration/sockjs.js`, whose test client could no
+  longer send the raw path (see testingGuide.md, `rawConnect_p`). The server
+  also uses the faye client to reach workers (`lib/transport/tcp.js`), where
+  normalizing the app-relative path is harmless.
+- **After changing overrides, run `npm ls`.** An existing lock entry that the
+  new override makes "invalid" is kept, not re-resolved (here, nodemon's nested
+  minimatch 10.2.5). The fix is the same as in the 2026-10-27 refresh: delete
+  that entry from the shrinkwrap and run `npm install`.
+
 ### Two `npm outdated` rows are permanent
 
 `npm outdated` will never be empty, and neither row is actionable:
@@ -482,6 +536,8 @@ The holdout was mocha's `brace-expansion` 2.1.4, and it is worth knowing why:
 - **`@types/node` 24.x → 26.x** is deliberate; see the list above. It goes away
   when `.nvmrc` moves to Node 26, not before.
 
-One deprecation warning also survives `npm ci` — `glob@10.5.0`, pulled by
-mocha 11.8.0. It is a deprecation notice, not an advisory, and glob 11 is not a
-drop-in for mocha's usage. Leave it.
+Two deprecation warnings also survive `npm ci`: `q@1.5.1` (see above) and
+`eslint@9.39.5`, which `rewire` 9.0.1 (latest) pulls in. They are deprecation
+notices, not advisories. Leave them. (mocha 12 retired the old `glob@10.5.0`
+warning.) The `fsevents` install-scripts warning is a false positive; see commit
+24a1fe3.

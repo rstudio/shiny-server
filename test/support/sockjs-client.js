@@ -30,6 +30,7 @@
 // strings.
 
 var crypto = require('crypto');
+var net = require('net');
 var WebSocket = require('faye-websocket');
 
 /**
@@ -150,6 +151,110 @@ function SockJSTransport(port, sockjsPath) {
 exports.connect_p = function(port, appPath) {
   return new SockJSTransport(port, appPath + '__sockjs__').opened_p;
 };
+
+/**
+ * Opens a plain SockJS session the way connect_p does, but over a hand-rolled
+ * WebSocket upgrade on a raw TCP socket, so the request path goes out byte for
+ * byte.
+ *
+ * A real WebSocket client can't send some paths. websocket-driver 0.8 parses
+ * the URL with WHATWG `new URL()`, which collapses "/a/../b/" and
+ * "/a/%2e%2e/b/" to "/b/", the same thing a browser does. A hostile client
+ * isn't bound by that, so tests that probe the routers with such a path need
+ * this.
+ *
+ * It supports only what those tests do: open, send, close. Server frames after
+ * the SockJS open frame are ignored.
+ *
+ * @param {number} port - The Shiny Server port.
+ * @param {string} appPath - The URL prefix, sent verbatim, e.g.
+ *   "/elsewhere/../myapp/".
+ * @returns {Promise} A promise of {send(msg), close()}.
+ */
+exports.rawConnect_p = function(port, appPath) {
+  var session = crypto.randomBytes(8).toString('hex');
+  var path = appPath + '__sockjs__/000/' + session + '/websocket';
+  var key = crypto.randomBytes(16).toString('base64');
+
+  return new Promise(function(resolve, reject) {
+    var socket = net.connect(port, '127.0.0.1');
+    var buf = Buffer.alloc(0);
+    var upgraded = false;
+    var conn = {
+      send: function(msg) {
+        socket.write(clientFrame(0x1, Buffer.from(JSON.stringify([msg]))));
+      },
+      close: function() {
+        if (!socket.destroyed)
+          socket.end(clientFrame(0x8, Buffer.alloc(0)));
+      }
+    };
+
+    function fail(err) {
+      socket.destroy();
+      reject(err);
+    }
+
+    socket.on('connect', function() {
+      socket.write([
+        'GET ' + path + ' HTTP/1.1',
+        'Host: 127.0.0.1:' + port,
+        'Upgrade: websocket',
+        'Connection: Upgrade',
+        'Sec-WebSocket-Key: ' + key,
+        'Sec-WebSocket-Version: 13',
+        '', ''
+      ].join('\r\n'));
+    });
+
+    socket.on('data', function(chunk) {
+      buf = Buffer.concat([buf, chunk]);
+      if (!upgraded) {
+        var end = buf.indexOf('\r\n\r\n');
+        if (end < 0)
+          return;
+        var statusLine = buf.toString('latin1', 0, buf.indexOf('\r\n'));
+        if (!/^HTTP\/1\.1 101 /.test(statusLine))
+          return fail(new Error('WebSocket upgrade refused for ' + path +
+            ': ' + statusLine));
+        upgraded = true;
+        buf = buf.subarray(end + 4);
+      }
+      // Server frames are unmasked. The open frame is "o", so a 7-bit
+      // length is all it can have.
+      if (buf.length >= 2) {
+        var len = buf[1] & 0x7f;
+        if (buf.length >= 2 + len && buf.toString('utf8', 2, 2 + len) === 'o') {
+          socket.removeAllListeners('data');
+          resolve(conn);
+        }
+      }
+    });
+
+    socket.on('error', fail);
+    socket.on('close', function() {
+      reject(new Error('Socket closed before the SockJS open frame on ' + path));
+    });
+  });
+};
+
+/** One masked client-to-server WebSocket frame (RFC 6455 section 5.2). */
+function clientFrame(opcode, payload) {
+  var header;
+  if (payload.length < 126) {
+    header = Buffer.from([0x80 | opcode, 0x80 | payload.length]);
+  } else {
+    header = Buffer.alloc(4);
+    header[0] = 0x80 | opcode;
+    header[1] = 0x80 | 126;
+    header.writeUInt16BE(payload.length, 2);
+  }
+  var mask = crypto.randomBytes(4);
+  var masked = Buffer.alloc(payload.length);
+  for (var i = 0; i < payload.length; i++)
+    masked[i] = payload[i] ^ mask[i % 4];
+  return Buffer.concat([header, mask, masked]);
+}
 
 /**
  * A robust session: one stable id that can outlive several transports, with

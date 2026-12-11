@@ -63,8 +63,9 @@ lines into the spec output; `SHINY_LOG_LEVEL=OFF npm test` silences that noise.
 
 ## Current real state of `npm test`
 
-**329 passing, 0 failing, ~5s** on `master` as of 2026-10-27 (macOS).
-`npm run test:r` adds 8 more and takes about a second once R is warm.
+The whole suite should pass on Linux and macOS, with no known failures, in a
+few seconds. `npm run test:r` adds a handful of real-R tests and takes about a
+second once R is warm.
 
 The macOS-only `test/app-worker.js` failure (the `/blah` mkdir case returns `EROFS`
 rather than `EACCES` on darwin) is fixed — the assertion now accepts either errno.
@@ -109,6 +110,14 @@ for each test, in about 15ms. Three modules make that possible:
   since that protocol is what the tests check. **Close every client before
   `stop_p()`**: `$destroyConnections` cannot see upgraded sockets either, so an
   open client stalls shutdown until mocha times out.
+  `rawConnect_p(port, path)` opens a plain session over a hand-written upgrade
+  on a raw TCP socket, so the request path goes out byte for byte. Use it for
+  any test that sends a path a real client would normalize. websocket-driver
+  0.8 (via faye-websocket 0.12) parses URLs with WHATWG `new URL()`, which
+  collapses `..` and `%2e%2e`. So does Node's `http.request(urlString)`, though
+  `http.request({path})` does not. The "not a servable app" cases in
+  `test/integration/sockjs.js` use it for that reason. Check the server log
+  for `Websocket 404: <raw path>` to confirm the raw path arrived.
 
 Pass `worker: false` to `start_p` to keep the real launcher and spawn actual R — that
 is what `test/integration-r/` does.
