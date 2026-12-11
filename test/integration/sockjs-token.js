@@ -217,6 +217,19 @@ describe('SockJS connection tokens', function() {
       });
     }
 
+    it('points to the fix for load balancers when refusing a token', async function() {
+      // An admin whose instances sign with different secrets sees nothing
+      // but these refusals, so the line itself has to name the fix.
+      var t = track(new sockjsClient.SockJSTransport(server.port,
+        '/myapp/__sockjs__/t=' + FOREIGN_TOKEN));
+      await t.opened_p;
+      await t.closed_p;
+      assert.ok(logged().some(function(line) {
+        return /Refusing SockJS connection/.test(line) &&
+          /sticky sessions/.test(line) && /sockjs_token_secret_file/.test(line);
+      }), logged().join('\n'));
+    });
+
     it('leaves out the token of an accepted connection', async function() {
       // /nope/ is not an app, so its connection gets past the token check
       // and is then logged once on acceptance and again as a 404.

@@ -56,6 +56,28 @@ describe('TokenIssuer', function() {
     assert.strictEqual(issuer.verify(other.issue(APP), APP), false);
   });
 
+  describe('setSecret', function() {
+    var SHARED = Buffer.from('a secret several instances share, 32+ bytes');
+
+    it('accepts tokens from another issuer given the same secret', function() {
+      var other = new sockjsToken.TokenIssuer({now: function() { return now; }});
+      issuer.setSecret(SHARED);
+      other.setSecret(SHARED);
+      assert.strictEqual(issuer.verify(other.issue(APP), APP), true);
+    });
+
+    it('goes back to the issuer\'s own secret when given null', function() {
+      var own = issuer.issue(APP);
+      issuer.setSecret(SHARED);
+      var shared = issuer.issue(APP);
+      assert.strictEqual(issuer.verify(own, APP), false);
+
+      issuer.setSecret(null);
+      assert.strictEqual(issuer.verify(own, APP), true);
+      assert.strictEqual(issuer.verify(shared, APP), false);
+    });
+  });
+
   it('refuses a token whose expiry was pushed out', function() {
     var parts = issuer.issue(APP).split('_');
     var later = (parseInt(parts[0], 16) + 3600000).toString(16);

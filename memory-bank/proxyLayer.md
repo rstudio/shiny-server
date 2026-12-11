@@ -334,14 +334,18 @@ Design choices that differ from Pro's:
   secret, so minting floods cost no memory. One `TokenIssuer` per process, not
   per config load, so a SIGHUP doesn't invalidate tokens in flight. A process
   restart does, harmlessly: clients fetch a new token on reconnect.
-- **No shared secret across instances, deliberately.** Several Shiny Server
-  instances behind a load balancer need sticky sessions, or `__token__` and the
-  SockJS connection can land on different instances and be refused. Pro was
-  stricter (tokens lived in a per-process table) and never offered a setting.
-  Most apps need stickiness anyway (downloads, uploads, server-side DT, `w=`
-  worker targeting, robust resume, XHR fallbacks). NEWS says so. A
-  shared-secret directive is the fix if someone needs it; it was never
-  released, so adding it later carries no compatibility cost.
+- **Optional shared secret across instances** (`sockjs_token_secret_file`).
+  Without it, several instances behind a load balancer without sticky sessions
+  refuse each other's tokens whenever `__token__` and the SockJS connection
+  land on different instances (4500, which the client does not retry). Most
+  apps need stickiness anyway (downloads, uploads, server-side DT and robust
+  resume all depend on the session's R process, which lives on one instance),
+  but WebSocket-only apps without those worked unsticky before tokens, so the
+  directive keeps them working. `ConfigRouter` reads the file on every config
+  load (trimmed, at least 32 bytes) and `loadConfig_p` hands it to
+  `TokenIssuer.setSecret`; null reverts to the per-process secret. A failed
+  read fails the load, so a bad SIGHUP keeps the old secret. Pro never had
+  this: its tokens lived in a per-process table.
 - **Reusable until expiry (30s)**, as Pro's were in practice
   (`expireOnUse` false): SockJS can open more than one session while falling
   back between transports.
