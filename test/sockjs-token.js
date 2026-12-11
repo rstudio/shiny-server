@@ -18,6 +18,7 @@ var pathParams = require('shiny-server-client/common/path-params');
 // The directory a token is issued for, as the middleware derives it from
 // "/app/__token__" and sockjs.js from "/app/__sockjs__/...".
 var APP = '/app/';
+var HOST = 'apps.example.test';
 
 describe('TokenIssuer', function() {
   var now;
@@ -100,6 +101,24 @@ describe('TokenIssuer', function() {
     });
   });
 
+  it('binds a token to its host even when the app path is the same', function() {
+    var token = issuer.issue(APP, HOST);
+    assert.strictEqual(issuer.verify(token, APP, HOST), true);
+    assert.strictEqual(issuer.verify(token, APP, 'other.example.test'), false);
+    assert.strictEqual(issuer.verify(token, APP), false);
+  });
+
+  it('keeps explicit ports in the host scope', function() {
+    var token = issuer.issue(APP, HOST + ':8080');
+    assert.strictEqual(issuer.verify(token, APP, HOST + ':8080'), true);
+    assert.strictEqual(issuer.verify(token, APP, HOST + ':8081'), false);
+  });
+
+  it('ignores host capitalization', function() {
+    var token = issuer.issue(APP, HOST.toUpperCase());
+    assert.strictEqual(issuer.verify(token, APP, HOST), true);
+  });
+
   it('refuses anything that is not a well-formed token', function() {
     var good = issuer.issue(APP);
     [undefined, null, 42, '', 'none', 'abc_def', good + '0', '0' + good,
@@ -110,7 +129,7 @@ describe('TokenIssuer', function() {
   });
 
   describe('middleware', function() {
-    function call(method, url) {
+    function call(method, url, headers) {
       var result = {nextCalled: false, status: null, headers: null, body: null};
       var res = {
         writeHead: function(status, headers) {
@@ -119,9 +138,8 @@ describe('TokenIssuer', function() {
         },
         end: function(body) { result.body = body; }
       };
-      issuer.middleware()({method: method, url: url}, res, function() {
-        result.nextCalled = true;
-      });
+      issuer.middleware()({method: method, url: url, headers: headers || {}},
+        res, function() { result.nextCalled = true; });
       return result;
     }
 
@@ -139,6 +157,15 @@ describe('TokenIssuer', function() {
       var token = call('GET', '/a/b/__token__').body;
       assert.strictEqual(issuer.verify(token, '/a/'), false);
       assert.strictEqual(issuer.verify(token, '/a/b/c/'), false);
+    });
+
+    it('issues a token for the request Host', function() {
+      var token = call('GET', '/app/__token__', {
+        host: HOST,
+        'x-forwarded-host': 'forwarded.example.test'
+      }).body;
+      assert.strictEqual(issuer.verify(token, APP, HOST), true);
+      assert.strictEqual(issuer.verify(token, APP, 'forwarded.example.test'), false);
     });
 
     it('sends no CORS headers, and forbids sniffing and caching', function() {

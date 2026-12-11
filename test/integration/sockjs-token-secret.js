@@ -49,6 +49,16 @@ function files(secret) {
   return Object.assign({'token-secret': secret}, APP_FILES);
 }
 
+async function fetchTokenFor_p(issuing, serving) {
+  // Both requests arrive with the site's Host even when they reach different
+  // backends. Use the WebSocket client's default Host as that shared value.
+  var response = await issuing.get_p('/myapp/__token__', {
+    headers: {Host: '127.0.0.1:' + serving.port}
+  });
+  assert.strictEqual(response.status, 200);
+  return response.body;
+}
+
 describe('sockjs_token_secret_file', function() {
   var servers;
   var clients;
@@ -99,21 +109,21 @@ describe('sockjs_token_secret_file', function() {
   it('lets an instance accept a token another instance issued', async function() {
     var issuing = await start_p(configWithSecret(), files(SECRET), false);
     var serving = await start_p(configWithSecret(), files(SECRET));
-    var token = await sockjsClient.fetchToken_p(issuing.port, '/myapp/');
+    var token = await fetchTokenFor_p(issuing, serving);
     assert.strictEqual(await tryToken_p(serving, token), null);
   });
 
   it('still refuses a token from an instance with another secret', async function() {
     var issuing = await start_p(configWithSecret(), files(OTHER_SECRET), false);
     var serving = await start_p(configWithSecret(), files(SECRET));
-    var token = await sockjsClient.fetchToken_p(issuing.port, '/myapp/');
+    var token = await fetchTokenFor_p(issuing, serving);
     assert.strictEqual(await tryToken_p(serving, token), errorcode.ACCESS_DENIED);
   });
 
   it('ignores whitespace around the secret, such as a trailing newline', async function() {
     var issuing = await start_p(configWithSecret(), files(SECRET + '\n'), false);
     var serving = await start_p(configWithSecret(), files('  ' + SECRET));
-    var token = await sockjsClient.fetchToken_p(issuing.port, '/myapp/');
+    var token = await fetchTokenFor_p(issuing, serving);
     assert.strictEqual(await tryToken_p(serving, token), null);
   });
 
@@ -139,7 +149,7 @@ describe('sockjs_token_secret_file', function() {
       var issuing = await start_p(configWithSecret(), files(OTHER_SECRET), false);
       fs.writeFileSync(path.join(serving.config.dir, 'token-secret'), OTHER_SECRET);
       await serving.handle.reload_p();
-      var token = await sockjsClient.fetchToken_p(issuing.port, '/myapp/');
+      var token = await fetchTokenFor_p(issuing, serving);
       assert.strictEqual(await tryToken_p(serving, token), null);
     });
 
@@ -148,7 +158,7 @@ describe('sockjs_token_secret_file', function() {
       var issuing = await start_p(configWithSecret(), files(SECRET), false);
       fs.unlinkSync(path.join(serving.config.dir, 'token-secret'));
       await assert.rejects(serving.handle.reload_p());
-      var token = await sockjsClient.fetchToken_p(issuing.port, '/myapp/');
+      var token = await fetchTokenFor_p(issuing, serving);
       assert.strictEqual(await tryToken_p(serving, token), null);
     });
 
@@ -159,7 +169,7 @@ describe('sockjs_token_secret_file', function() {
         fs.readFileSync(serving.config.path, 'utf8')
           .replace(/sockjs_token_secret_file [^;]*;/, ''));
       await serving.handle.reload_p();
-      var token = await sockjsClient.fetchToken_p(issuing.port, '/myapp/');
+      var token = await fetchTokenFor_p(issuing, serving);
       assert.strictEqual(await tryToken_p(serving, token), errorcode.ACCESS_DENIED);
     });
   });

@@ -320,20 +320,22 @@ nothing depends on `Host`/`X-Forwarded-Host`, so reverse proxies need no change.
 
 Design choices that differ from Pro's:
 
-- **Bound to a directory.** The HMAC covers the raw URL directory the token was
-  fetched from (`/docs/__token__` → `/docs/`), and verification compares it
-  exactly with the part of `conn.url` before the first `/__sockjs__/`. Without
-  this, anyone who can reach *some* path (one a fronting proxy leaves open)
-  could mint a token and hand it to a visitor whose browser can reach a guarded
-  path. A real client always matches: it resolves `__token__` against the page
-  and builds its SockJS URL from `location.pathname`'s directory, both the same
-  directory (checked in headless Chrome for Shiny, Python, `.Rmd` at a
-  non-index name and in a subdirectory, `shiny_prerendered`, and `.qmd`). A
-  page with a `<base href>` elsewhere would break this; none of those emit one.
-- **Stateless.** `<expiry hex>_<HMAC-SHA256(expiry, dir)>` under a per-process random
-  secret, so minting floods cost no memory. One `TokenIssuer` per process, not
-  per config load, so a SIGHUP doesn't invalidate tokens in flight. A process
-  restart does, harmlessly: clients fetch a new token on reconnect.
+- **Bound to a host and directory.** The HMAC covers the `Host` header
+  (case-insensitive, including any port) and the raw URL directory the token
+  was fetched from (`/docs/__token__` → `/docs/`). Verification uses the
+  part of `conn.url` before the first `/__sockjs__/`. The client resolves
+  `__token__` against the page and builds its SockJS URL from
+  `location.pathname`'s directory. These directories matched in headless
+  Chrome for Shiny, Python, non-index and nested `.Rmd` documents,
+  `shiny_prerendered`, and `.qmd`. A page with a `<base href>` pointing at
+  another directory can request a token for that directory. A reverse proxy
+  must send a consistent `Host` for token and SockJS requests, including
+  across backends, and a distinct `Host` for each site that needs isolation.
+- **Stateless.** `<expiry hex>_<HMAC-SHA256(expiry, host, dir)>` under a
+  per-process random secret, so the server stores no record of issued tokens.
+  One `TokenIssuer` survives config reloads, so a SIGHUP preserves tokens in
+  flight when the secret stays the same. Clients fetch a new token after a
+  process restart.
 - **Optional shared secret across instances** (`sockjs_token_secret_file`).
   Without it, several instances behind a load balancer without sticky sessions
   refuse each other's tokens whenever `__token__` and the SockJS connection
