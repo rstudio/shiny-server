@@ -121,6 +121,19 @@ describe('SockJS connection tokens', function() {
       });
     });
 
+    it('refuses a connection with a token fetched for another path', async function() {
+      // Say a fronting proxy guards /myapp/ but not /public/: anyone can
+      // fetch /public/__token__ and hand it to a visitor's browser.
+      var token = (await server.get_p('/public/__token__')).body;
+      var t = track(new sockjsClient.SockJSTransport(server.port,
+        '/myapp/__sockjs__/t=' + token));
+      await t.opened_p;
+      t.send('0|o|');
+      var closed = await t.closed_p;
+      assert.strictEqual(closed.code, errorcode.ACCESS_DENIED);
+      assert.strictEqual(upgrades().length, 0);
+    });
+
     it('accepts a connection with a fresh token', async function() {
       var conn = track(await sockjsClient.connect_p(server.port, '/myapp/'));
       conn.send('0|o|');
@@ -172,7 +185,7 @@ describe('SockJS connection tokens', function() {
     });
 
     it('accepts an XHR session with a token', async function() {
-      var token = await sockjsClient.fetchToken_p(server.port);
+      var token = await sockjsClient.fetchToken_p(server.port, '/myapp/');
       var base = '/myapp/__sockjs__/t=' + token + '/000/' + sessionId();
       assert.strictEqual((await post_p(base + '/xhr')).body, 'o\n');
       await post_p(base + '/xhr_send', JSON.stringify(['0|o|', '0|m|hi']));

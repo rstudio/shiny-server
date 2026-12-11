@@ -15,6 +15,10 @@ var assert = require('assert');
 var sockjsToken = require('../lib/proxy/sockjs-token');
 var pathParams = require('shiny-server-client/common/path-params');
 
+// The directory a token is issued for, as the middleware derives it from
+// "/app/__token__" and sockjs.js from "/app/__sockjs__/...".
+var APP = '/app/';
+
 describe('TokenIssuer', function() {
   var now;
   var issuer;
@@ -28,11 +32,11 @@ describe('TokenIssuer', function() {
   });
 
   it('verifies the tokens it issues', function() {
-    assert.strictEqual(issuer.verify(issuer.issue()), true);
+    assert.strictEqual(issuer.verify(issuer.issue(APP), APP), true);
   });
 
   it('issues tokens shiny-server-client can put in a path param', function() {
-    var token = issuer.issue();
+    var token = issuer.issue(APP);
     // addPathParams throws unless the value is all word characters.
     var url = pathParams.addPathParams('/app/__sockjs__/', {t: token});
     assert.strictEqual(pathParams.extractParams(url + '/000/abc/websocket').t,
@@ -40,36 +44,46 @@ describe('TokenIssuer', function() {
   });
 
   it('accepts a token until it expires, then refuses it', function() {
-    var token = issuer.issue();
+    var token = issuer.issue(APP);
     now += 29999;
-    assert.strictEqual(issuer.verify(token), true);
+    assert.strictEqual(issuer.verify(token, APP), true);
     now += 1;
-    assert.strictEqual(issuer.verify(token), false);
+    assert.strictEqual(issuer.verify(token, APP), false);
   });
 
   it('refuses a token from another issuer (another process)', function() {
     var other = new sockjsToken.TokenIssuer({now: function() { return now; }});
-    assert.strictEqual(issuer.verify(other.issue()), false);
+    assert.strictEqual(issuer.verify(other.issue(APP), APP), false);
   });
 
   it('refuses a token whose expiry was pushed out', function() {
-    var parts = issuer.issue().split('_');
+    var parts = issuer.issue(APP).split('_');
     var later = (parseInt(parts[0], 16) + 3600000).toString(16);
-    assert.strictEqual(issuer.verify(later + '_' + parts[1]), false);
+    assert.strictEqual(issuer.verify(later + '_' + parts[1], APP), false);
   });
 
   it('refuses a token with an altered MAC', function() {
-    var token = issuer.issue();
+    var token = issuer.issue(APP);
     var last = token.slice(-1) === '0' ? '1' : '0';
-    assert.strictEqual(issuer.verify(token.slice(0, -1) + last), false);
+    assert.strictEqual(issuer.verify(token.slice(0, -1) + last, APP), false);
+  });
+
+  it('refuses a token issued for another path', function() {
+    // A token from a path a fronting proxy lets everyone reach must not open
+    // a connection on a path it guards.
+    var token = issuer.issue('/public/');
+    ['/private/', '/public/private/', '/', '/public', undefined]
+    .forEach(function(path) {
+      assert.strictEqual(issuer.verify(token, path), false, String(path));
+    });
   });
 
   it('refuses anything that is not a well-formed token', function() {
-    var good = issuer.issue();
+    var good = issuer.issue(APP);
     [undefined, null, 42, '', 'none', 'abc_def', good + '0', '0' + good,
       good.toUpperCase(), good.replace('_', '-')
     ].forEach(function(value) {
-      assert.strictEqual(issuer.verify(value), false, String(value));
+      assert.strictEqual(issuer.verify(value, APP), false, String(value));
     });
   });
 
@@ -90,12 +104,19 @@ describe('TokenIssuer', function() {
     }
 
     it('serves a token at any path ending in /__token__', function() {
-      ['/__token__', '/myapp/__token__', '/a/b/__token__?_=12345']
-      .forEach(function(url) {
-        var r = call('GET', url);
-        assert.strictEqual(r.status, 200, url);
-        assert.strictEqual(issuer.verify(r.body), true, url);
+      [['/__token__', '/'], ['/myapp/__token__', '/myapp/'],
+        ['/a/b/__token__?_=12345', '/a/b/']]
+      .forEach(function(testCase) {
+        var r = call('GET', testCase[0]);
+        assert.strictEqual(r.status, 200, testCase[0]);
+        assert.strictEqual(issuer.verify(r.body, testCase[1]), true, testCase[0]);
       });
+    });
+
+    it('issues a token only for the directory the request names', function() {
+      var token = call('GET', '/a/b/__token__').body;
+      assert.strictEqual(issuer.verify(token, '/a/'), false);
+      assert.strictEqual(issuer.verify(token, '/a/b/c/'), false);
     });
 
     it('sends no CORS headers, and forbids sniffing and caching', function() {

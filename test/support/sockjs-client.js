@@ -149,15 +149,20 @@ function SockJSTransport(port, sockjsPath) {
 
 /**
  * Fetches a connection token, as shiny-server-client does before every
- * connection attempt.
+ * connection attempt. A token is good only for the directory it was fetched
+ * from, so this asks the one the SockJS connection will use, as the client
+ * does by fetching "__token__" relative to the app page.
  *
  * @param {number} port - The Shiny Server port.
+ * @param {string} appPath - The directory to fetch it for, e.g. "/myapp/",
+ *   sent verbatim.
  * @returns {Promise} A promise of the token string.
  */
 exports.fetchToken_p = fetchToken_p;
-function fetchToken_p(port) {
+function fetchToken_p(port, appPath) {
   return new Promise(function(resolve, reject) {
-    http.get({host: '127.0.0.1', port: port, path: '/__token__', agent: false},
+    http.get({host: '127.0.0.1', port: port, path: appPath + '__token__',
+        agent: false},
       function(res) {
         var body = '';
         res.setEncoding('utf8');
@@ -180,7 +185,7 @@ function fetchToken_p(port) {
  * @returns {Promise} A promise of an open SockJSTransport.
  */
 exports.connect_p = function(port, appPath) {
-  return fetchToken_p(port).then(function(token) {
+  return fetchToken_p(port, appPath).then(function(token) {
     return new SockJSTransport(port, appPath + '__sockjs__/t=' + token).opened_p;
   });
 };
@@ -205,7 +210,7 @@ exports.connect_p = function(port, appPath) {
  * @returns {Promise} A promise of {send(msg), close()}.
  */
 exports.rawConnect_p = function(port, appPath) {
-  return fetchToken_p(port).then(function(token) {
+  return fetchToken_p(port, appPath).then(function(token) {
     return rawConnectWithToken_p(port, appPath, token);
   });
 };
@@ -328,7 +333,7 @@ function RobustSession(port, appPath) {
     var resuming = this.transport !== null;
     var path = this.appPath + '__sockjs__/' + (resuming ? 'o=' : 'n=') + this.id;
     var self = this;
-    return fetchToken_p(this.port).then(function(token) {
+    return fetchToken_p(this.port, this.appPath).then(function(token) {
       return new SockJSTransport(self.port, path + '/t=' + token).opened_p;
     }).then(function(t) {
       self.transport = t;

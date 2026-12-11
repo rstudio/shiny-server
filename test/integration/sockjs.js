@@ -238,7 +238,7 @@ describe('sockjs', function() {
         });
       }
 
-      return sockjsClient.fetchToken_p(server.port).then(function(token) {
+      return sockjsClient.fetchToken_p(server.port, '/myapp/').then(function(token) {
         base = '/myapp/__sockjs__/t=' + token + '/000/xhrsession';
         return post_p('/xhr');
       }).then(function(r) {

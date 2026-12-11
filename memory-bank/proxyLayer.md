@@ -307,7 +307,8 @@ with no browser `Origin`.
 2. It adds the token as the `t=` path param.
 3. `sockjsServer.on('connection')` verifies `t` on every physical connection,
    *before* `robustify`, and closes with `ACCESS_DENIED` (4500, no reconnect)
-   otherwise. Multiplex channels inherit the physical connection's verdict.
+   otherwise. Multiplex channels inherit the physical connection's verdict, and
+   may only reach the physical connection's own app (see multiplex below).
 
 Another origin can make the browser send the `__token__` GET but can't read the
 answer: no CORS headers, `nosniff` (so `<script src>` won't run it), `no-store`.
@@ -316,7 +317,17 @@ nothing depends on `Host`/`X-Forwarded-Host`, so reverse proxies need no change.
 
 Design choices that differ from Pro's:
 
-- **Stateless.** `<expiry hex>_<HMAC-SHA256(expiry)>` under a per-process random
+- **Bound to a directory.** The HMAC covers the raw URL directory the token was
+  fetched from (`/docs/__token__` → `/docs/`), and verification compares it
+  exactly with the part of `conn.url` before the first `/__sockjs__/`. Without
+  this, anyone who can reach *some* path (one a fronting proxy leaves open)
+  could mint a token and hand it to a visitor whose browser can reach a guarded
+  path. A real client always matches: it resolves `__token__` against the page
+  and builds its SockJS URL from `location.pathname`'s directory, both the same
+  directory (checked in headless Chrome for Shiny, Python, `.Rmd` at a
+  non-index name and in a subdirectory, `shiny_prerendered`, and `.qmd`). A
+  page with a `<base href>` elsewhere would break this; none of those emit one.
+- **Stateless.** `<expiry hex>_<HMAC-SHA256(expiry, dir)>` under a per-process random
   secret, so minting floods cost no memory. One `TokenIssuer` per process, not
   per config load, so a SIGHUP doesn't invalidate tokens in flight. A process
   restart does, harmlessly: clients fetch a new token on reconnect.

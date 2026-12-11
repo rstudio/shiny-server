@@ -56,7 +56,7 @@ describe('SockJS session-id parsing', function() {
 
   it('gives two xhr clients with the same server segment their own sessions',
     async function() {
-      var token = await sockjsClient.fetchToken_p(server.port);
+      var token = await sockjsClient.fetchToken_p(server.port, '/myapp/');
       for (var id of ['first-client', 'second-client']) {
         // The open frame must arrive promptly. With the parsing bug the
         // second client's poll attaches to the first client's (still
@@ -78,7 +78,7 @@ describe('SockJS session-id parsing', function() {
     // themselves: each must match without consuming a capture slot.
     var response = await server.get_p(
       '/myapp/__sockjs__/n=abc123/t=' +
-        await sockjsClient.fetchToken_p(server.port) +
+        await sockjsClient.fetchToken_p(server.port, '/myapp/') +
         '/000/some-session/xhr', {
         method: 'POST',
         timeout: 2000
