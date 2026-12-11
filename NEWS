@@ -6,12 +6,13 @@ shiny-server 1.5.25
   sessions. (GHSA-rw5g-hxwv-4prq)
 
   After upgrading, shinyloadtest recordings made against an earlier version
-  won't replay; record them again. Pages that were already open must be
-  reloaded before they can reconnect. Custom clients that open SockJS
-  connections directly, rather than through the app's page, must first fetch a
-  token from `__token__` in the app's directory (e.g. `/myapp/__token__` for
-  `/myapp/__sockjs__/`) and pass it as a `/t=` path segment after
-  `__sockjs__`.
+  won't replay; record them again. If you run several Shiny Server instances
+  behind a load balancer, it must now use sticky sessions. Pages that were
+  already open must be reloaded before they can reconnect. Custom clients that
+  open SockJS connections directly, rather than through the app's page, must
+  first fetch a token from `__token__` in the app's directory (e.g.
+  `/myapp/__token__` for `/myapp/__sockjs__/`) and pass it as a `/t=` path
+  segment after `__sockjs__`.
 
 * A SockJS connection can now reach only the app at the URL it was opened on.
   Previously it could also open channels to other apps on the same server,
