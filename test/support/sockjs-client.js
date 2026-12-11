@@ -25,11 +25,17 @@
 //   lib/proxy/robust-sockjs.js. RobustSession below implements the client side
 //   of it, the way shiny-server-client's BufferedResendConnection does.
 //
+// Every physical connection also carries a connection token ("/t=<token>"),
+// which a real client fetches from "__token__" first; see
+// lib/proxy/sockjs-token.js. The helpers here do the same, so a test only
+// handles tokens itself when tokens are what it tests.
+//
 // SockJS server frames: "o" (open), "h" (heartbeat), 'a["msg", ...]' (one or
 // more messages), 'c[code,"reason"]' (close). Client frames are JSON arrays of
 // strings.
 
 var crypto = require('crypto');
+var http = require('http');
 var net = require('net');
 var WebSocket = require('faye-websocket');
 
@@ -142,14 +148,41 @@ function SockJSTransport(port, sockjsPath) {
 }).call(SockJSTransport.prototype);
 
 /**
- * Opens a plain (non-robust) SockJS session.
+ * Fetches a connection token, as shiny-server-client does before every
+ * connection attempt.
+ *
+ * @param {number} port - The Shiny Server port.
+ * @returns {Promise} A promise of the token string.
+ */
+exports.fetchToken_p = fetchToken_p;
+function fetchToken_p(port) {
+  return new Promise(function(resolve, reject) {
+    http.get({host: '127.0.0.1', port: port, path: '/__token__', agent: false},
+      function(res) {
+        var body = '';
+        res.setEncoding('utf8');
+        res.on('data', function(c) { body += c; });
+        res.on('end', function() {
+          if (res.statusCode !== 200)
+            reject(new Error('__token__ returned HTTP ' + res.statusCode));
+          else
+            resolve(body);
+        });
+      }).on('error', reject);
+  });
+}
+
+/**
+ * Opens a plain (non-robust) SockJS session, with a fresh token.
  *
  * @param {number} port - The Shiny Server port.
  * @param {string} appPath - The app's URL prefix, e.g. "/myapp/".
  * @returns {Promise} A promise of an open SockJSTransport.
  */
 exports.connect_p = function(port, appPath) {
-  return new SockJSTransport(port, appPath + '__sockjs__').opened_p;
+  return fetchToken_p(port).then(function(token) {
+    return new SockJSTransport(port, appPath + '__sockjs__/t=' + token).opened_p;
+  });
 };
 
 /**
@@ -172,8 +205,15 @@ exports.connect_p = function(port, appPath) {
  * @returns {Promise} A promise of {send(msg), close()}.
  */
 exports.rawConnect_p = function(port, appPath) {
+  return fetchToken_p(port).then(function(token) {
+    return rawConnectWithToken_p(port, appPath, token);
+  });
+};
+
+function rawConnectWithToken_p(port, appPath, token) {
   var session = crypto.randomBytes(8).toString('hex');
-  var path = appPath + '__sockjs__/000/' + session + '/websocket';
+  var path = appPath + '__sockjs__/t=' + token + '/000/' + session +
+    '/websocket';
   var key = crypto.randomBytes(16).toString('base64');
 
   return new Promise(function(resolve, reject) {
@@ -236,7 +276,7 @@ exports.rawConnect_p = function(port, appPath) {
       reject(new Error('Socket closed before the SockJS open frame on ' + path));
     });
   });
-};
+}
 
 /** One masked client-to-server WebSocket frame (RFC 6455 section 5.2). */
 function clientFrame(opcode, payload) {
@@ -288,7 +328,9 @@ function RobustSession(port, appPath) {
     var resuming = this.transport !== null;
     var path = this.appPath + '__sockjs__/' + (resuming ? 'o=' : 'n=') + this.id;
     var self = this;
-    return new SockJSTransport(this.port, path).opened_p.then(function(t) {
+    return fetchToken_p(this.port).then(function(token) {
+      return new SockJSTransport(self.port, path + '/t=' + token).opened_p;
+    }).then(function(t) {
       self.transport = t;
       if (resuming)
         t.send('CONTINUE ' + formatId(self.inNext));

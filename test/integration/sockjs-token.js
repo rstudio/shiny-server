@@ -1,0 +1,206 @@
+/*
+ * test/integration/sockjs-token.js
+ *
+ * Copyright (C) 2026 by Posit Software, PBC
+ *
+ * This program is licensed to you under the terms of version 3 of the
+ * GNU Affero General Public License. This program is distributed WITHOUT
+ * ANY EXPRESS OR IMPLIED WARRANTY, INCLUDING THOSE OF NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE. Please refer to the
+ * AGPL (http://www.gnu.org/licenses/agpl-3.0.txt) for more details.
+ *
+ */
+
+// SockJS connection tokens, end to end: a connection that can't show a token
+// from __token__ must never reach an app, on any transport. See
+// lib/proxy/sockjs-token.js.
+
+var assert = require('assert');
+var crypto = require('crypto');
+var WebSocket = require('faye-websocket');
+var testServer = require('../support/server');
+var testConfig = require('../support/config');
+var sockjsClient = require('../support/sockjs-client');
+var errorcode = require('../../lib/proxy/errorcode');
+
+var APP_FILES = {
+  'site/myapp/server.R': '# not actually run\n',
+  'site/myapp/ui.R': '# not actually run\n'
+};
+
+// Echoes every message, so a test can tell a working session from one that
+// was refused.
+var WORKER = {
+  onUpgrade: function(req, socket, head) {
+    var ws = new WebSocket(req, socket, head);
+    ws.on('message', function(event) { ws.send('echo:' + event.data); });
+  }
+};
+
+// A token from another server process: well formed, but not this server's.
+var FOREIGN_TOKEN = new (require('../../lib/proxy/sockjs-token').TokenIssuer)()
+  .issue();
+
+// The sockjs package keeps its session table in a module-level variable, so
+// it outlives each test's server. A fixed session id would collide with the
+// closed session an earlier test left behind.
+function sessionId() {
+  return crypto.randomBytes(8).toString('hex');
+}
+
+function delay_p(ms) {
+  return new Promise(function(resolve) { setTimeout(resolve, ms); });
+}
+
+describe('SockJS connection tokens', function() {
+  var server;
+  var clients;
+
+  function upgrades() {
+    return server.worker.requests().filter(function(r) {
+      return r.headers.upgrade === 'websocket';
+    });
+  }
+
+  function track(client) {
+    clients.push(client);
+    return client;
+  }
+
+  beforeEach(function() {
+    clients = [];
+    return testServer.start_p(testConfig.siteDirConfig({}), {
+      files: APP_FILES,
+      worker: WORKER
+    })
+    .then(function(s) { server = s; });
+  });
+
+  afterEach(function() {
+    clients.forEach(function(c) { c.close(); });
+    var s = server;
+    server = null;
+    return s ? s.stop_p() : null;
+  });
+
+  describe('the __token__ endpoint', function() {
+    it('serves a token that is not readable cross-origin', async function() {
+      var r = await server.get_p('/myapp/__token__', {
+        headers: {Origin: 'https://evil.example'}
+      });
+      assert.strictEqual(r.status, 200);
+      assert.match(r.body, /^[0-9a-f]+_[0-9a-f]{64}$/);
+      assert.strictEqual(r.headers.get('access-control-allow-origin'), null);
+      assert.strictEqual(r.headers.get('access-control-allow-credentials'), null);
+      assert.strictEqual(r.headers.get('x-content-type-options'), 'nosniff');
+      assert.strictEqual(r.headers.get('cache-control'), 'no-store');
+    });
+
+    it('issues a new token every time', async function() {
+      // Expiry has millisecond resolution, so space the requests out.
+      var a = (await server.get_p('/myapp/__token__')).body;
+      await delay_p(5);
+      var b = (await server.get_p('/myapp/__token__')).body;
+      assert.notStrictEqual(a, b);
+    });
+  });
+
+  describe('over a native WebSocket', function() {
+    [
+      ['no token', '/myapp/__sockjs__'],
+      ['a token from another server', '/myapp/__sockjs__/t=' + FOREIGN_TOKEN],
+      ['a malformed token', '/myapp/__sockjs__/t=abc']
+    ].forEach(function(testCase) {
+      it('refuses a connection with ' + testCase[0], async function() {
+        var t = track(new sockjsClient.SockJSTransport(server.port, testCase[1]));
+        await t.opened_p;
+        t.send('0|o|');
+        var closed = await t.closed_p;
+        assert.strictEqual(closed.code, errorcode.ACCESS_DENIED);
+        assert.strictEqual(upgrades().length, 0);
+      });
+    });
+
+    it('accepts a connection with a fresh token', async function() {
+      var conn = track(await sockjsClient.connect_p(server.port, '/myapp/'));
+      conn.send('0|o|');
+      conn.send('0|m|hello');
+      assert.strictEqual(await conn.next_p(), '0|m|echo:hello');
+    });
+  });
+
+  describe('over the HTTP transports', function() {
+    // Unlike a WebSocket, these are requests a cross-origin page can make
+    // without the server's cooperation (a CORS simple request, or a
+    // <script> tag), so the token is all that stands in the way.
+
+    function post_p(path, body) {
+      return server.get_p(path, {
+        method: 'POST',
+        headers: {'Content-Type': 'text/plain', Origin: 'https://evil.example'},
+        body: body
+      });
+    }
+
+    it('refuses an XHR session without a token', async function() {
+      var base = '/myapp/__sockjs__/000/' + sessionId();
+      var bodies = [(await post_p(base + '/xhr')).body];
+      if (bodies[0] === 'o\n')
+        bodies.push((await post_p(base + '/xhr')).body);
+      assert.strictEqual(bodies[bodies.length - 1],
+        'c[' + errorcode.ACCESS_DENIED + ',"Access denied"]\n');
+
+      // SockJS still takes input for the closed session (until its
+      // disconnect delay passes), but nothing is listening, so it goes
+      // nowhere.
+      await post_p(base + '/xhr_send', JSON.stringify(['0|o|', '0|m|hi']));
+      await delay_p(100);
+      assert.strictEqual(upgrades().length, 0);
+    });
+
+    it('refuses a JSONP session without a token', async function() {
+      var url = '/myapp/__sockjs__/000/' + sessionId() + '/jsonp?c=cb';
+      var r = await server.get_p(url);
+      var bodies = [r.body];
+      if (/"o"/.test(r.body)) {
+        r = await server.get_p(url);
+        bodies.push(r.body);
+      }
+      assert.match(bodies[bodies.length - 1],
+        new RegExp('c\\[' + errorcode.ACCESS_DENIED));
+      assert.strictEqual(upgrades().length, 0);
+    });
+
+    it('accepts an XHR session with a token', async function() {
+      var token = await sockjsClient.fetchToken_p(server.port);
+      var base = '/myapp/__sockjs__/t=' + token + '/000/' + sessionId();
+      assert.strictEqual((await post_p(base + '/xhr')).body, 'o\n');
+      await post_p(base + '/xhr_send', JSON.stringify(['0|o|', '0|m|hi']));
+      assert.strictEqual((await post_p(base + '/xhr')).body,
+        'a' + JSON.stringify(['0|m|echo:hi']) + '\n');
+    });
+  });
+
+  describe('with robust reconnection', function() {
+    it('requires a token to resume a session, too', async function() {
+      var session = track(new sockjsClient.RobustSession(server.port, '/myapp/'));
+      await session.connect_p();
+      session.send('0|o|');
+      session.send('0|m|one');
+      assert.strictEqual(await session.next_p(), '0|m|echo:one');
+
+      // Knowing the robust id is not enough to take the session over.
+      var hijack = track(new sockjsClient.SockJSTransport(server.port,
+        '/myapp/__sockjs__/o=' + session.id));
+      await hijack.opened_p;
+      assert.strictEqual((await hijack.closed_p).code, errorcode.ACCESS_DENIED);
+
+      // The real client still reconnects, with a fresh token.
+      session.transport.close();
+      await delay_p(50);
+      await session.connect_p();
+      session.send('0|m|two');
+      assert.strictEqual(await session.next_p(), '0|m|echo:two');
+    });
+  });
+});

@@ -223,7 +223,7 @@ describe('sockjs', function() {
     });
 
     it('relays messages in both directions', function() {
-      var base = '/myapp/__sockjs__/000/xhrsession';
+      var base;
       function post_p(path, body) {
         return server.get_p(base + path, {
           method: 'POST',
@@ -232,7 +232,10 @@ describe('sockjs', function() {
         });
       }
 
-      return post_p('/xhr').then(function(r) {
+      return sockjsClient.fetchToken_p(server.port).then(function(token) {
+        base = '/myapp/__sockjs__/t=' + token + '/000/xhrsession';
+        return post_p('/xhr');
+      }).then(function(r) {
         assert.strictEqual(r.status, 200);
         assert.strictEqual(r.body, 'o\n');
         return post_p('/xhr_send', JSON.stringify(['0|o|', '0|m|hello']));

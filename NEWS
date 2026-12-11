@@ -1,6 +1,20 @@
 shiny-server 1.5.25
 --------------------------------------------------------------------------------
 
+* Fixed a security vulnerability: a web page on any other site could open a
+  Shiny session through Shiny Server as a visitor, riding their cookies or their
+  access to an intranet or loopback server, to read the app's outputs and send
+  it inputs. Browsers let any page open a WebSocket or SockJS connection, and
+  Shiny Server's connection to the app carries no `Origin`, so the app could not
+  tell. Every SockJS connection must now carry a short-lived token, which the
+  page fetches from `__token__` with an ordinary same-origin request; pages on
+  other sites can trigger that request but cannot read the response. This covers
+  every SockJS transport, needs no configuration, and does not depend on `Host`
+  or `X-Forwarded-Host`, so reverse proxy setups are unaffected. Clients that
+  open SockJS connections themselves (other than Shiny's own page and
+  `shiny-server-client`) must fetch a token first and pass it as a `/t=` path
+  segment after `__sockjs__`. Pages loaded before the upgrade must be reloaded.
+
 * Upgraded the bundled Node.js from v24.22.1 to v24.24.0.
 
 * Upgraded the npm dependencies to their latest releases, including

@@ -1,6 +1,6 @@
 ---
 title: Proxy Layer
-description: How Shiny Server moves bytes between browsers and worker processes — ShinyProxy/http-proxy-3 for plain HTTP, the SockJS server (native WebSocket + XHR/streaming/polling fallbacks) relayed to workers as faye-websocket clients, the robust-sockjs reconnection state machine, the multiplex channel protocol, SockJS close codes in errorcode.js, connection accounting (acquire/release of http/sock/pending), injected headers (shiny-shared-secret, x-frame-options), and the error pages users see.
+description: How Shiny Server moves bytes between browsers and worker processes — ShinyProxy/http-proxy-3 for plain HTTP, the SockJS server (native WebSocket + XHR/streaming/polling fallbacks) relayed to workers as faye-websocket clients, the __token__ connection tokens that stop cross-site WebSocket hijacking, the robust-sockjs reconnection state machine, the multiplex channel protocol, SockJS close codes in errorcode.js, connection accounting (acquire/release of http/sock/pending), injected headers (shiny-shared-secret, x-frame-options), and the error pages users see.
 ---
 
 # Proxy Layer
@@ -234,13 +234,15 @@ heartbeat/disconnect delays are config-driven. Two entry points into the same se
 the express middleware (`lib/server-init.js`, returns truthy if it handled the
 request) and the `upgrade` handler (`lib/server-init.js`).
 
-The SockJS `prefix` is the regex `.*/__sockjs__(?:/[no]=\w+)?`
-(`lib/proxy/sockjs.js:42`) — deliberately greedy, so *any* URL containing
+The SockJS `prefix` is the regex `.*/__sockjs__(?:/[no]=\w+)?(?:/t=\w+)?`
+(`lib/proxy/sockjs.js`) — deliberately greedy, so *any* URL containing
 `/__sockjs__` anywhere is captured regardless of which app prefix or path params
 precede it. Defaults: heartbeat 25s, disconnect delay 5s
 (`lib/proxy/sockjs.js:26-33`, matching `lib/router/config-router.js:121-129`).
 
-The optional robust-session group in that prefix must stay **non-capturing**.
+The optional robust-session and token groups in that prefix must stay
+**non-capturing**, and in that order: shiny-server-client sorts its path params
+`n, o, t, w, s` (`shiny-server-client/lib/sockjs.js`).
 SockJS appends its own numbered capture groups (server number, then session id)
 to the prefix when it builds its route regexes and reads the matches back
 positionally, so a capturing group here shifts every later group by one and the
@@ -282,6 +284,56 @@ to the still-live `RobustConn`, which is the entire point of the design.
   client asked for a robust connection, close with `ACCESS_DENIED`
   (`:85-89`). (The primary enforcement is client-side, via the `reconnect` flag passed
   to the worker at spawn.)
+
+### Connection tokens (`lib/proxy/sockjs-token.js`)
+
+**The threat.** Browsers apply no same-origin policy to WebSockets, and the
+SockJS HTTP transports are no better: sockjs-node reflects any `Origin` into
+`Access-Control-Allow-Origin` with credentials allowed, its send requests are
+CORS "simple" requests, and the JSONP/htmlfile/iframe transports never send a
+checkable `Origin` at all. So without a check, a page on any site can open a
+Shiny session as the visitor (cookies, intranet/loopback reach). The app
+itself can't check, because the worker-side WebSocket is a fresh connection
+with no browser `Origin`.
+
+**The defense** is the one the now-discontinued Shiny Server Pro used from
+2013 on (its `lib/auth/token-manager.js`): a CSRF-style token in the SockJS URL.
+
+1. The page (`preShinyInit({..., token:true})`, injected by
+   `R/SockJSAdapter.R` and `python/SockJSAdapter.py`) makes shiny-server-client
+   GET `__token__` relative to the app page, via `jQuery.ajax`
+   (`shiny-server-client/lib/decorators/token.js`), before **every** connection
+   attempt, reconnects included.
+2. It adds the token as the `t=` path param.
+3. `sockjsServer.on('connection')` verifies `t` on every physical connection,
+   *before* `robustify`, and closes with `ACCESS_DENIED` (4500, no reconnect)
+   otherwise. Multiplex channels inherit the physical connection's verdict.
+
+Another origin can make the browser send the `__token__` GET but can't read the
+answer: no CORS headers, `nosniff` (so `<script src>` won't run it), `no-store`.
+Because the token is in the URL path, every transport is covered alike, and
+nothing depends on `Host`/`X-Forwarded-Host`, so reverse proxies need no change.
+
+Design choices that differ from Pro's:
+
+- **Stateless.** `<expiry hex>_<HMAC-SHA256(expiry)>` under a per-process random
+  secret, so minting floods cost no memory. One `TokenIssuer` per process, not
+  per config load, so a SIGHUP doesn't invalidate tokens in flight. A process
+  restart does, harmlessly: clients fetch a new token on reconnect.
+- **Reusable until expiry (30s)**, as Pro's were in practice
+  (`expireOnUse` false): SockJS can open more than one session while falling
+  back between transports.
+- The refusal happens *after* sockjs-node has created its transport session, so
+  the attacker still gets an `o` frame, then `c[4500,...]`; nothing reaches
+  routing or a worker.
+
+Not covered: DNS rebinding (the attacker's page becomes same-origin and can
+fetch a token), and the token appears in access logs for XHR transports.
+
+Test trap: sockjs-node keeps its session table in a **module-level** variable,
+so it outlives each test's server; reuse a fixed session id across tests and you
+attach to a closed session an earlier test left behind
+(`test/integration/sockjs-token.js` uses random ids for this reason).
 
 ### Worker death → browser
 

@@ -1,6 +1,6 @@
 ---
 title: Request Lifecycle
-description: End-to-end spine document for Shiny Server — what lib/main.js builds at startup and in what order, the Express/Connect middleware stack and why its order matters, how a plain HTTP request, a SockJS transport request, and a WebSocket upgrade are each dispatched through the router chain to a scheduler-owned R/Python worker, which requests (ping, __assets__, __sockjs__, static files, directory index, redirects, error pages) never reach an app, and exactly what is rebuilt vs. preserved across a SIGHUP config reload or a SIGINT/SIGTERM shutdown.
+description: End-to-end spine document for Shiny Server — what lib/main.js builds at startup and in what order, the Express/Connect middleware stack and why its order matters, how a plain HTTP request, a SockJS transport request, and a WebSocket upgrade are each dispatched through the router chain to a scheduler-owned R/Python worker, which requests (ping, __assets__, __sockjs__, __token__, static files, directory index, redirects, error pages) never reach an app, and exactly what is rebuilt vs. preserved across a SIGHUP config reload or a SIGINT/SIGTERM shutdown.
 ---
 
 # Request Lifecycle
@@ -129,7 +129,8 @@ Installed in this exact order (`lib/server-init.js`):
 | 2 | conditional `compression()` | Guarded by the mutable `useCompression` flag, so `http_allow_compression` is honored per-request after a reload. |
 | 3 | `sockjsHandler` | `if (!sockjsHandler(req,res)) next()`. |
 | 4 | `__assets__` filter | `connect_util.filterByRegex(/\b__assets__\/.+/, ...)`. |
-| 5 | `shinyProxy.httpListener` | Terminal — never calls `next()`. |
+| 5 | `tokenIssuer.middleware()` | Serves a SockJS connection token at any path ending in `/__token__` (`lib/proxy/sockjs-token.js`); see `proxyLayer.md`. |
+| 6 | `shinyProxy.httpListener` | Terminal — never calls `next()`. |
 
 There is **no session middleware**. A `client-sessions` entry sat at position 3 until
 2026-09; it was entirely vestigial and was removed. See
@@ -138,7 +139,7 @@ cookie, so don't go looking for one.
 
 Why the order matters:
 
-- **SockJS before assets before proxy.** Both `__sockjs__` and `__assets__` are
+- **SockJS before assets before proxy.** `__sockjs__`, `__assets__` and `__token__` are
   requested by the browser *relative to the app prefix* — `R/SockJSAdapter.R:217-224`
   injects `<script src='__assets__/sockjs.min.js'>` etc. into the app page, so
   the browser asks for `/myapp/__assets__/sockjs.min.js`. Those URLs are inside
