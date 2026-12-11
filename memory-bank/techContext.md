@@ -1,6 +1,6 @@
 ---
 title: Tech Context
-description: The npm dependency set and the non-obvious rules around it — why three dependencies are pinned GitHub forks (optimist, shiny-server-client, sockjs-client), the npm-shrinkwrap policy, the license-compliance gate (tools/check-licenses.js, tools/preflight.sh, the hand-maintained NOTICE.md), Node version pinning via .nvmrc and the vendored ext/node (and why `nan` moves with it), the `.npmrc` min-release-age, the `overrides` that hold `npm audit` at zero and when each can be removed, the npm traps hit while updating (`@latest` vs `@*`, stale lock entries, `$name` overrides, bogus `audit fix --force` downgrades), dependencies deliberately not upgraded (q, sockjs, @types/node), the two permanent `npm outdated` rows, and upstream tracking. Read before adding, upgrading or auditing a dependency.
+description: The npm dependency set and the non-obvious rules around it — why three dependencies are pinned GitHub forks (optimist, shiny-server-client, sockjs-client), the npm-shrinkwrap policy, the license-compliance gate (tools/check-licenses.js, tools/preflight.sh, the hand-maintained NOTICE.md), Node version pinning via .nvmrc and the vendored ext/node (and why `nan` moves with it), the `.npmrc` min-release-age, the zero-advisory policy (the `overrides` themselves are documented in OVERRIDES.md at the repo root), the npm traps hit while updating (`@latest` vs `@*`, stale lock entries, bogus `audit fix --force` downgrades), dependencies deliberately not upgraded (q, sockjs, @types/node), the two permanent `npm outdated` rows, and upstream tracking. Read before adding, upgrading or auditing a dependency.
 ---
 
 # Tech Context
@@ -47,7 +47,7 @@ The non-obvious entries:
   the unreleased 0.4 line: that removes `Server.prototype.middleware()`, which
   `lib/server-init.js` calls, and changes `prefix` semantics so that all
   `__sockjs__` traffic would be silently dropped. Its vulnerable transitive
-  dependencies are handled with overrides instead (below).
+  dependencies are handled with overrides instead (see `OVERRIDES.md`).
 
 ### The three GitHub-pinned forks
 
@@ -70,7 +70,7 @@ would swap them for the registry package. Upgrading them is a human decision.
 3. **`sockjs-client` → `jcheng5/sockjs-client`.** A personal fork carrying a
    workaround for upstream issue sockjs/sockjs-client#563. Check whether that
    is fixed upstream before moving back to the registry version. The fork
-   nests its own `faye-websocket`, which matters for the overrides below.
+   nests its own `faye-websocket`, which matters for the overrides.
 
 ## `npm-shrinkwrap.json`, not `package-lock.json`
 
@@ -149,29 +149,15 @@ bundled with the `.nvmrc` Node has it, and so do `bin/npm` and CI.
 - When the window blocks the fix for an advisory, `npm audit fix` warns and
   exits non-zero. To take an urgent fix sooner, add the package to
   `min-release-age-exclude[]` temporarily.
-- Override ranges should start at a version old enough to pass; npm then picks
-  the newest version that does.
+- Override ranges must start at a version old enough to pass (see
+  `OVERRIDES.md`).
 
 ## Keeping `npm audit` at zero
 
-The policy is zero findings, runtime and dev alike. Most advisories clear with
-a plain `npm audit fix` or by updating to the latest releases. The rest need
-`overrides`: the parent is already at its latest release but pins a
-vulnerable transitive dependency, so there is nothing to upgrade *to*.
-
-npm never removes an override or warns that one has gone stale. **On every
-dependency update, check each row's "Remove when" condition** (`npm view
-<parent>@latest dependencies.<child>`). If it holds, delete the override, run
-`npm install`, and confirm that `npm audit` is unchanged and `npm ls <child>`
-shows a fixed version.
-
-| Override | Why | Remove when |
-| --- | --- | --- |
-| `sockjs` → `uuid` | sockjs is abandoned and pins a `uuid` range with an advisory. The advisory doesn't actually apply (sockjs only calls zero-argument `uuid.v4()`), but the override keeps `npm audit` at zero. | Effectively permanent, unless sockjs is replaced. |
-| `websocket-driver`, plus `faye-websocket` as `$faye-websocket` (both top level) | **Runtime.** websocket-driver carries all inbound WebSocket traffic, and sockjs pins an old, vulnerable `websocket-driver` and `faye-websocket` directly. The `sockjs-client` fork nests its own old `faye-websocket` too, so a `sockjs`-scoped override would miss a copy. Nothing else wants either package, so top level is unambiguous. `faye-websocket` is also a direct dependency, so its override must use the `$faye-websocket` reference form. | Effectively permanent, like `uuid`. Also delete it if the `sockjs-client` fork is rebuilt on a current `faye-websocket`. |
-| `mocha` → `glob`, `minimatch` | mocha pins `glob` and `minimatch` majors with no fixed release. mocha uses `minimatch` directly as well as through `glob`, so both need overriding. mocha uses `glob` to find spec files on every run, so a passing suite covers it. | mocha's own ranges admit the fixed versions. |
-| `nodemon` → `minimatch` | nodemon pins a `minimatch` major with no fixed release. Verify after changing it: nodemon starts, restarts on a file change, and honors `--ignore`. | nodemon's range admits a fixed `minimatch`. |
-| `picomatch` (top level) | nodemon → chokidar 3 → `anymatch`/`readdirp`, which pin a vulnerable `picomatch` major. **This one must be top level:** scoped under `nodemon`, it reaches readdirp's edge but not anymatch's, and the hoisted copy stays vulnerable. Nothing else in the tree wants `picomatch`. | nodemon moves off chokidar 3, or anymatch/readdirp admit a fixed `picomatch`. |
+The policy is zero findings, runtime and dev alike. What updates can't fix is
+held with `overrides` in `package.json`. **`OVERRIDES.md` at the repo root**
+explains each one, says when it can be removed, and has the rules for adding
+and retiring them. Read it before touching the `overrides` block.
 
 Advisories keep appearing between updates, so re-run `npm audit` right before
 tagging a release.
@@ -183,14 +169,10 @@ tagging a release.
   major. Leave out the three GitHub forks, and install `@types/node` at the
   `.nvmrc` Node major (see below). Both forms rewrite exact pins to `^`.
 - **A stale lock entry won't move.** `npm audit fix` and `npm update` sometimes
-  leave a locked version in place even when a fixed version is in range, and
-  after an override changes, existing entries it makes "invalid" are kept
-  rather than re-resolved. Run `npm ls` after changing overrides. The fix is to
-  delete that one entry from `npm-shrinkwrap.json` and run `npm install`, which
-  re-resolves just that node.
-- **Scope matters for hoisted packages.** An override scoped under a parent
-  doesn't reach a copy that has been hoisted to the top level (the `picomatch`
-  case above).
+  leave a locked version in place even when a fixed version is in range (and
+  so does an override change; see `OVERRIDES.md`). The fix is to delete that
+  one entry from `npm-shrinkwrap.json` and run `npm install`, which re-resolves
+  just that node.
 - **`npm audit fix --force` proposes bogus downgrades** here (of mocha,
   nodemon and sockjs) that fix nothing. Don't accept them.
 - **Run the tests after any major-version update**, and when one breaks, check

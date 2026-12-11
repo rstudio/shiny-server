@@ -15,7 +15,7 @@ The `memory-bank/` directory contains architectural documentation, with YAML fro
 - `projectbrief.md` — What Shiny Server is, deployment model, subsystem map, maintenance posture. **Read first when orienting.**
 - `requestLifecycle.md` — The spine document: startup order, middleware stack, and the end-to-end dispatch of HTTP / WebSocket / SockJS requests. Read this when you need the whole story rather than one layer.
 - `systemPatterns.md` — Code conventions: the IIFE prototype block, inheritance styles, the global `logger`, Q and the `_p` suffix, the "commit the compiled `.js`" rule. **Read before writing or reviewing code in `lib/`.**
-- `techContext.md` — Dependency set and pinned forks, shrinkwrap policy, license compliance, Node version pinning, `.npmrc` release age, the `overrides` that keep `npm audit` at zero, npm traps. Read before adding, upgrading or auditing a dependency.
+- `techContext.md` — Dependency set and pinned forks, shrinkwrap policy, license compliance, Node version pinning, `.npmrc` release age, npm traps. The `overrides` in `package.json` are explained in `OVERRIDES.md` at the repo root; update it whenever that block changes. Read before adding, upgrading or auditing a dependency.
 - `configSystem.md` — The bespoke config language: lexer, parser, schema, inheritance, per-app overlays, adding a directive.
 - `routerChain.md` — URL → `AppSpec` resolution, the router wrapper stack, `AppSpec.getKey()` and scheduler pooling.
 - `proxyLayer.md` — `ShinyProxy`, the three traffic paths, connection accounting, SockJS robustness and multiplexing.
