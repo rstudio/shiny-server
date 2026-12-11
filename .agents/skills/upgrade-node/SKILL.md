@@ -2,7 +2,7 @@
 name: upgrade-node
 description: |
   Upgrade Shiny Server's bundled Node.js to the newest release in the same
-  major line (e.g. v24.22.1 -> v24.23.0), verify it, and open a PR.
+  major line (e.g. v24.3.0 -> v24.4.0), verify it, and open a PR.
 
   Use when asked to bump, update, or upgrade Node, to pick up a Node security
   release, or to refresh `.nvmrc`. Not for major-version jumps (e.g. 24 -> 26);
@@ -36,7 +36,7 @@ rely on `bin/npm` alone: scripts it launches (node-gyp, mocha) use whatever
 ## 1. Find the current and target versions
 
 ```bash
-cat .nvmrc   # e.g. v24.22.1, with the leading "v"
+cat .nvmrc   # e.g. v24.3.0, with the leading "v"
 ```
 
 ```bash
@@ -59,8 +59,8 @@ for r in rels:
 `index.json` lists releases newest first. If the latest equals the current
 version, stop and tell the user there's nothing to do.
 
-Note any **security releases between current and target**. They go into NEWS,
-the commit message, and the PR description.
+Note any **security releases between current and target**. They go into the
+commit message and the PR description, not NEWS.
 
 ## 2. Branch
 
@@ -124,6 +124,9 @@ Format: each section is headed `shiny-server X.Y.Z` with an 80-character
 `---` rule under it. Entries are `* ` bullets wrapped at 80 columns with a
 2-space hanging indent.
 
+The bullet says only which Node.js version we ended up at. No security
+notes or other detail; those belong in the commit message and PR.
+
 1. Target section = the topmost one, **only if that version is unreleased**.
    Tags look like `v1.5.24.1047`, so check with
    `git tag -l 'v<X.Y.Z>.*'`. Empty output means unreleased.
@@ -131,20 +134,18 @@ Format: each section is headed `shiny-server X.Y.Z` with an 80-character
    means a version bump, and that's their decision.
 2. If that section already has an `Upgraded the bundled Node.js from ...`
    bullet (an earlier unreleased bump), **edit its "to" version in place**.
-   Keep the original "from".
+   Keep the original "from". If an older run added sentences after it (such
+   as security notes), drop them.
 3. Otherwise add a bullet as the **first** entry of the section:
 
    ```
    * Upgraded the bundled Node.js from vOLD to vNEW.
    ```
 
-   If step 1 found skipped security releases, add a second sentence, e.g.
-   `This picks up the security fixes from v24.22.3.`
-
 ## 8. Guard: nothing else should name the version
 
 ```bash
-git grep -nF 'OLD_VERSION_WITHOUT_v' -- . ':!NEWS' ':!npm-shrinkwrap.json'   # e.g. 24.22.1
+git grep -nF 'OLD_VERSION_WITHOUT_v' -- . ':!NEWS' ':!npm-shrinkwrap.json'   # e.g. 24.3.0
 ```
 
 Expect no output. If a doc (CLAUDE.md, `memory-bank/`, etc.) has started
