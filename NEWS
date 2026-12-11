@@ -1,8 +1,7 @@
 shiny-server 1.5.25
 --------------------------------------------------------------------------------
 
-* Upgraded the bundled Node.js from v24.22.1 to v24.23.0. This picks up the
-  security fixes from v24.22.3.
+* Upgraded the bundled Node.js from v24.22.1 to v24.24.0.
 
 * Upgraded the npm dependencies to their latest releases, including
   faye-websocket 0.11 -> 0.12 and mocha 11 -> 12. This clears every known

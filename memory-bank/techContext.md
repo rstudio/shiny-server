@@ -1,6 +1,6 @@
 ---
 title: Tech Context
-description: The npm dependency set and the non-obvious rules around it — why three dependencies are pinned GitHub forks (optimist, shiny-server-client, sockjs-client), the npm-shrinkwrap policy, the license-compliance gate (tools/check-licenses.js, tools/preflight.sh, the hand-maintained NOTICE.md), Node version pinning via .nvmrc and the vendored ext/node (and why `nan` moves with it), the `.npmrc` min-release-age, the zero-advisory policy (the `overrides` themselves are documented in OVERRIDES.md at the repo root), the npm traps hit while updating (`@latest` vs `@*`, stale lock entries, bogus `audit fix --force` downgrades), dependencies deliberately not upgraded (q, sockjs, @types/node), the two permanent `npm outdated` rows, and upstream tracking. Read before adding, upgrading or auditing a dependency.
+description: The npm dependency set and the non-obvious rules around it — why three dependencies are pinned GitHub forks (optimist, shiny-server-client, sockjs-client), the npm-shrinkwrap policy, the license-compliance gate (tools/check-licenses.js, tools/preflight.sh, the hand-maintained NOTICE.md), Node version pinning via .nvmrc and the vendored ext/node (and why `nan` moves with it), the `.npmrc` min-release-age, the `allowScripts` install-script policy (and why fsevents is denied), the zero-advisory policy (the `overrides` themselves are documented in OVERRIDES.md at the repo root), the npm traps hit while updating (`@latest` vs `@*`, stale lock entries, bogus `audit fix --force` downgrades), dependencies deliberately not upgraded (q, sockjs, @types/node), the two permanent `npm outdated` rows, and upstream tracking. Read before adding, upgrading or auditing a dependency.
 ---
 
 # Tech Context
@@ -153,6 +153,22 @@ bundled with the `.nvmrc` Node has it, and so do `bin/npm` and CI.
   `min-release-age-exclude[]` temporarily.
 - Override ranges must start at a version old enough to pass (see
   `OVERRIDES.md`).
+
+## `allowScripts`: dependency install scripts
+
+Recent npm (first seen here with 11.21.3) skips dependency install scripts unless
+`package.json`'s `allowScripts` lists the package, and ends `npm install` with
+a warning naming what it skipped. Our own `binding.gyp` build of
+`build/Release/posix.node` is not a dependency script, so it still runs.
+
+- `fsevents: false` is a reviewed denial, not a workaround. fsevents (dev-only,
+  optional, macOS-only; via nodemon -> chokidar) is flagged because its
+  registry metadata lists `install: node-gyp rebuild`, but the published
+  tarball has no install script and no `binding.gyp`; it ships a prebuilt
+  `fsevents.node`. Nothing is lost by skipping it.
+- When a new dependency shows up in `npm install-scripts ls`, read what its
+  script does before choosing `approve` (writes a version-pinned entry) or
+  `deny`. `npm install-scripts prune` drops stale entries.
 
 ## Keeping `npm audit` at zero
 
