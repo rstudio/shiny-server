@@ -1,12 +1,12 @@
 {
   "name": "shiny-server",
-  "version": "1.5.25",
+  "version": "1.5.26",
   "lockfileVersion": 3,
   "requires": true,
   "packages": {
     "": {
       "name": "shiny-server",
-      "version": "1.5.25",
+      "version": "1.5.26",
       "license": "AGPL-3.0",
       "dependencies": {
         "bash": "^0.0.1",
