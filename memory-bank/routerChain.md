@@ -204,13 +204,11 @@ Two things worth knowing:
 Matches `^prefix(?:(/)|$)`. If the trailing slash is missing and `res` exists,
 301-redirects to add it, preserving the query string; the app's `prefix` always
 ends in `/` (`lib/router/router.js:206`). Then it reads the app directory to decide
-`settings.mode`: `server.R`/`app.R` → `shiny`, any `*.Rmd`/`*.qmd` → `rmd`.
+`settings.mode`: `server.R`/`app.R` → `shiny`, any `*.Rmd`/`*.qmd` → `rmd`,
+`app.py` → `shiny-python`, in that order (the same order `DirectoryRouter` uses).
 
 Gotchas:
 
-- **No Python detection.** `app.py` is not checked here, so `app_dir` locations
-  cannot host Python Shiny apps. Only `DirectoryRouter` recognizes
-  `shiny-python` (`lib/router/directory-router.js:300`).
 - If no app is found at all, `settings.mode` is left `undefined` and the `AppSpec`
   is still returned — the failure surfaces later, in the worker. `DirectoryRouter`
   by contrast returns falsy and falls through to static serving.
