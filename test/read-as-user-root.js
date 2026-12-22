@@ -405,7 +405,7 @@ describe('read-as-user, kernel check (Linux, as root)', function() {
   // keeping nobody's real uid/gid so the kernel acts as the real nobody.
   it('serves a user_dirs home only what the user can read, end to end', function() {
     var rewire = require('rewire');
-    var realPosix = require('../build/Release/posix');
+    var realUserDb = require('../lib/core/user-db');
     var home = support.makeFixture(function(d) {
       fs.chmodSync(d, 0o755);
       var apps = path.join(d, 'ShinyApps');
@@ -423,12 +423,13 @@ describe('read-as-user, kernel check (Linux, as root)', function() {
     });
 
     var UserDirsRouter = rewire('../lib/router/user-dirs-router');
-    UserDirsRouter.__set__('posix', Object.assign({}, realPosix, {
-      getpwnam: function(name) {
-        var pw = realPosix.getpwnam(name);
-        if (name === 'nobody' && pw)
-          return Object.assign({}, pw, {home: home});
-        return pw;
+    UserDirsRouter.__set__('userDb', Object.assign({}, realUserDb, {
+      lookupUser_p: function(name) {
+        return realUserDb.lookupUser_p(name).then(function(pw) {
+          if (name === 'nobody' && pw)
+            return Object.assign({}, pw, {home: home});
+          return pw;
+        });
       }
     }));
 

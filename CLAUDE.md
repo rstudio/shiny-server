@@ -22,7 +22,7 @@ The `memory-bank/` directory contains architectural documentation, with YAML fro
 - `schedulerSystem.md` — Worker pooling, `WorkerEntry` reference counting, idle reaping, capacity limits.
 - `appWorkers.md` — How an R/Python app process is actually launched, the stdin handshake, per-worker logging, teardown.
 - `transportLayer.md` — TCP vs. Unix socket endpoints, the per-worker shared secret.
-- `nativePrivileges.md` — The `posix` addon, the launcher binary, and the root/`run_as` privilege model.
+- `nativePrivileges.md` — The `posix` addon, the launcher binary, command-backed account lookups, the pidfile lock, and the root/`run_as` privilege model.
 - `coreUtilities.md` — The `lib/core/` helper inventory and the Q promise idioms.
 - `loggingAndErrors.md` — The three log streams, error-to-HTTP-response path, `sanitize_errors`, template cascade.
 - `testingGuide.md` — Test runner setup, Rewire/Sinon patterns, the honest coverage map, traps.
@@ -119,7 +119,7 @@ npm run dev          # nodemon against dev/shiny-server.conf, port 3838
 
 6. **Workers (`lib/worker/`)** — `AppWorker` (TypeScript) launches Shiny app processes as the configured `run_as` user by shelling out to `su`, and captures stderr to log files. Supports R Shiny, Python Shiny (`shiny-python` mode), and R Markdown (`rmd` mode).
 
-7. **Native code (`src/`)** — Two separate artifacts with two separate build systems. `posix.cc` is the only node-gyp target (`binding.gyp`); it exports `getpwnam`, `getpwuid`, `getgrnam`, `getgrouplist`, and `acquireRecordLock` (identity *lookups* and a pidfile lock), plus, on Linux only, `openAsUser`, `createFileAsUser`, `mkdirAsUser` and `unlinkAsUser`, which do one file operation with another user's permissions by switching the credentials of a private, short-lived thread. That is the only privilege switching in the server process; it exists so `user_dirs`/`user_apps` serve only what each user could read (`lib/core/read-as-user.ts`) and create app logs there as that user (`lib/core/user-log.ts`; see `memory-bank/nativePrivileges.md`). `launcher.cc` is built by CMake (`src/CMakeLists.txt`) into the standalone `shiny-server` binary, a path-discovery trampoline that `execv`s the bundled Node; it is not setuid and does no user switching.
+7. **Native code (`src/`)** — Two separate artifacts with two separate build systems. `posix.cc` is the only node-gyp target (`binding.gyp`); on Linux only, it exports `openAsUser`, `createFileAsUser`, `mkdirAsUser` and `unlinkAsUser`, which do one file operation with another user's permissions by switching the credentials of a private, short-lived thread. That is the only privilege switching in the server process; it exists so `user_dirs`/`user_apps` serve only what each user could read (`lib/core/read-as-user.ts`) and create app logs there as that user (`lib/core/user-log.ts`; see `memory-bank/nativePrivileges.md`). Most account lookups are command-backed (`lib/core/user-db.js`), and the `--pidfile` lock is taken by a short-lived `flock`/`lockf` helper (`lib/core/pidfile.js`). `launcher.cc` is built by CMake (`src/CMakeLists.txt`) into the standalone `shiny-server` binary, a path-discovery trampoline that `execv`s the bundled Node; it is not setuid and does no user switching.
 
 ### Key Data Types
 

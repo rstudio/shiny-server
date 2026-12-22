@@ -26,6 +26,16 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
 
+      # Account lookups and pidfile locking shell out to platform utilities;
+      # fail here, informatively, if the image lacks them.
+      - name: Check required platform utilities
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            command -v getent id flock
+          else
+            command -v id dscacheutil lockf
+          fi
+
       # Also rebuilds src/posix.cc via node-gyp.
       - name: Install dependencies
         run: npm ci

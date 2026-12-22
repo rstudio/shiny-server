@@ -56,8 +56,8 @@ engine**, plus a tiny C++ build.
   (`CMakeLists.txt:5`). It is gitignored. `src/launcher.h` is generated from
   `src/launcher.h.in` and bakes in `${CMAKE_INSTALL_PREFIX}` — also gitignored.
 - **`posix.node`** (`binding.gyp`) — built by node-gyp as a side effect of
-  `npm install`, into `build/Release/posix.node`. Nine `lib/` modules require
-  it by that literal relative path (e.g. `lib/core/permissions.js:13`), so the
+  `npm install`, into `build/Release/posix.node`. Four `lib/core/` modules require
+  it by that literal relative path (e.g. `lib/core/fsutil.js:17`), so the
   `build/` directory is shipped verbatim (`CMakeLists.txt:41`) even though it
   is gitignored. This is the one place where a gitignored *build output*
   directory is a required package payload.

@@ -207,7 +207,7 @@ The `posix` native module is required by its build path, not by package name:
 var posix = require('../../build/Release/posix');
 ```
 
-That path (`lib/router/router.js:22`, `lib/worker/app-worker.ts:32`, and
+That path (`lib/core/fsutil.js`, `lib/core/read-as-user.ts`, and
 elsewhere) means **`node-gyp` must have run before anything works**, and it
 means `build/` is a required runtime directory, not just a build artifact. See
 `nativePrivileges.md`.

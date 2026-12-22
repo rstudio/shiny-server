@@ -59,12 +59,13 @@ describe('Files in a user\'s home directory', function() {
   describe('UserDirsRouter', function() {
     function makeRouter(settings, readAs, dirIndex) {
       var UserDirsRouter = rewire('../lib/router/user-dirs-router');
-      var realPosix = require('../build/Release/posix');
+      var realUserDb = require('../lib/core/user-db');
       // The real user, but with the fixture as their home directory.
-      UserDirsRouter.__set__('posix', Object.assign({}, realPosix, {
-        getpwnam: function(name) {
-          var pw = realPosix.getpwnam(name);
-          return pw && Object.assign({}, pw, {home: home});
+      UserDirsRouter.__set__('userDb', Object.assign({}, realUserDb, {
+        lookupUser_p: function(name) {
+          return realUserDb.lookupUser_p(name).then(function(pw) {
+            return pw && Object.assign({}, pw, {home: home});
+          });
         }
       }));
       // Read files with the owner-only check: the kernel check needs root.
