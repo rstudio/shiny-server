@@ -65,6 +65,10 @@ Contract details worth knowing:
   pw, and `user-dirs-router` treats null as fall-through (404, not 403).
   Command launch failures, unexpected exit statuses, and malformed successful
   output **throw/reject** — they are operational errors, not "not found".
+- Only names are looked up, never IDs, although the commands accept both:
+  `/~1000/` must not find the user with user ID 1000. An all-digit *user* name
+  works; an all-digit *group* name doesn't on Linux, because `getent` takes it
+  as an ID.
 - Commands are resolved from fixed system locations (`/usr/bin`, `/bin` on
   Linux; `/usr/bin` on macOS), never from the ambient `PATH`, and are invoked
   with argument arrays under `LC_ALL=C` — a username from a `user_dirs` URL

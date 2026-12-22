@@ -223,6 +223,76 @@ describe('user-db', function() {
     });
   });
 
+  describe('names that look like IDs', function() {
+    // An account database with one ordinary user and one whose name is a
+    // number, answering the way the real commands do.
+    var records = {
+      1000: 'alice:x:1000:1000::/home/alice:/bin/bash\n',
+      1234: '5678:x:1234:1234::/home/5678:/bin/bash\n'
+    };
+    function linuxCommands(command, args) {
+      var key = args[args.length - 1];
+      if (args[0] === '-u') {
+        // `id` tries the name first, and then a user ID.
+        var uid = key === '5678' ? '1234' : key.replace('+', '');
+        return records[uid] ? {stdout: uid + '\n'} : {status: 1};
+      }
+      // `getent` takes any number as an ID, even if a user has that name.
+      if (args[1] === 'passwd')
+        return records[key] ? {stdout: records[key]} : {status: 2};
+      return key === '1000' ? {stdout: 'staff:x:1000:\n'} : {status: 2};
+    }
+
+    it('does not find a user by user ID on Linux', async function() {
+      var userDb = freshUserDb();
+      userDb.__set__('platform', 'linux');
+      stubCommands(userDb, linuxCommands);
+      assert.strictEqual(await userDb.lookupUser_p('1000'), null);
+      assert.strictEqual(await userDb.lookupUser_p('+1000'), null);
+      assert.strictEqual(await userDb.lookupUser_p('4242'), null);
+    });
+
+    it('finds a user whose name is a number on Linux', async function() {
+      var userDb = freshUserDb();
+      userDb.__set__('platform', 'linux');
+      stubCommands(userDb, linuxCommands);
+      assert.deepStrictEqual(await userDb.lookupUser_p('5678'),
+        {name: '5678', uid: 1234, gid: 1234, home: '/home/5678'});
+    });
+
+    it('does not find a user by user ID on Darwin', async function() {
+      var userDb = freshUserDb();
+      userDb.__set__('platform', 'darwin');
+      stubCommands(userDb, function() {
+        return {stdout: 'alice:*:501:20::0:0:Alice:/Users/alice:/bin/zsh\n'};
+      });
+      assert.strictEqual(await userDb.lookupUser_p('501'), null);
+    });
+
+    it('does not find a group by group ID', function() {
+      var userDb = freshUserDb();
+      userDb.__set__('platform', 'linux');
+      stubCommands(userDb, linuxCommands);
+      assert.strictEqual(userDb.lookupGroup('1000'), null);
+    });
+
+    it('accepts another spelling of an ordinary name', async function() {
+      // Directory servers often ignore case or add a domain.
+      var userDb = freshUserDb();
+      userDb.__set__('platform', 'linux');
+      stubCommands(userDb, function() { return {stdout: records[1000]}; });
+      assert.strictEqual((await userDb.lookupUser_p('Alice')).name, 'alice');
+    });
+
+    it('does not find a real user by user ID', async function() {
+      // Not stubbed: runs this machine's own commands.
+      var userDb = freshUserDb();
+      var daemon = await userDb.lookupUser_p('daemon');
+      assert.strictEqual(daemon.name, 'daemon');
+      assert.strictEqual(await userDb.lookupUser_p(String(daemon.uid)), null);
+    });
+  });
+
   describe('current-user fast path', function() {
     it('resolves the current user without running any command', async function() {
       var userDb = freshUserDb();
