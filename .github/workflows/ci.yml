@@ -16,9 +16,12 @@ jobs:
         os: [ubuntu-latest, macos-latest]
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      # .nvmrc is the version the native addon (build/Release/posix.node) is
+      # expected to compile against; using anything else here tends to fail in
+      # node-gyp rather than anywhere informative.
+      - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -33,6 +36,7 @@ jobs:
             command -v id dscacheutil lockf
           fi
 
+      # Also rebuilds src/posix.cc via node-gyp.
       - name: Install dependencies
         run: npm ci
 
@@ -63,16 +67,28 @@ jobs:
       - name: Run tests
         run: npm test
 
+  # The kernel checks behind lib/core/read-as-user.ts and user-log.ts (how root
+  # reads files and creates logs in user_dirs/user_apps home directories) only
+  # work as root on Linux, so their tests skip themselves under `npm test`. This
+  # runs them in Docker, as `npm run test:root` does locally, and fails if any
+  # is skipped.
+  test-root:
+    name: root-only tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: tools/test-root.sh
+
   licenses:
     name: license check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # tools/check-upstream.sh fetches and compares refs.
           fetch-depth: 0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -91,12 +107,29 @@ jobs:
     name: integration with real R
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           cache: npm
+
+      # Some runners download from the Azure mirror at about 100 kB/s, which made
+      # setup-r take minutes. apt only moves to the next mirror when a download
+      # stalls, not when it is slow, so put the Ubuntu archive first and keep
+      # Azure as the last fallback. Copied from setup-r-package in
+      # rstudio/shiny-workflows; see
+      # https://github.com/rstudio/shiny-workflows/issues/75
+      - name: Prefer Ubuntu archive mirrors
+        run: |
+          if [ -f /etc/apt/apt-mirrors.txt ]; then
+            sudo sed -i \
+              -e '\|^http://azure\.archive\.ubuntu\.com/ubuntu/[[:space:]]|s/priority:1$/priority:3/' \
+              -e '\|^https://archive\.ubuntu\.com/ubuntu/[[:space:]]|s/priority:2$/priority:1/' \
+              -e '\|^https://security\.ubuntu\.com/ubuntu/[[:space:]]|s/priority:3$/priority:2/' \
+              /etc/apt/apt-mirrors.txt
+            cat /etc/apt/apt-mirrors.txt
+          fi
 
       - uses: r-lib/actions/setup-r@v2
         with:

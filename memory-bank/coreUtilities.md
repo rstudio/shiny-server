@@ -1,6 +1,6 @@
 ---
 title: Core Utilities
-description: Inventory and rationale for the shared helper modules under lib/core/ and lib/events/ — Q promise idioms in qutil.js (serialized, forEachPromise_p, map_p, wrap, the .eat() monkeypatch), null-prototype maps, fsutil, paths, permissions, iputil (ip-address v9), url-util, re-quote, shutdown, connect-util, python venv resolution, SimpleEventBus, and lib/globals.d.ts. Read this before writing a new helper, when tracing a Q promise chain, or when touching the graceful-shutdown or vacantSched event protocols.
+description: Inventory and rationale for the shared helper modules under lib/core/ and lib/events/ — Q promise idioms in qutil.js (serialized, forEachPromise_p, map_p, wrap, the .eat() monkeypatch), null-prototype maps, fsutil, paths, permissions, iputil (wraps ip-address), url-util, re-quote, shutdown, connect-util, python venv resolution, SimpleEventBus, and lib/globals.d.ts. Read this before writing a new helper, when tracing a Q promise chain, or when touching the graceful-shutdown or vacantSched event protocols.
 ---
 
 # Core Utilities
@@ -147,19 +147,23 @@ paths from `process.cwd()`.
 
 ## `lib/core/fsutil.js` (+ `fsutil.d.ts`)
 
-Uses `graceful-fs` (retries on EMFILE) rather than `fs`.
+Uses `graceful-fs` (retries on EMFILE) rather than `fs`, and the native
+`posix` addon to check who owns a log.
 
 - `directoryExistsSync(path)` (`:22`) — true/false; rethrows non-`ENOENT`.
   Consumer: `lib/transport/unix-socket.js:39`.
 - `exists_p(path)` (`:37`) — `fs.access`-based; resolves false on `ENOENT`,
   rejects on anything else (so a permission error is not silently "missing").
   Consumer: `lib/core/python.ts:25`.
-- `safeTail_p(path, maxlen, encoding='utf8')` (`:69`) — reads at most `maxlen`
+- `safeTail_p(path, maxlen, readAs, owner)` — reads at most `maxlen`
   bytes from the end of a file and **never rejects**: any failure resolves to
   `""`. It skips leading UTF-8 continuation bytes and, when truncated, drops
   everything through the first `\n` so the result starts on a line boundary.
   This is the "show the R console log to the user" primitive — both call sites
-  pass 8192: `lib/proxy/http.js:31` and `lib/proxy/sockjs.js:199`.
+  pass 8192: `lib/proxy/http.js` and `lib/proxy/sockjs.js`. Anything that reads
+  an app log must pass `readAs` (home directories) or `owner` (the `run_as`
+  account), because the app may have replaced the log with a link. Without
+  `readAs`, symlinks are refused.
 - `safeStat_p(path)` (`:127`) — resolves `null` instead of rejecting.
   Consumers: `lib/config/app-config.js:94`, `lib/router/router.js:97`
   (the `restart.txt` check).
@@ -212,7 +216,7 @@ spawn in a user switch).
 
 ## `lib/core/iputil.js`
 
-Wraps the `ip-address` package (currently **v10**, `package.json:26`). Exists
+Wraps the `ip-address` package. Exists
 because IPv6 comparison is not string comparison.
 
 - `isValid(addr)` (`:32`), `isWildcard(addr)` (`:18`), `hasZone(addr)` (`:57`),

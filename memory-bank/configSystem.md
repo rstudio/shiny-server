@@ -223,15 +223,21 @@ independent filters make the overlay safe:
    settings to `appDefaults`, `scheduler`, `frame_options` before a recursive
    `merge` into `AppSpec.settings` (`lib/config/app-config.js:74`). This is what
    stops an app author from escalating to another `runAs`, relocating `logDir`,
-   etc. (`test/app-config.js:97` asserts `logDir` is dropped.)
+   etc. (`test/app-config.js:97` asserts `logDir` is dropped.) `bookmarkStateDir`
+   is additionally stripped from the whitelisted `appDefaults`, so a
+   `.shiny_app.conf` can't relocate bookmark storage to a path root would then
+   create and `chown`. `readConfig_p` logs a warning when a file sets it.
 
    `'frame_options'` in that whitelist is **dead**: `parseApplication` emits
    `settings.appDefaults.frameOptions`, never a top-level `frame_options` key.
    Frame options *are* overridable per-app, but via `appDefaults`.
 
-The whole mechanism is gated on the top-level `allow_app_override` directive
-(default `true`), plumbed through `ConfigRouter.getAppOverride()` →
-`LocalConfigRouter.setAppOverride()` (`lib/server-init.js`).
+The whole mechanism is gated on the top-level `allow_app_override` directive,
+plumbed through `ConfigRouter.getAppOverride()` →
+`LocalConfigRouter.setAppOverride()` (`lib/server-init.js`). The directive is
+**off unless present**: when it is absent, `getValues('allow_app_override')`
+returns `{}` and `.enabled` is `undefined`. The `true` default in the schema
+applies only to a bare `allow_app_override;` with no argument.
 
 Overlays are cached per `AppSpec.getKey()` and evicted on the `vacantSched` event
 (`lib/config/app-config.js:28`) — the cache must live *outside* the `RestartRouter`

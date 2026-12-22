@@ -16,6 +16,8 @@
 // send 0.19 -> 1.x upgrade that rides along with Express 5.
 
 var assert = require('assert');
+var fs = require('fs');
+var path = require('path');
 var testServer = require('../support/server');
 var testConfig = require('../support/config');
 
@@ -94,10 +96,80 @@ describe('static files', function() {
       });
     });
 
+    it('leaves a broken symlink out of the listing', function() {
+      var dir = path.join(server.config.dir, 'site/noindex');
+      fs.symlinkSync(path.join(dir, 'gone'), path.join(dir, 'broken-link'));
+      return server.get_p('/noindex/').then(function(r) {
+        assert.strictEqual(r.status, 200);
+        assert.ok(r.body.includes('href="a.txt"'), 'expected a.txt to be listed');
+        assert.ok(!r.body.includes('broken-link'), 'expected no broken link');
+      });
+    });
+
     it('404s a missing file', function() {
       return server.get_p('/no-such-file.txt').then(function(r) {
         assert.strictEqual(r.status, 404);
       });
+    });
+  });
+
+  describe('with names outside ASCII', function() {
+    var server;
+
+    before(function() {
+      return testServer.start_p(testConfig.siteDirConfig(), {
+        files: {
+          'site/数据/a file.txt': 'data\n',
+          'site/应用/app.R': '# not actually run\n',
+          'site/caf\u00e9/app.R': '# not actually run\n',
+          'site/.hidden/a.txt': 'hidden\n'
+        }
+      })
+      .then(function(s) { server = s; });
+    });
+
+    after(function() {
+      return server ? server.stop_p() : null;
+    });
+
+    it('lists a directory whose link was followed from a listing', async function() {
+      var root = await server.get_p('/');
+      var href = '/' + encodeURIComponent('数据') + '/';
+      assert.ok(root.body.includes('href="' + href.slice(1) + '"'),
+        'expected a UTF-8 link, got: ' + root.body.match(/href="[^"]*"/g));
+
+      var listing = await server.get_p(href);
+      assert.strictEqual(listing.status, 200);
+      assert.ok(listing.body.includes('Index of /数据/'));
+      assert.ok(listing.body.includes('href="a%20file.txt"'));
+
+      var file = await server.get_p(href + 'a%20file.txt');
+      assert.strictEqual(file.body, 'data\n');
+    });
+
+    it('runs an app', async function() {
+      var r = await server.get_p('/' + encodeURIComponent('应用') + '/');
+      assert.strictEqual(r.status, 200);
+      assert.ok(server.worker.last().appSpec.appDir.endsWith('/应用'));
+    });
+
+    // Links from listings made by older versions looked like this.
+    it('still runs an app from a Latin-1 link', async function() {
+      var r = await server.get_p('/caf%E9/');
+      assert.strictEqual(r.status, 200);
+      assert.ok(server.worker.last().appSpec.appDir.endsWith('/caf\u00e9'));
+    });
+
+    it('survives a malformed escape', async function() {
+      assert.ok((await server.get_p('/%')).status >= 400);
+      assert.strictEqual((await server.get_p('/')).status, 200);
+    });
+
+    it('still forbids hidden paths, however they are escaped', async function() {
+      for (var url of ['/.hidden/', '/%2ehidden/', '/%2Ehidden/%E9',
+          '/%u002ehidden/', '/%2e%2e%2flogs/']) {
+        assert.strictEqual((await server.get_p(url)).status, 403, url);
+      }
     });
   });
 

@@ -95,7 +95,7 @@ rather than one layer of it.
 
 Cross-cutting concerns: `coreUtilities.md` (the `lib/core/` helper layer and
 the Q promise idioms), `loggingAndErrors.md`, `systemPatterns.md` (the coding
-conventions), `techContext.md` (stack and developer workflow),
+conventions), `techContext.md` (dependencies, licenses, Node pinning, npm policy),
 `buildAndPackaging.md` (CMake, vendored Node, deb/rpm), and `testingGuide.md`.
 
 ## Key relationships outside this repo
@@ -135,6 +135,6 @@ Practical consequences for anyone working in here:
   have none and are only exercised by hand. `testingGuide.md` has the honest
   map.
 - **The build is heavier than the code.** CMake, a vendored Node runtime, a
-  vendored pandoc, and deb/rpm packaging surround an
+  vendored pandoc, node-gyp native modules, and deb/rpm packaging surround an
   ~8k-line `lib/` tree. Most "it doesn't work" problems on a dev machine are
   build/environment problems, not code problems.

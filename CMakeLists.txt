@@ -36,7 +36,8 @@ add_subdirectory(src)
 add_subdirectory(external/pandoc)
 
 install(DIRECTORY assets
-                  samples
+                  samples                  
+                  build
                   config
                   ext
                   lib
@@ -64,7 +65,8 @@ execute_process(COMMAND cat
                 INPUT_FILE ${CMAKE_CURRENT_SOURCE_DIR}/NOTICE.md
                 OUTPUT_FILE ${CMAKE_CURRENT_BINARY_DIR}/NOTICE)
 
-install(FILES config.html
+install(FILES binding.gyp
+              config.html
               COPYING
               NEWS
               package.json

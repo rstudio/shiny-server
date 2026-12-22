@@ -217,7 +217,7 @@ local({
       tags$script(src='__assets__/sockjs.min.js'),
       tags$script(src='__assets__/shiny-server-client.min.js'),
       tags$script(
-        sprintf("preShinyInit({reconnect:%s,disableProtocols:[%s]});",
+        sprintf("preShinyInit({reconnect:%s,disableProtocols:[%s],token:true});",
           reconnect, disableProtocols
         )
       ),

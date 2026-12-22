@@ -15,14 +15,14 @@ The `memory-bank/` directory contains architectural documentation, with YAML fro
 - `projectbrief.md` — What Shiny Server is, deployment model, subsystem map, maintenance posture. **Read first when orienting.**
 - `requestLifecycle.md` — The spine document: startup order, middleware stack, and the end-to-end dispatch of HTTP / WebSocket / SockJS requests. Read this when you need the whole story rather than one layer.
 - `systemPatterns.md` — Code conventions: the IIFE prototype block, inheritance styles, the global `logger`, Q and the `_p` suffix, the "commit the compiled `.js`" rule. **Read before writing or reviewing code in `lib/`.**
-- `techContext.md` — Dependency set and pinned forks, shrinkwrap policy, license compliance, TypeScript adoption, Node version pinning, day-to-day commands.
+- `techContext.md` — Dependency set and pinned forks, shrinkwrap policy, license compliance, Node version pinning, `.npmrc` release age, npm traps. The `overrides` in `package.json` are explained in `OVERRIDES.md` at the repo root; update it whenever that block changes. Read before adding, upgrading or auditing a dependency.
 - `configSystem.md` — The bespoke config language: lexer, parser, schema, inheritance, per-app overlays, adding a directive.
 - `routerChain.md` — URL → `AppSpec` resolution, the router wrapper stack, `AppSpec.getKey()` and scheduler pooling.
 - `proxyLayer.md` — `ShinyProxy`, the three traffic paths, connection accounting, SockJS robustness and multiplexing.
 - `schedulerSystem.md` — Worker pooling, `WorkerEntry` reference counting, idle reaping, capacity limits.
 - `appWorkers.md` — How an R/Python app process is actually launched, the stdin handshake, per-worker logging, teardown.
 - `transportLayer.md` — TCP vs. Unix socket endpoints, the per-worker shared secret.
-- `nativePrivileges.md` — The launcher binary, command-backed account lookups, the pidfile lock, and the root/`run_as` privilege model.
+- `nativePrivileges.md` — The `posix` addon, the launcher binary, command-backed account lookups, the pidfile lock, and the root/`run_as` privilege model.
 - `coreUtilities.md` — The `lib/core/` helper inventory and the Q promise idioms.
 - `loggingAndErrors.md` — The three log streams, error-to-HTTP-response path, `sanitize_errors`, template cascade.
 - `testingGuide.md` — Test runner setup, Rewire/Sinon patterns, the honest coverage map, traps.
@@ -59,6 +59,13 @@ npm test             # mocha test/
 npx mocha test/scheduler.js
 ```
 
+**Run the tests that need Linux and root (in Docker, so any machine works):**
+```bash
+npm run test:root    # user_dirs file reading, app logs and the access log; run after touching
+                     # src/posix.cc, root-path.ts, createLogFile (app-worker.ts) or
+                     # safeTail_p (fsutil.js)
+```
+
 **License check (run after updating dependencies, required before release):**
 ```bash
 tools/preflight.sh
@@ -83,6 +90,13 @@ npm run dev          # nodemon against dev/shiny-server.conf, port 3838
 > ```
 >
 > `/r-hello/` is unaffected — it needs only R and the `shiny` package.
+>
+> This is deliberately not automated (no `predev` hook, no `uv run` in the
+> server): `uv run` creates and populates a missing venv on the fly, which would
+> put network access and package installation into a running server's request
+> path, as the `run_as` user. Provisioning stays the operator's job.
+
+> **Node ABI gotcha.** `build/Release/posix.node` is a native addon compiled against the Node version in `.nvmrc`. If your ambient `node` is a different major version, *everything* fails immediately with `ERR_DLOPEN_FAILED` / `NODE_MODULE_VERSION` mismatch — including `npm test`. Either `nvm use`, or prefix with the vendored runtime: `PATH="$PWD/ext/node/bin:$PATH" npm test`.
 
 ## Architecture
 
@@ -105,7 +119,7 @@ npm run dev          # nodemon against dev/shiny-server.conf, port 3838
 
 6. **Workers (`lib/worker/`)** — `AppWorker` (TypeScript) launches Shiny app processes as the configured `run_as` user by shelling out to `su`, and captures stderr to log files. Supports R Shiny, Python Shiny (`shiny-python` mode), and R Markdown (`rmd` mode).
 
-7. **Native code (`src/`)** — `launcher.cc` is the project's only C++ source. It is built by CMake (`src/CMakeLists.txt`) into the standalone `shiny-server` binary, a path-discovery trampoline that `execv`s the bundled Node; it is not setuid and does no user switching. Account lookups are command-backed (`lib/core/user-db.js`: `getent`/`id` on Linux, `id`/`dscacheutil` on macOS, so NSS/Directory Service accounts resolve), and the `--pidfile` lock is a BSD descriptor lock taken by a short-lived `flock`/`lockf` helper (`lib/core/pidfile.js`).
+7. **Native code (`src/`)** — Two separate artifacts with two separate build systems. `posix.cc` is the only node-gyp target (`binding.gyp`); on Linux only, it exports `openAsUser`, `createFileAsUser`, `mkdirAsUser` and `unlinkAsUser`, which do one file operation with another user's permissions by switching the credentials of a private, short-lived thread. That is the only privilege switching in the server process; it exists so `user_dirs`/`user_apps` serve only what each user could read (`lib/core/read-as-user.ts`) and create app logs there as that user (`lib/core/user-log.ts`; see `memory-bank/nativePrivileges.md`). Most account lookups are command-backed (`lib/core/user-db.js`), and the `--pidfile` lock is taken by a short-lived `flock`/`lockf` helper (`lib/core/pidfile.js`). `launcher.cc` is built by CMake (`src/CMakeLists.txt`) into the standalone `shiny-server` binary, a path-discovery trampoline that `execv`s the bundled Node; it is not setuid and does no user switching.
 
 ### Key Data Types
 

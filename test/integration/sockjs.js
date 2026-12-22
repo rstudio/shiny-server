@@ -35,7 +35,11 @@ var sinon = require('sinon');
 var APP_FILES = {
   'site/myapp/server.R': '# not actually run\n',
   'site/myapp/ui.R': '# not actually run\n',
-  'site/static/hello.html': '<h1>not an app</h1>'
+  'site/static/hello.html': '<h1>not an app</h1>',
+  'site/other/server.R': '# not actually run\n',
+  'site/other/ui.R': '# not actually run\n',
+  'site/apps/secret/server.R': '# not actually run\n',
+  'site/apps/secret/ui.R': '# not actually run\n'
 };
 
 /**
@@ -94,9 +98,11 @@ function readUntil_p(conn, predicate) {
   })();
 }
 
-function parseChannelClose(msg) {
-  var m = /^0\|c\|(.*)$/.exec(msg);
-  return m ? JSON.parse(m[1]) : null;
+function parseChannelClose(msg, channel) {
+  var m = /^(\d+)\|c\|(.*)$/.exec(msg);
+  if (!m || m[1] !== String(channel || 0))
+    return null;
+  return JSON.parse(m[2]);
 }
 
 describe('sockjs', function() {
@@ -226,7 +232,7 @@ describe('sockjs', function() {
     });
 
     it('relays messages in both directions', function() {
-      var base = '/myapp/__sockjs__/000/xhrsession';
+      var base;
       function post_p(path, body) {
         return server.get_p(base + path, {
           method: 'POST',
@@ -235,7 +241,10 @@ describe('sockjs', function() {
         });
       }
 
-      return post_p('/xhr').then(function(r) {
+      return sockjsClient.fetchToken_p(server.port, '/myapp/').then(function(token) {
+        base = '/myapp/__sockjs__/t=' + token + '/000/xhrsession';
+        return post_p('/xhr');
+      }).then(function(r) {
         assert.strictEqual(r.status, 200);
         assert.strictEqual(r.body, 'o\n');
         return post_p('/xhr_send', JSON.stringify(['0|o|', '0|m|hello']));
@@ -315,12 +324,66 @@ describe('sockjs', function() {
     });
   });
 
+  describe('multiplex channels', function() {
+    // A channel's open URL comes from the client, relative to the physical
+    // connection's URL. A fronting proxy only sees the physical URL, so a
+    // channel that could name any app would let a client past a proxy that
+    // guards some paths but not others.
+
+    beforeEach(function() {
+      return start_p();
+    });
+
+    function openChannel_p(physicalPath, channelUrl) {
+      return sockjsClient.connect_p(server.port, physicalPath).then(function(conn) {
+        track(conn);
+        conn.send('1|o|' + channelUrl);
+        conn.send('1|m|hello');
+        return conn.next_p();
+      });
+    }
+
+    it('reach an app embedded below the page, as R Markdown embeds them', function() {
+      // shiny's addSubApp() makes iframe URLs like "app<hex>/?w=&__subapp__=1",
+      // which shiny-server-client's subapp.js turns into this channel URL.
+      return openChannel_p('/myapp/', 'app0123456789abcdef/__sockjs__/')
+      .then(function(msg) {
+        assert.strictEqual(msg, '1|m|echo:hello');
+        assert.strictEqual(upgrades(server)[0].url,
+          '/app0123456789abcdef/websocket/');
+      });
+    });
+
+    it('are refused for another app beside this one', function() {
+      return openChannel_p('/myapp/', '../other/').then(function(msg) {
+        var close = parseChannelClose(msg, 1);
+        assert.ok(close, 'expected a channel close, got: ' + msg);
+        assert.strictEqual(close.code, errorcode.ACCESS_DENIED);
+        assert.strictEqual(upgrades(server).length, 0);
+      });
+    });
+
+    it('are refused for an app below a path that is not an app', function() {
+      return openChannel_p('/apps/', 'secret/').then(function(msg) {
+        var close = parseChannelClose(msg, 1);
+        assert.ok(close, 'expected a channel close, got: ' + msg);
+        assert.strictEqual(close.code, errorcode.ACCESS_DENIED);
+        assert.strictEqual(upgrades(server).length, 0);
+      });
+    });
+  });
+
   describe('on URLs that are not a servable app', function() {
     // A SockJS connection reaches the routers with no `res`: sockjs.js calls
     // getAppSpec_p(conn) with just the connection. A router branch that writes
     // a response anyway throws, the exception is uncaught, and lib/main.js
     // shuts the whole server down -- every user's session with it. Each URL
     // here is one channel-open away from a branch that writes to `res`.
+    //
+    // These connect with rawConnect_p, which sends the path verbatim. A real
+    // WebSocket client would collapse the ".." cases to "/myapp/" before they
+    // left the test, the way a browser does, but a hostile client can send
+    // them as written.
 
     beforeEach(function() {
       return start_p();
@@ -334,7 +397,7 @@ describe('sockjs', function() {
       ['a path that does not exist', '/nope/']
     ].forEach(function(testCase) {
       it('leave the server running for ' + testCase[0] + ' (' + testCase[1] + ')', function() {
-        return sockjsClient.connect_p(server.port, testCase[1]).then(function(conn) {
+        return sockjsClient.rawConnect_p(server.port, testCase[1]).then(function(conn) {
           track(conn);
           // Opening a channel is what consults the routers. Nothing comes
           // back for a URL that isn't an app, so give the routers a moment.

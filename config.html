@@ -36,7 +36,7 @@
         </li>
         <li>
           <h3 class="code"><a name="access_log"></a>access_log</h3>
-          <p class="desc">The file path of the HTTP access log.</p>
+          <p class="desc">The file path of the HTTP access log. For safety, Shiny Server doesn't follow a symbolic link that an application could have created, and refuses to load the configuration if there is one on this path. Links created by root are followed.</p>
             <table class="params">
               <colgroup>
                 <col style="width: 105px"></col>
@@ -286,7 +286,7 @@
         </li>
         <li>
           <h3 class="code"><a name="user_dirs"></a>user_dirs</h3>
-          <p class="desc">Configures the enclosing location scope to be an autouser root, meaning that applications will be served up from users' ~/ShinyApps directories. This directive does respect an affiliated run_as setting, meaning that the applications will be executed as whichever user is configured in the applicable run_as setting. Note that many distributions, by default, will prohibit users from being able to access each other's home directories.</p>
+          <p class="desc">Configures the enclosing location scope to be an autouser root, meaning that applications will be served up from users' ~/ShinyApps directories. This directive does respect an affiliated run_as setting, meaning that the applications will be executed as whichever user is configured in the applicable run_as setting. Note that many distributions, by default, will prohibit users from being able to access each other's home directories. Log files in <code>~/ShinyApps/log</code> are created by, and belong to, the user whose home directory it is, whichever account <a class="code" href="#run_as">run_as</a> names.</p>
             <table class="params">
               <colgroup>
                 <col style="width: 105px"></col>
@@ -396,7 +396,7 @@
         </li>
         <li>
           <h3 class="code"><a name="log_dir"></a>log_dir</h3>
-          <p class="desc">Directs the application to write error logs to the specified directory. Only applies to location scopes that are configured with <a class="code" href="#app_dir">app_dir</a> or <a class="code" href="#site_dir">site_dir</a>, as <a class="code" href="#user_apps">user_apps</a> (autouser) always writes error logs to <code>~/ShinyApps/log</code>. In addition, starting in v1.5.13 you can set the environment variable <code>SHINY_LOG_STDERR</code> to any non-empty value to instruct Shiny Server to emit stderr output from Shiny apps to the main process's own stderr.</p>
+          <p class="desc">Directs the application to write error logs to the specified directory. Only applies to location scopes that are configured with <a class="code" href="#app_dir">app_dir</a> or <a class="code" href="#site_dir">site_dir</a>, as <a class="code" href="#user_apps">user_apps</a> (autouser) always writes error logs to <code>~/ShinyApps/log</code>. In addition, starting in v1.5.13 you can set the environment variable <code>SHINY_LOG_STDERR</code> to any non-empty value to instruct Shiny Server to emit stderr output from Shiny apps to the main process's own stderr. For safety, Shiny Server doesn't follow a symbolic link on this path that an application could have created, and applications that log there fail to start (unless <a class="code" href="#log_as_user">log_as_user</a> is enabled). Links created by root are followed.</p>
             <table class="params">
               <colgroup>
                 <col style="width: 105px"></col>
@@ -715,6 +715,38 @@
           </p>
         </li>
         <li>
+          <h3 class="code"><a name="sockjs_token_secret_file"></a>sockjs_token_secret_file</h3>
+          <p class="desc">A file holding the secret that signs the short-lived tokens app pages fetch before connecting. Set this only if you run several Shiny Server instances behind a load balancer without sticky sessions: give every instance the same file, so a token fetched from one instance is accepted by another. Without it, each instance makes up its own secret when it starts, and connections fail whenever a page's token and its connection reach different instances. Generate the secret with <code>openssl rand -hex 32</code> (at least 32 characters; whitespace around it is ignored), and make the file readable only by the user the shiny-server process itself runs as (usually root), never by a <a class="code" href="#run_as">run_as</a> user, since any app that could read the secret could forge tokens. Use it only for the instances behind one load balancer: a token fetched from any of them works on all of them. Changes take effect on reload; to rotate the secret, update the file on every instance and reload them together, since instances with different secrets refuse each other's tokens.</p>
+            <table class="params">
+              <colgroup>
+                <col style="width: 105px"></col>
+                <col style="width: 90px"></col>
+                <col style="width: 90px"></col>
+                <col></col>
+                <col style="width: 90px"></col>
+              </colgroup>
+              <tr>
+                <th>Parameter</th>
+                <th>Data type</th>
+                <th>Type</th>
+                <th>Description</th>
+                <th>Default</th>
+              </tr>
+                <tr>
+                  <td>path</td>
+                  <td>Path</td>
+                  <td>required</td>
+                  <td>The path to the secret file.</td>
+                  <td></td>
+                </tr>
+            </table>
+
+          <p>
+            <label>Applies to:</label> Top-level<br/>
+            <label>Inheritable:</label> Yes<br/>
+          </p>
+        </li>
+        <li>
           <h3 class="code"><a name="simple_scheduler"></a>simple_scheduler</h3>
           <p class="desc">A basic scheduler which will spawn one single-threaded R worker for each application. If no scheduler is specified, this is the default scheduler.</p>
             <table class="params">
@@ -748,7 +780,7 @@
         </li>
         <li>
           <h3 class="code"><a name="allow_app_override"></a>allow_app_override</h3>
-          <p class="desc">If present, will allow users to override the global defaults for a scheduler by customizing the parameters associated with a scheduler or even the type of scheduler used.</p>
+          <p class="desc">If present, will allow users to override the global defaults for a scheduler by customizing the parameters associated with a scheduler or even the type of scheduler used. A <a class="code" href="#bookmark_state_dir">bookmark_state_dir</a> directive in an application's own <code>.shiny_app.conf</code> file is ignored; it can only be set in the server's configuration file.</p>
             <table class="params">
               <colgroup>
                 <col style="width: 105px"></col>
@@ -877,7 +909,7 @@
         </li>
         <li>
           <h3 class="code"><a name="bookmark_state_dir"></a>bookmark_state_dir</h3>
-          <p class="desc">A directory for storing persisted application state. If Shiny Server is running without root privileges, then the <a class="code" href="#run_as">run_as</a> account must have read/write access to this directory. If no <a class="code" href="#bookmark_state_dir">bookmark_state_dir</a> directive is provided, <code>/var/lib/shiny-server/bookmarks</code> will be used.</p>
+          <p class="desc">A directory for storing persisted application state. If Shiny Server is running without root privileges, then the <a class="code" href="#run_as">run_as</a> account must have read/write access to this directory. If no <a class="code" href="#bookmark_state_dir">bookmark_state_dir</a> directive is provided, <code>/var/lib/shiny-server/bookmarks</code> will be used. This directive is ignored in an application's own <code>.shiny_app.conf</code> file, even if <a class="code" href="#allow_app_override">allow_app_override</a> is enabled.</p>
             <table class="params">
               <colgroup>
                 <col style="width: 105px"></col>
@@ -1005,7 +1037,7 @@
         </li>
         <li>
           <h3 class="code"><a name="log_as_user"></a>log_as_user</h3>
-          <p class="desc">By default, the log files for R processes are created and managed by the user running the server centrally (often root). In the typical scenario in which the logs are stored in a server-wide directory, this is desirable as only root user may have write access to such a directory. In other cases, such as using <a class="code" href="#user_dirs">user_dirs</a> on a system in which the users' home directories are on an NFS mount which uses <code>root_squash</code>, creating log files as root may be a problem. In those scenarios, this option can be set to true to have the log files created by the users running the associated processes.</p>
+          <p class="desc">By default, the log files for R processes are created and managed by the user running the server centrally (often root). In the typical scenario in which the logs are stored in a server-wide directory, this is desirable as only root user may have write access to such a directory. In other cases, such as using <a class="code" href="#user_dirs">user_dirs</a> on a system in which the users' home directories are on an NFS mount which uses <code>root_squash</code>, creating log files as root may be a problem. In those scenarios, this option can be set to true to have the log files created by the users running the associated processes. This setting has no effect in <code>user_dirs</code> and <a class="code" href="#user_apps">user_apps</a> locations: log files there are always created by the user whose home directory they are in.</p>
             <table class="params">
               <colgroup>
                 <col style="width: 105px"></col>

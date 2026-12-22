@@ -29,6 +29,9 @@ import split = require("split");
 var map = require("../core/map");
 var paths = require("../core/paths");
 var permissions = require("../core/permissions");
+import { lookupFileUser } from "../core/read-as-user";
+import { createUserLog } from "../core/user-log";
+import { openOrCreateFolder } from "../core/root-path";
 import { Endpoint } from "../transport/tcp";
 import { AppSpec } from "./app-spec";
 import * as python from "../core/python";
@@ -141,7 +144,15 @@ export function launchWorker_p(
     }
 
     let logStream: fs.WriteStream | string;
-    if (!appSpec.settings.logAsUser) {
+    if (appSpec.settings.readFilesAs) {
+      // In a home directory. This also returns a WriteStream.
+      logStream = await createHomeLogFile(
+        pw,
+        appSpec,
+        appSpec.settings.readFilesAs,
+        logFilePath
+      );
+    } else if (!appSpec.settings.logAsUser) {
       logStream = await createLogFile(pw, appSpec, logFilePath);
       // logStream is now a WriteStream; it is the responsibility of the
       // AppWorker to close it, either on failure in the constructor or
@@ -162,6 +173,36 @@ export function launchWorker_p(
   });
 }
 
+/**
+ * Creates the log file of an app in `owner`'s home directory. The log is
+ * `owner`'s, whichever account the app runs as; see lib/core/user-log.ts.
+ *
+ * If it can't be created, the app runs without a log and the server's log
+ * says why. The folder is the user's to break, and a user's app going down
+ * would be a worse result than a missing log.
+ */
+async function createHomeLogFile(
+  pw: Passwd,
+  appSpec: AppSpec,
+  owner: string,
+  logFilePath: string
+): Promise<fs.WriteStream> {
+  try {
+    const user = lookupFileUser(owner);
+    if (!user) throw new Error(`No such user: ${owner}`);
+    const mode = parseInt(appSpec.settings.appDefaults.logFileMode, 8);
+    const fd = await createUserLog(user, pw.uid, logFilePath, mode);
+    return warnOnWriteError(fs.createWriteStream(logFilePath, { fd }));
+  } catch (ex: any) {
+    logger.error(
+      `Running ${appSpec.appDir} without a log file, because ${logFilePath} ` +
+        `could not be created as user ${owner}: ${ex.message}. Check that ` +
+        `${owner} can write to ${path.dirname(logFilePath)}.`
+    );
+    return warnOnWriteError(fs.createWriteStream("/dev/null"));
+  }
+}
+
 async function createLogFileAsUser(
   pw: Passwd,
   appSpec: AppSpec,
@@ -172,16 +213,36 @@ async function createLogFileAsUser(
     let mode = appSpec.settings.appDefaults.logFileMode;
 
     // Create the log file (and directory if needed)
-    var rm = child_process.spawn(
+    var child = child_process.spawn(
       paths.projectFile("scripts/create-log.sh"),
       [logFilePath, mode],
-      { uid: pw.uid, gid: pw.gid }
+      { uid: pw.uid, gid: pw.gid, stdio: ["ignore", "ignore", "pipe"] }
     );
-    rm.on("close", function (code: number) {
+    let failed = false;
+    function fail(reason: string) {
+      // A failed start can emit both "error" and "close".
+      if (failed) return;
+      failed = true;
+      var err = new Error(
+        `Could not create the log file ${logFilePath} as user ` +
+          `${appSpec.runAs}: ${reason}`
+      );
+      logger.error(err.message);
+      reject(err);
+    }
+    // The script couldn't be started at all. Without a listener, this would
+    // be an uncaught exception, which shuts the server down.
+    child.on("error", (err: Error) => fail(err.message));
+    // Keep the script's complaint (such as "Permission denied") for the
+    // error message.
+    var stderr = "";
+    // (There is no stderr if the server is out of descriptors.)
+    child.stderr?.on("data", function (chunk: Buffer) {
+      if (stderr.length < 4096) stderr += chunk.toString();
+    });
+    child.on("close", function (code: number) {
       if (code != 0) {
-        var err = "Failed to create log file: " + logFilePath + ", " + mode;
-        logger.error(err);
-        reject(err);
+        fail(stderr.trim() || `exit code ${code}`);
       } else {
         resolve(logFilePath);
       }
@@ -189,38 +250,48 @@ async function createLogFileAsUser(
   });
 }
 
+/**
+ * Creates the log file of an app in `log_dir`, as the server's own user
+ * (usually root), and gives it to the account the app runs as.
+ *
+ * That account can often write to the folder: the packages give it
+ * /var/log/shiny-server. So any app could plant a link where a log is about
+ * to be created, and get whatever file root opens, chowns and chmods through
+ * it. The file must therefore be new (which also refuses a symlink), and
+ * everything after that happens on the open file.
+ *
+ * If the account can write to a parent of log_dir, it could also replace the
+ * folder with a symlink. openOrCreateFolder refuses that, and the log is
+ * created in the folder it opened. See lib/core/root-path.ts.
+ */
 async function createLogFile(
   pw: Passwd,
   appSpec: AppSpec,
   logFilePath: string
 ): Promise<fs.WriteStream> {
-  logger.trace(`Creating ${logFilePath}`);
-  var logDir = path.dirname(logFilePath);
-  // Ensure that the log directory exists.
-  try {
-    fs.mkdirSync(logDir, "755");
-    fs.chownSync(logDir, pw.uid, pw.gid);
-  } catch (ex: any) {
-    try {
-      var stat = fs.statSync(logDir);
-      if (!stat.isDirectory()) {
-        logger.error("Log directory existed, was a file: " + logDir);
-        logDir = null;
-      }
-    } catch (ex2: any) {
-      logger.error("Log directory creation failed: " + ex2.message);
-      logDir = null;
-    }
+  if (logFilePath === "/dev/null") {
+    // There is no log_dir. This is the system's device, so leave its owner
+    // and permissions alone.
+    return warnOnWriteError(fs.createWriteStream(logFilePath));
   }
 
+  logger.trace(`Creating ${logFilePath}`);
   let mode = appSpec.settings.appDefaults.logFileMode;
 
-  const fileHandle = await fs_promises.open(logFilePath, "a", mode);
+  const folder = openOrCreateFolder(path.dirname(logFilePath), pw);
+  let fileHandle: fs_promises.FileHandle;
+  try {
+    fileHandle = await folder.createFile(path.basename(logFilePath), mode);
+  } finally {
+    folder.close();
+  }
   try {
     await fileHandle.chown(pw.uid, pw.gid);
   } catch (ex: any) {
     logger.error(
-      `Error attempting to change ownership of log file at ${logFilePath}: ${ex.message}`
+      `Error attempting to change ownership of log file at ${logFilePath}: ${ex.message}. ` +
+        "Error pages will not show an excerpt of this log. If the app's " +
+        "account can write to the folder, consider log_as_user."
     );
   }
   try {
@@ -234,9 +305,11 @@ async function createLogFile(
   // We got a file descriptor and have chowned the file which is great, but
   // we actually want a writeStream for this file so we can handle async
   // writes more cleanly.
-  const writeStream = fileHandle.createWriteStream();
+  return warnOnWriteError(fileHandle.createWriteStream());
+}
 
-  // If we have problems writing to writeStream, report it at most once.
+// If we have problems writing to writeStream, report it at most once.
+function warnOnWriteError(writeStream: fs.WriteStream): fs.WriteStream {
   var warned = false;
   writeStream.on("error", function (err) {
     if (!warned) {
@@ -332,61 +405,62 @@ async function createAppWorker(
 
   logger.trace("Starting worker");
 
-  // Run R
-  var executable: string, args: Array<string>;
-  var switchUser =
-    appSpec.runAs !== null && permissions.getProcessUser() !== appSpec.runAs;
-
-  if (typeof appSpec.runAs === "object") {
-    throw new Error(
-      "Assertion error: appSpec.runAs should be a string or null at this point"
-    );
-  }
-
-  if (!switchUser && permissions.isSuperuser())
-    throw new Error("Aborting attempt to launch worker process as root");
-
-  // The file where worker should send stderr, or empty if it should leave it alone.
-  var logFile = "";
-  if (typeof logStream === "string") {
-    logFile = logStream;
-    logStream = "ignore"; // Tell the child process to drop stderr
-    logger.trace("Asking worker to send stderr to " + logFile);
-  }
-
-  let spawnSpec: SpawnSpec;
-
-  switch (appSpec.settings.mode) {
-    case "shiny":
-    case "rmd":
-      spawnSpec = createShinySpawnSpec(
-        appSpec,
-        endpoint,
-        workerId,
-        logFile,
-        home
-      );
-      break;
-    case "shiny-python":
-      spawnSpec = await createPyShinySpawnSpec(
-        appSpec,
-        endpoint,
-        workerId,
-        logFile,
-        home
-      );
-      break;
-    default:
-      throw new Error(
-        `Tried to launch worker process with unknown mode: ${appSpec.settings.mode}`
-      );
-  }
-
-  if (switchUser) {
-    spawnSpec = wrapWithUserSwitch(spawnSpec, appSpec.runAs!);
-  }
-
+  // Any failure from here on must close logStream; see the catch below.
   try {
+    // Run R
+    var executable: string, args: Array<string>;
+    var switchUser =
+      appSpec.runAs !== null && permissions.getProcessUser() !== appSpec.runAs;
+
+    if (typeof appSpec.runAs === "object") {
+      throw new Error(
+        "Assertion error: appSpec.runAs should be a string or null at this point"
+      );
+    }
+
+    if (!switchUser && permissions.isSuperuser())
+      throw new Error("Aborting attempt to launch worker process as root");
+
+    // The file where worker should send stderr, or empty if it should leave it alone.
+    var logFile = "";
+    if (typeof logStream === "string") {
+      logFile = logStream;
+      logStream = "ignore"; // Tell the child process to drop stderr
+      logger.trace("Asking worker to send stderr to " + logFile);
+    }
+
+    let spawnSpec: SpawnSpec;
+
+    switch (appSpec.settings.mode) {
+      case "shiny":
+      case "rmd":
+        spawnSpec = createShinySpawnSpec(
+          appSpec,
+          endpoint,
+          workerId,
+          logFile,
+          home
+        );
+        break;
+      case "shiny-python":
+        spawnSpec = await createPyShinySpawnSpec(
+          appSpec,
+          endpoint,
+          workerId,
+          logFile,
+          home
+        );
+        break;
+      default:
+        throw new Error(
+          `Tried to launch worker process with unknown mode: ${appSpec.settings.mode}`
+        );
+    }
+
+    if (switchUser) {
+      spawnSpec = wrapWithUserSwitch(spawnSpec, appSpec.runAs!);
+    }
+
     const stat = await fs_promises.stat(appSpec.appDir);
     if (!stat.isDirectory()) {
       throw new Error(
@@ -667,7 +741,6 @@ async function createPyShinySpawnSpec(
 function wrapWithUserSwitch(spec: SpawnSpec, user: string): SpawnSpec {
   const command = "su";
   let args = [
-    "-m",
     "--",
     user,
     "-c",
@@ -679,10 +752,11 @@ function wrapWithUserSwitch(spec: SpawnSpec, user: string): SpawnSpec {
 
   if (process.platform === "linux") {
     // -s option not supported by OS X (or FreeBSD, or Sun)
+    // No -m here: --login overrides it, and su warns about it in the app's log
     args = ["-s", "/bin/bash", "--login"].concat(args);
   } else {
     // Other platforms don't clear out env vars, so simulate user env
-    args.unshift("-");
+    args.unshift("-", "-m");
   }
 
   return {

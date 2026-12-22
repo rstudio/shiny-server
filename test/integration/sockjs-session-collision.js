@@ -31,8 +31,10 @@
 // each client gets its own session and its own open frame.
 
 var assert = require('assert');
+var WebSocket = require('faye-websocket');
 var testServer = require('../support/server');
 var testConfig = require('../support/config');
+var sockjsClient = require('../support/sockjs-client');
 
 describe('SockJS session-id parsing', function() {
   var server;
@@ -55,13 +57,14 @@ describe('SockJS session-id parsing', function() {
 
   it('gives two xhr clients with the same server segment their own sessions',
     async function() {
+      var token = await sockjsClient.fetchToken_p(server.port, '/myapp/');
       for (var id of ['first-client', 'second-client']) {
         // The open frame must arrive promptly. With the parsing bug the
         // second client's poll attaches to the first client's (still
         // lingering) session and no open frame is ever sent for it, so the
         // request only ends when this timeout destroys it.
         var response = await server.get_p(
-          '/myapp/__sockjs__/000/' + id + '/xhr', {
+          '/myapp/__sockjs__/t=' + token + '/000/' + id + '/xhr', {
             method: 'POST',
             timeout: 2000
           });
@@ -71,15 +74,58 @@ describe('SockJS session-id parsing', function() {
     });
 
   it('keeps the robust-session segment from shifting the parse', async function() {
-    // A robust session ("/n=<token>") between the prefix and the server
-    // number exercises the optional group itself: it must match without
-    // consuming a capture slot.
+    // A robust session ("/n=<id>") and a connection token ("/t=<token>")
+    // between the prefix and the server number exercise the optional groups
+    // themselves: each must match without consuming a capture slot.
     var response = await server.get_p(
-      '/myapp/__sockjs__/n=abc123/000/some-session/xhr', {
+      '/myapp/__sockjs__/n=abc123/t=' +
+        await sockjsClient.fetchToken_p(server.port, '/myapp/') +
+        '/000/some-session/xhr', {
         method: 'POST',
         timeout: 2000
       });
     assert.strictEqual(response.status, 200);
     assert.strictEqual(response.body, 'o\n');
   });
+
+  // sockjs looks sessions up in a plain object, so without the check in
+  // lib/proxy/sockjs.js these ids find an inherited property. The polling and
+  // streaming requests then never got a complete response.
+  ['constructor', '__proto__', 'toString'].forEach(function(id) {
+    [
+      ['POST', 'xhr'],
+      ['POST', 'xhr_streaming'],
+      ['POST', 'xhr_send'],
+      ['GET', 'eventsource']
+    ].forEach(function([method, transport]) {
+      it('answers 404 to ' + transport + ' for a session named ' + id,
+        async function() {
+          var token = await sockjsClient.fetchToken_p(server.port, '/myapp/');
+          var response = await server.get_p(
+            '/myapp/__sockjs__/n=abc123/t=' + token + '/000/' + id + '/' +
+              transport + '?x=1', {
+              method: method,
+              body: method === 'POST' ? '["x"]' : undefined,
+              timeout: 2000
+            });
+          assert.strictEqual(response.status, 404);
+        });
+    });
+  });
+
+  it('still opens a WebSocket whose session is named constructor',
+    async function() {
+      var token = await sockjsClient.fetchToken_p(server.port, '/myapp/');
+      var ws = new WebSocket.Client('ws://127.0.0.1:' + server.port +
+        '/myapp/__sockjs__/t=' + token + '/000/constructor/websocket');
+      try {
+        var frame = await new Promise(function(resolve, reject) {
+          ws.on('message', function(event) { resolve(event.data); });
+          ws.on('close', function() { reject(new Error('closed')); });
+        });
+        assert.strictEqual(frame, 'o');
+      } finally {
+        ws.close();
+      }
+    });
 });

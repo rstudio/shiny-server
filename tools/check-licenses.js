@@ -26,6 +26,10 @@ var KNOWN_LICENSES = {
 
 var OVERRIDE_LICENSES = {
   "argparse@2.0.1":       "BSD-3-Clause", // Actually Python-2.0 is in the package.json but the real license is GPL compatible whereas Python-2.0 is ambiguous
+  // PSF-2.0 (the Python Software Foundation License, version 2) is permissive
+  // and GPL-compatible per the FSF license list, so it is treated like
+  // BSD-3-Clause. Dev-only: mocha -> js-yaml@5 -> argparse@3. Approved 2026-12-10.
+  "argparse@3.0.4":       "BSD-3-Clause",
 };
 
 function readJSON(file) {

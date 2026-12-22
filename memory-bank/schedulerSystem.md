@@ -296,7 +296,9 @@ calls `appWorker.kill()`.
   (`lib/scheduler/scheduler.js:193-224`) unless `preserve_logs` is on; logs of
   workers that died some other way are kept, which is the whole point. When
   `log_as_user` is set the deletion is done by spawning `rm` as that user, since
-  the server process may not be able to unlink it.
+  the server process may not be able to unlink it. Logs in `user_dirs`/`user_apps`
+  home directories are deleted as the directory's owner, whatever `log_as_user`
+  says (`deleteLogFile_p`, `lib/core/user-log.ts`).
 
 ## Health tracking and crash handling
 

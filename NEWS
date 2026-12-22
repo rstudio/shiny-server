@@ -1,5 +1,110 @@
+shiny-server 1.5.27
+--------------------------------------------------------------------------------
+
+* Most user and group lookups, and all group-membership checks for
+  `members_of`, are now performed with platform account utilities, which remain
+  aware of NSS/Directory Service (LDAP, SSSD, etc.), and the `--pidfile` lock is
+  now a BSD descriptor lock acquired by a short-lived helper process. New
+  runtime expectations: on Linux, `getent`, `id`, and `flock` must be available
+  in `/usr/bin` or `/bin`; on macOS, `id`, `dscacheutil`, and `lockf` in
+  `/usr/bin`. Note that the new pidfile lock is a different lock domain than
+  before: manually running an old and a new server against the same pidfile at
+  the same time is unsupported (package upgrades, which stop the old service
+  first, are unaffected).
+
+shiny-server 1.5.26
+--------------------------------------------------------------------------------
+
+* Fixed a crash where a request to resume a SockJS session with certain
+  unknown IDs could stop Shiny Server and disconnect everyone using it.
+  (GHSA-946r-xpr2-xj4q)
+
+* A SockJS polling or streaming request with one of those IDs now gets a 404
+  right away. Previously it could be left without a response.
+
+* With `user_dirs` or `user_apps`, Shiny Server now reads files in a user's
+  `~/ShinyApps` with that user's own permissions instead of root's. A file the
+  user can't read now gets the same 404 as a missing one; if that happens after
+  upgrading, check the file's permissions. (GHSA-jqhf-mcc4-g636)
+
+* In `user_dirs` and `user_apps` locations, app log files in `~/ShinyApps/log`
+  are now created, owned and deleted by the home directory's user, whatever
+  `run_as` and `log_as_user` say. With a fixed `run_as` account, such as
+  `run_as shiny`, apps no longer own the logs.
+
+  Log folders that older versions gave to the `run_as` account are given to
+  the home directory's user the next time one of their apps starts. Old log
+  files in them keep their owner. If a log can't be created, the app now runs
+  without one, and the server log says which folder to fix.
+
+* Unless `log_as_user` is on, app logs in `log_dir` are now always created as
+  new files. If something with the log's name is already there, the app doesn't
+  start. The log excerpt on error pages (shown only with
+  `sanitize_errors false`) now comes only from a file that the app's account
+  owns. (GHSA-jqhf-mcc4-g636)
+
+* Shiny Server is now stricter about symlinks on the path of `access_log` and
+  `log_dir`. Links made by root still work, as do links to `/dev/stdout`. If
+  another account made a link in a folder that others can change, use the path
+  it leads to instead.
+
+* If the access log can't be opened when the configuration is reloaded, the
+  server now keeps running with the old configuration.
+
+* `bookmark_state_dir` is now ignored in an app's own `.shiny_app.conf`, with a
+  warning in the server log. If an app sets it there, move it to the server's
+  configuration file.
+
+* With `user_dirs` or `user_apps`, app logs in `~/ShinyApps/log` are no longer
+  served over HTTP under any spelling of the URL.
+
+* A `log_as_user` log file that can't be created or deleted because the
+  command for it fails to start no longer shuts down the server.
+
+* `log_file_mode` now rejects values with the digit 8, such as `0680`, when the
+  configuration is loaded.
+
+* Fixed Shiny for Python apps not starting when served with the `app_dir`
+  directive. (#543)
+
+* Fixed directory listings failing with an error when the directory contains a
+  broken symbolic link. The broken link is now left out of the listing. (#139)
+
+* Fixed apps and directories with names outside ASCII, such as Chinese, giving
+  an error when opened by their URL or from a directory listing. (#471)
+
+* App logs on Linux no longer start with a warning from `su` about ignoring
+  `--preserve-environment`. (#544)
+
 shiny-server 1.5.25
 --------------------------------------------------------------------------------
+
+* SockJS connections now require a short-lived token that the app's page
+  fetches from Shiny Server, so only pages Shiny Server served can open app
+  sessions. (GHSA-rw5g-hxwv-4prq)
+
+  After upgrading, shinyloadtest recordings made against an earlier version
+  won't replay; record them again. If you run several Shiny Server instances
+  behind a load balancer without sticky sessions, give them all the same
+  secret with the new `sockjs_token_secret_file` directive, or turn on sticky
+  sessions; otherwise an app fails to connect whenever its page's token and
+  its connection reach different instances.
+
+* A SockJS connection can now reach only the app at the URL it was opened on.
+  Previously it could also open channels to other apps on the same server,
+  which mattered where a reverse proxy restricts access to some apps by URL
+  path.
+
+* Upgraded the bundled Node.js from v24.22.1 to v24.24.0.
+
+* Upgraded the npm dependencies to their latest releases, including
+  faye-websocket 0.11 -> 0.12 and mocha 11 -> 12. This clears every known
+  advisory, runtime and development alike, among them critical ones in
+  websocket-driver, which handles all WebSocket traffic, and cross-spawn.
+
+* npm now installs only package versions that have been published for at
+  least 7 days (`min-release-age` in a new `.npmrc`), so a compromised or broken
+  release has time to be caught and pulled before it reaches a build.
 
 * Fixed a long-standing bug where an occasional client was dropped immediately
   after connecting (SockJS close code 2010, "Another connection still open").
@@ -7,18 +112,6 @@ shiny-server 1.5.25
   rather than WebSocket, and required a chance collision between two
   concurrent connections, so it presented as a rare, flaky connect that a
   retry usually resolved. (#609)
-
-* Removed the `posix` native Node addon (and with it the node-gyp build and
-  the `nan` dependency). User, group, and group-membership lookups are now
-  performed with platform account utilities, which remain aware of
-  NSS/Directory Service (LDAP, SSSD, etc.), and the `--pidfile` lock is now a
-  BSD descriptor lock acquired by a short-lived helper process. New runtime
-  expectations: on Linux, `getent`, `id`, and `flock` must be available in
-  `/usr/bin` or `/bin`; on macOS, `id`, `dscacheutil`, and `lockf` in
-  `/usr/bin`. Note that the new pidfile lock is a different lock domain than
-  before: manually running an old and a new server against the same pidfile at
-  the same time is unsupported (package upgrades, which stop the old service
-  first, are unaffected).
 
 shiny-server 1.5.24
 --------------------------------------------------------------------------------
