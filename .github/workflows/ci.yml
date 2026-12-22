@@ -57,6 +57,18 @@ jobs:
       - name: Run tests
         run: npm test
 
+  # The kernel checks behind lib/core/read-as-user.ts and user-log.ts (how root
+  # reads files and creates logs in user_dirs/user_apps home directories) only
+  # work as root on Linux, so their tests skip themselves under `npm test`. This
+  # runs them in Docker, as `npm run test:root` does locally, and fails if any
+  # is skipped.
+  test-root:
+    name: root-only tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: tools/test-root.sh
+
   licenses:
     name: license check
     runs-on: ubuntu-latest

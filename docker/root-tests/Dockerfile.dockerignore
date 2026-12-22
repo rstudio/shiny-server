@@ -1,0 +1,5 @@
+.git
+.context
+build
+ext
+node_modules

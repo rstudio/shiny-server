@@ -1,6 +1,6 @@
 ---
 title: Native Components And The Privilege Model
-description: What the two C++ pieces of shiny-server actually do — the `posix` node-gyp addon (src/posix.cc: getpwnam/getpwuid/getgrouplist/getgrnam/acquireRecordLock, all read-only) and the `shiny-server` launcher binary (src/launcher.cc: a non-setuid exec trampoline built by CMake, NOT a privilege helper, despite CLAUDE.md) — plus the real privilege model: server stays root, workers drop to `run_as` by shelling out to `su`, supplementary groups, root-vs-non-root config validation, macOS/dev vs Linux, and the node-gyp-vs-CMake build split. Read before touching user switching, `run_as`, log-file ownership, `members_of`, the pidfile lock, or anything under src/.
+description: What the two C++ pieces of shiny-server actually do — the `posix` node-gyp addon (src/posix.cc: getpwnam/getpwuid/getgrouplist/getgrnam/acquireRecordLock lookups, plus openAsUser/createFileAsUser/mkdirAsUser/unlinkAsUser, which do one file operation with a user's permissions on a private thread for user_dirs/user_apps) and the `shiny-server` launcher binary (src/launcher.cc: a non-setuid exec trampoline built by CMake, NOT a privilege helper, despite CLAUDE.md) — plus the real privilege model: server stays root, workers drop to `run_as` by shelling out to `su`, supplementary groups, root-vs-non-root config validation, macOS/dev vs Linux, and the node-gyp-vs-CMake build split. Read before touching user switching, `run_as`, log-file ownership, `members_of`, the pidfile lock, reading files in users' home directories, or anything under src/.
 ---
 
 # Native Components And The Privilege Model
@@ -12,8 +12,9 @@ Shiny Server has exactly two pieces of C++:
 2. **`shiny-server`** — a standalone native executable (`src/launcher.cc`, built
    by CMake) that is the entry point installed on `PATH`.
 
-Neither is setuid, and **neither performs any privilege transition.** All the
-actual privilege work happens in JavaScript and in `su`.
+Neither is setuid. The only identity change in either is in the addon's
+`...AsUser` functions, which switch one private thread for one file operation.
+Apps get their account from `su`.
 
 > ## Correcting the record
 >
@@ -26,9 +27,9 @@ actual privilege work happens in JavaScript and in `su`.
 >   is a ~128-line front-end shim that locates the install base directory and
 >   `execv`s into the bundled Node. It is not setuid, and nothing in
 >   `packaging/` sets a setuid bit on it.
-> - `src/posix.cc` is **read-only and informational**: passwd/group *lookups*
->   plus one `fcntl` record lock. It changes no identity and manages no
->   permissions.
+> - `src/posix.cc` never changes the identity of the server's process. It has
+>   passwd/group *lookups*, one `fcntl` record lock, and the `...AsUser` file
+>   operations below, each on a thread of its own.
 > - Real `run_as` user switching is done by shelling out to `su` from
 >   `lib/worker/app-worker.ts` (`wrapWithUserSwitch`, line 654). The only native
 >   involvement is `posix.getpwnam` to resolve the username.
@@ -43,7 +44,8 @@ actual privilege work happens in JavaScript and in `su`.
 
 Node's built-ins cover *changing* identity (`process.setuid`, `setgid`,
 `initgroups`) but not *querying* the user/group databases, and not POSIX record
-locks. `src/posix.cc:282-288` exports five functions:
+locks, and Node has no way to open a file with another user's permissions.
+`Initialize` at the end of `src/posix.cc` exports these functions:
 
 | Export | Backed by | Used for |
 |---|---|---|
@@ -52,6 +54,9 @@ locks. `src/posix.cc:282-288` exports five functions:
 | `getgrouplist(name)` | `getgrouplist` (`src/posix.cc:141`) | **supplementary groups** of a user, for `members_of` access control (`lib/router/user-dirs-router.js:72`) |
 | `getgrnam(name)` | `getgrnam` (`src/posix.cc:209`) | group name → gid when parsing `members_of` (`lib/router/config-router.js:441`) |
 | `acquireRecordLock(fd, type, whence, start, len)` | `fcntl(F_SETLK)` (`src/posix.cc:247`) | non-blocking exclusive lock on the pidfile (`lib/core/fsutil.js:144`) |
+| `createFileAsUser(path, uid, gid, groups, mode, cb)`, `mkdirAsUser` and `unlinkAsUser` `(path, uid, gid, groups, cb)` | the same private-pthread mechanism as `openAsUser`. **Linux only** | creating and deleting app logs in `~/ShinyApps/log` as the home directory's owner, via `lib/core/user-log.ts` |
+| `readlinkFd(fd)` | `readlinkat(fd, "")`. **Linux only** | reading a symlink held open, via `lib/core/root-path.ts` |
+| `openAsUser(path, uid, gid, groups, directory, cb)` | raw `setgroups`/`setfsgid`/`setfsuid` syscalls + `open` on a private pthread. **Linux only**; not exported elsewhere | opening files in a `user_dirs`/`user_apps` home directory with that user's permissions, via `lib/core/read-as-user.ts`. See below |
 
 Notes and portability details worth knowing:
 
@@ -129,9 +134,13 @@ is gitignored (`.gitignore:9`), as is the built `bin/shiny-server`
 must:
 
 - bind privileged ports (`listen 80`),
-- `getpwnam` arbitrary users and read their home dirs (`user_dirs`, `user_apps`),
+- `getpwnam` arbitrary users and serve their home dirs (`user_dirs`,
+  `user_apps`), but only what each user could read; see "Reading files in a
+  user's home directory" below,
 - create and `chown` per-app log files and bookmark-state dirs to the app user
-  (`lib/worker/app-worker.ts:193-250`, `:256-305`),
+  (`lib/worker/app-worker.ts:193-250`, `:256-305`). Not in home directories:
+  there the log is created as the home directory's owner; see "App logs in a
+  user's home directory" below,
 - and, crucially, `su` to *any* `run_as` user.
 
 **Workers drop privileges via `su`, not via `setuid` in Node, and not via any
@@ -173,6 +182,141 @@ The construction of that command lives in `wrapWithUserSwitch`
   (`lib/worker/app-worker.ts:317-319`). See `memory-bank/transportLayer.md`.
 - **Stdin, not env, for secrets** — but note `lib/worker/run-as.js:44-47` (dead
   code) does pass `SHINY_PORT` via environment.
+
+### Reading files in a user's home directory
+
+For `user_dirs` and `user_apps`, root serves files out of `~user/ShinyApps`,
+which the user controls, including symlinks and hard links that can point
+anywhere. Until GHSA-jqhf-mcc4-g636 root followed them, so any local user
+could publish `/etc/shadow`. The rule now: **root reads a file there only if
+the user could have, and only through `lib/core/read-as-user.ts`.** That
+module opens the file once with the user's permissions and everything is read
+from that descriptor; nothing reopens the path, which would let the user swap
+a symlink between check and read.
+
+- **Linux: `posix.openAsUser`.** Linux credentials are per thread at the
+  kernel level, so the addon starts a pthread just for the open, gives *that
+  thread* the user's groups/fsgid/fsuid with raw `syscall()`s, opens, and lets
+  the thread exit. Two rules make it safe: never the glibc wrappers (POSIX
+  makes glibc's `setgroups` apply to *every* thread, so it would switch the
+  whole server), and never change credentials on a libuv pool thread (they
+  are reused for every request's I/O). `setfsuid` can't report failure, so the
+  thread reads the ids back with `setfsuid(-1)` and refuses on mismatch. It then
+  gives up every capability with `capset`, because `setfsuid` drops only the
+  file-related ones, and none at all under the `no_setuid_fixup` securebit. The
+  open uses `O_CLOEXEC` (raw `open` doesn't add it, and workers would inherit
+  the descriptor) and `O_NONBLOCK` (a FIFO would otherwise block a thread
+  forever).
+- **Linux: `/proc/self` needs its own check.** The thread has the user's ids
+  but is still part of the server's process, so the kernel lets it through the
+  server's own `/proc/self/fd/N` links, which skip the permissions of every
+  directory above the file. `OpenVerified` therefore asks for the opened file's
+  real path (`readlink /proc/self/fd/N`), and refuses unless the user can reach
+  the same inode by that path, without meeting a symlink on the way
+  (`OpenWithoutSymlinks`). A real path has none, so one there means the user is
+  swapping folders to lead the check back through `/proc`. It refuses anything in `/proc` outright, even
+  what the user could read. `openat2(RESOLVE_NO_MAGICLINKS)` would be neater but
+  needs Linux 5.6. Create, mkdir and unlink reach the parent folder the same way.
+- **Elsewhere (macOS dev): owner-only fallback.** Root opens the file, and
+  the descriptor's `fstat` must show the user as owner. Stricter than the
+  kernel. Directory listings there are by path, re-checked by inode
+  afterwards, leaving a narrow race that can leak only names.
+- Only regular files and directories are accepted, even if the user could
+  open a FIFO or device.
+- Covered by `test/read-as-user-root.js`, which needs Linux and root; CI runs
+  it as root.
+
+Callers: static files (`directory-router.js` overrides `send`'s private
+`send()`/`stream()` per request so headers come from the descriptor's
+`fstat` and the body from the descriptor), directory listings, the Rmd
+`index.html`, `.shiny_app.conf` (`app-config.js`), and the error pages' log
+tail (`fsutil.safeTail_p`). They know an app is in a home directory from
+`settings.readFilesAs` (the username), which `UserDirsRouter` sets.
+
+Still read as root, deliberately: the `readdir` that detects whether a
+directory is an app (reveals only whether `app.R` and the like exist; the app
+itself runs as the `run_as` account, never as root), and the `restart.txt` stat (only an mtime).
+
+### App logs in a user's home directory
+
+`lib/core/user-log.ts` creates and deletes logs in `~/ShinyApps/log` as the
+home directory's owner, with the same kernel mechanism. Before, root created and
+`chown`ed them by path, so a planted symlink could redirect root. The file is
+opened with `O_EXCL`, so it is certain to be new and the owner's; root then
+writes the app's stderr through the descriptor. Even the `chmod` happens on the
+owner's thread, because NFS with `root_squash` refuses root's. The `run_as`
+account gets no access, which matters with a fixed account: every user's apps
+run as it.
+
+`reclaimLogFolder` is the one place root changes something there. Versions up to
+1.5.25 gave the folder to the `run_as` account, so its owner couldn't write to
+it. At app launch, root gives it back if `log` is a real folder (`O_NOFOLLOW`)
+owned by the `run_as` account, inside a folder owned by the home directory's
+owner. The parent check stops `~/ShinyApps` being a symlink to the account's own
+files. Everything is checked and changed through descriptors. It happens at
+launch, not at server start, because the server doesn't know which users exist
+until a URL names one. It is best effort: if root may not look (`root_squash`),
+the server logs a warning and still tries to create the log as the owner. Old
+log files keep their owner.
+
+Covered by `test/user-log-root.js` (Linux and root; CI runs it) and
+`test/user-log.js`.
+
+### App logs in `log_dir`
+
+The packages give `/var/log/shiny-server` to `shiny`, and root creates each log
+in it (`createLogFile` in `lib/worker/app-worker.ts`). Root can't be replaced by
+the `run_as` account here, as it was in home directories, because `log_dir` may
+be a folder only root can write to. So these rules hold instead:
+
+- The log must be a new file (`"ax"`, `O_EXCL`), so a planted symlink or hard
+  link is refused and the launch fails. Before, root opened, `chown`ed and
+  `chmod`ed whatever the link led to.
+- Root doesn't follow a symlink an app could have put anywhere on the path to
+  the folder. See the next section.
+- A log folder root just made is `chown`ed through a descriptor, and only if it
+  is empty and root's.
+- `/dev/null`, which stands for no `log_dir`, is never `chown`ed.
+- `fsutil.safeTail_p` returns the error pages' excerpt only if the path
+  is not a symlink and the `run_as` account owns the file, since the app may
+  have replaced its log with a link.
+
+Covered by `test/app-log-root.js` (Linux and root), `test/app-worker.js` and
+`test/integration/app-log-excerpt.js`.
+
+### Paths root opens through a folder an app can write to
+
+`lib/core/root-path.ts` opens the `access_log` file and `log_dir`. Both are
+often in or below `/var/log/shiny-server`, where an app can replace a file or a
+folder with a symlink. It walks the path one name at a time, holding each step
+open with `O_PATH`, and follows a symlink only if
+
+- only root can change the folder that holds it, or
+- the symlink belongs to root and has no other hard link.
+
+The second rule is there for symlinks an admin made in the app's folder, such as
+`access.log -> /dev/stdout` in a Dockerfile. A link to the server's own stdout or
+stderr is followed whoever owns it, because a `chown -R` in a Dockerfile changes
+that. A server that isn't root skips these rules: its apps run as its own
+account. An access log that is a hard link, or another account's
+FIFO, is refused too, unless only root can change its folder. Links in `/proc`,
+which is where `/dev/stdout` leads, are followed by the kernel, because what they
+say isn't always a path.
+
+`posix.readlinkFd` reads the symlink that was checked; Node can only read one by
+path, and by then it could be another. On macOS all this is done by path, so
+someone could win a race there.
+
+Known limit: with `user_allow_other` in `/etc/fuse.conf` (off by default), an app
+can mount a FUSE file system that claims its symlinks belong to root.
+
+Still by path: deleting an app's log when the app exits. An app that swaps the
+folder could redirect that, but only to a file with the log's own unique name.
+`createBookmarkStateDirectory` also works by path, so `bookmark_state_dir`
+shouldn't be inside a folder an app can write to.
+
+Covered by `test/root-path-root.js` (Linux and root), `test/root-path.js` and
+`test/integration/access-log.js`.
 
 ### Supplementary groups
 

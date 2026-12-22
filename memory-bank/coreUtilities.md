@@ -155,12 +155,15 @@ Uses `graceful-fs` (retries on EMFILE) rather than `fs`, and pulls in the native
 - `exists_p(path)` (`:37`) — `fs.access`-based; resolves false on `ENOENT`,
   rejects on anything else (so a permission error is not silently "missing").
   Consumer: `lib/core/python.ts:25`.
-- `safeTail_p(path, maxlen, encoding='utf8')` (`:69`) — reads at most `maxlen`
+- `safeTail_p(path, maxlen, readAs, owner)` — reads at most `maxlen`
   bytes from the end of a file and **never rejects**: any failure resolves to
   `""`. It skips leading UTF-8 continuation bytes and, when truncated, drops
   everything through the first `\n` so the result starts on a line boundary.
   This is the "show the R console log to the user" primitive — both call sites
-  pass 8192: `lib/proxy/http.js:31` and `lib/proxy/sockjs.js:199`.
+  pass 8192: `lib/proxy/http.js` and `lib/proxy/sockjs.js`. Anything that reads
+  an app log must pass `readAs` (home directories) or `owner` (the `run_as`
+  account), because the app may have replaced the log with a link. Without
+  `readAs`, symlinks are refused.
 - `safeStat_p(path)` (`:127`) — resolves `null` instead of rejecting.
   Consumers: `lib/config/app-config.js:94`, `lib/router/router.js:97`
   (the `restart.txt` check).

@@ -25,3 +25,6 @@ __pycache__/
 !.agents/skills/memory-bank/
 !.agents/skills/update-deps/
 !.agents/skills/upgrade-node/
+
+# Working notes from the superpowers skills; not part of the project.
+docs/superpowers/

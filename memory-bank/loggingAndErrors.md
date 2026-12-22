@@ -91,8 +91,10 @@ leave the server writing into a deleted inode forever.
 - Parsed into a plain `{path, format}` spec by `createAccessLogSpec`
   (`lib/router/config-router.js:249-256`), stored as
   `configRouter.accessLogSpec` (`lib/router/config-router.js:105`).
-- `createLogger_p` (`lib/server-init.js`) opens the path with `flags: 'a'` and
-  wraps morgan around it. The legacy Connect format name `"default"` is
+- `createLogger_p` (`lib/server-init.js`) opens the path for appending with
+  `rootPath.openForAppend`, which refuses a symlink an app could have put there
+  (see `nativePrivileges.md`). This comes first when a config is applied, so if
+  it fails, a reload keeps the old config and a startup exits. It then wraps morgan around it. The legacy Connect format name `"default"` is
   rewritten to morgan's `"combined"` (`lib/server-init.js`) — the schema's
   default value is still the string `default`, so this translation is what keeps
   old config files working.
@@ -201,8 +203,10 @@ and sanitized for a public one.
 
 The log tail is capped at 8192 bytes (`lib/proxy/http.js:31`,
 `lib/proxy/sockjs.js:199`) via `fsutil.safeTail_p`, which reads from the *end*
-of the file, drops a partial first line, and skips UTF-8 continuation bytes
-(`lib/core/fsutil.js:69-102`).
+of the file, drops a partial first line, and skips UTF-8 continuation bytes. For
+logs in `log_dir`, it returns nothing if the path is a symlink or the app's
+`run_as` account doesn't own the file; logs in home directories are read with
+the home user's permissions instead.
 
 ### SockJS/WebSocket close codes
 
@@ -304,10 +308,13 @@ depend on:
 - **Ownership/permissions**: `log_file_mode` (default `0640`,
   `lib/router/config-router-util.js:79-87`) is applied by explicit `chmod` after
   open, specifically so the process umask can't reduce it
-  (`lib/worker/app-worker.ts:217-233`). `log_as_user` switches creation to a
+  (`createLogFile` in `lib/worker/app-worker.ts`). The file must be new; an
+  existing name, even a symlink, fails the launch. `log_as_user` switches creation to a
   setuid'd `scripts/create-log.sh` child (`lib/worker/app-worker.ts:166-191`),
-  which exists for NFS `root_squash` home directories where root cannot create
-  files.
+  which exists for NFS `root_squash` directories where root cannot create files.
+  It has no effect in `user_dirs`/`user_apps`: logs there are always created and
+  deleted as the home directory's owner (`lib/core/user-log.ts`), which works
+  with `root_squash` too.
 - **Deletion**: on a clean, idle-timeout-triggered exit the log is deleted
   (`lib/scheduler/scheduler.js:194-223`; `deleteLogFileOnExit` is set true only
   in the idle-timeout handler, `:234`). `preserve_logs` disables this

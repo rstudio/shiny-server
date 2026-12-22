@@ -183,3 +183,21 @@ describe("fs.fchown", () => {
     }
   });
 });
+
+describe('log_file_mode', () => {
+  function modeFor(mode) {
+    const node = initConfig('self', 'self', 'self');
+    const modeNode = new ConfigNode(node, 'log_file_mode', [mode], null);
+    modeNode.values = {mode: mode};
+    node.children.push(modeNode);
+    return configRouterUtil.parseApplication({}, node, true).appDefaults.logFileMode;
+  }
+
+  it('accepts an octal mode', () => {
+    assert.strictEqual(modeFor('0644'), '0644');
+  });
+
+  it('rejects the digit 8, which is not octal', () => {
+    assert.throws(() => modeFor('0680'), /must be an octal string/);
+  });
+});
