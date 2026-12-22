@@ -1,6 +1,13 @@
 shiny-server 1.5.26
 --------------------------------------------------------------------------------
 
+* Fixed a crash where a request to resume a SockJS session with certain
+  unknown IDs could stop Shiny Server and disconnect everyone using it.
+  (GHSA-946r-xpr2-xj4q)
+
+* A SockJS polling or streaming request with one of those IDs now gets a 404
+  right away. Previously it could be left without a response.
+
 * Fixed Shiny for Python apps not starting when served with the `app_dir`
   directive. (#543)
 

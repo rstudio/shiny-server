@@ -31,6 +31,7 @@
 // each client gets its own session and its own open frame.
 
 var assert = require('assert');
+var WebSocket = require('faye-websocket');
 var testServer = require('../support/server');
 var testConfig = require('../support/config');
 var sockjsClient = require('../support/sockjs-client');
@@ -86,4 +87,45 @@ describe('SockJS session-id parsing', function() {
     assert.strictEqual(response.status, 200);
     assert.strictEqual(response.body, 'o\n');
   });
+
+  // sockjs looks sessions up in a plain object, so without the check in
+  // lib/proxy/sockjs.js these ids find an inherited property. The polling and
+  // streaming requests then never got a complete response.
+  ['constructor', '__proto__', 'toString'].forEach(function(id) {
+    [
+      ['POST', 'xhr'],
+      ['POST', 'xhr_streaming'],
+      ['POST', 'xhr_send'],
+      ['GET', 'eventsource']
+    ].forEach(function([method, transport]) {
+      it('answers 404 to ' + transport + ' for a session named ' + id,
+        async function() {
+          var token = await sockjsClient.fetchToken_p(server.port, '/myapp/');
+          var response = await server.get_p(
+            '/myapp/__sockjs__/n=abc123/t=' + token + '/000/' + id + '/' +
+              transport + '?x=1', {
+              method: method,
+              body: method === 'POST' ? '["x"]' : undefined,
+              timeout: 2000
+            });
+          assert.strictEqual(response.status, 404);
+        });
+    });
+  });
+
+  it('still opens a WebSocket whose session is named constructor',
+    async function() {
+      var token = await sockjsClient.fetchToken_p(server.port, '/myapp/');
+      var ws = new WebSocket.Client('ws://127.0.0.1:' + server.port +
+        '/myapp/__sockjs__/t=' + token + '/000/constructor/websocket');
+      try {
+        var frame = await new Promise(function(resolve, reject) {
+          ws.on('message', function(event) { resolve(event.data); });
+          ws.on('close', function() { reject(new Error('closed')); });
+        });
+        assert.strictEqual(frame, 'o');
+      } finally {
+        ws.close();
+      }
+    });
 });

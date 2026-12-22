@@ -12,6 +12,7 @@
  */
 
 var RobustSockJS = require('../lib/proxy/robust-sockjs');
+var errorcode = require('../lib/proxy/errorcode');
 var sinon = require('sinon');
 var should = require('should');
 var _ = require('underscore');
@@ -23,6 +24,15 @@ describe('RobustSockJS', function(){
       var conn = {url: 'blah', close: sinon.spy(), write: sinon.spy()};
       var result = rsjs.robustify(conn);
       (conn === result).should.be.true();
+    });
+    ['__proto__', 'constructor', 'toString'].forEach(function(id) {
+      it('rejects a resume for an unknown session named ' + id, function() {
+        var rsjs = new RobustSockJS();
+        var conn = {url: '/__sockjs__/o=' + id + '/', close: sinon.spy()};
+
+        should.not.exist(rsjs.robustify(conn));
+        sinon.assert.calledOnceWithMatch(conn.close, errorcode.BAD_IDENTIFIER);
+      });
     });
     it('handles all 4 cases properly', function(){
       var rsjs = new RobustSockJS();
