@@ -1,6 +1,9 @@
 shiny-server 1.5.26
 --------------------------------------------------------------------------------
 
+* Fixed Shiny for Python apps not starting when served with the `app_dir`
+  directive. (#543)
+
 shiny-server 1.5.25
 --------------------------------------------------------------------------------
 

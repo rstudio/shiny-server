@@ -1,0 +1,60 @@
+/*
+ * test/router.js
+ *
+ * Copyright (C) 2026 by Posit Software, PBC
+ *
+ * This program is licensed to you under the terms of version 3 of the
+ * GNU Affero General Public License. This program is distributed WITHOUT
+ * ANY EXPRESS OR IMPLIED WARRANTY, INCLUDING THOSE OF NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE. Please refer to the
+ * AGPL (http://www.gnu.org/licenses/agpl-3.0.txt) for more details.
+ *
+ */
+
+var assert = require('assert');
+var fs = require('fs');
+var os = require('os');
+var path = require('path');
+var SingleAppRouter = require('../lib/router/router').SingleAppRouter;
+
+describe('SingleAppRouter', function() {
+  var dir;
+
+  beforeEach(function() {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shiny-server-test-'));
+  });
+
+  afterEach(function() {
+    fs.rmSync(dir, {recursive: true, force: true});
+  });
+
+  // Resolves to the app mode chosen for an app_dir holding these files.
+  function modeFor_p(files) {
+    files.forEach(function(name) {
+      fs.writeFileSync(path.join(dir, name), '');
+    });
+    var router = new SingleAppRouter(dir, 'shiny', '/app', dir, {});
+    return router.getAppSpec_p({url: '/app/'}, null).then(function(appSpec) {
+      return appSpec.settings.mode;
+    });
+  }
+
+  it('runs app.py as a Python app', function() {
+    return modeFor_p(['app.py']).then(function(mode) {
+      assert.strictEqual(mode, 'shiny-python');
+    });
+  });
+
+  // The same order site_dir uses (see DirectoryRouter's $findShinyDir_p).
+  it('prefers app.R over app.py', function() {
+    return modeFor_p(['app.R', 'app.py']).then(function(mode) {
+      assert.strictEqual(mode, 'shiny');
+    });
+  });
+
+  it('prefers a .qmd file over app.py', function() {
+    return modeFor_p(['index.qmd', 'app.py']).then(function(mode) {
+      assert.strictEqual(mode, 'rmd');
+    });
+  });
+});
