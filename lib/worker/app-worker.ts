@@ -654,7 +654,6 @@ async function createPyShinySpawnSpec(
 function wrapWithUserSwitch(spec: SpawnSpec, user: string): SpawnSpec {
   const command = "su";
   let args = [
-    "-m",
     "--",
     user,
     "-c",
@@ -666,10 +665,11 @@ function wrapWithUserSwitch(spec: SpawnSpec, user: string): SpawnSpec {
 
   if (process.platform === "linux") {
     // -s option not supported by OS X (or FreeBSD, or Sun)
+    // No -m here: --login overrides it, and su warns about it in the app's log
     args = ["-s", "/bin/bash", "--login"].concat(args);
   } else {
     // Other platforms don't clear out env vars, so simulate user env
-    args.unshift("-");
+    args.unshift("-", "-m");
   }
 
   return {

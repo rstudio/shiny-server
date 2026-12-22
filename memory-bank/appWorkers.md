@@ -137,7 +137,7 @@ once via the spawn option and once as a literal `cd` inside the `su -c` string.
 into:
 
 ```
-su -s /bin/bash --login -m -- <user> -c "cd <appDir> && <command> <args...>"     # Linux
+su -s /bin/bash --login -- <user> -c "cd <appDir> && <command> <args...>"     # Linux
 su - -m -- <user> -c "cd <appDir> && <command> <args...>"                        # everything else
 ```
 
@@ -146,9 +146,8 @@ Every path/argument is escaped with the `bash` package's `bash.escape`. `-s
 (`lib/worker/app-worker.ts:667-673`). `--login` is what causes the user's shell
 profile to be sourced, which in practice is how site admins inject `R_LIBS` and
 custom `PATH` entries. `-m` asks `su` to preserve the environment that Node
-passed in the `spawn` `env` option; the exact interaction between `-m` and
-`--login` is `su`-implementation-specific and is not something this codebase
-controls or documents.
+passed in the `spawn` `env` option. It is left out on Linux, where util-linux `su`
+ignores it alongside `--login` and prints a warning into the app's log.
 
 **The C++ code in `src/` is not involved in worker launching.** Despite the name,
 `src/launcher.cc` is the `shiny-server` front-end binary: it locates its own
