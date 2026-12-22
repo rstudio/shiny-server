@@ -13,6 +13,14 @@
 
 var AppConfig = require('../lib/config/app-config').AppConfig;
 var SimpleEventBus = require('../lib/events/simple-event-bus');
+var LocalConfigRouter = require('../lib/router/local-config-router');
+var fs = require('fs');
+var os = require('os');
+var path = require('path');
+var Q = require('q');
+var rewire = require('rewire');
+var sinon = require('sinon');
+var support = require('./support/read-as-user');
 
 describe('AppConfig', function(){
   describe('#addLocalConfig', function(){
@@ -143,6 +151,113 @@ describe('AppConfig', function(){
           logDir: '/abc'
         });
       Object.keys(merged.settings.appDefaults).length.should.equal(2);
+    });
+
+    it('ignores bookmark_state_dir from a local app, but keeps other overrides.', function(){
+      var appConfig = new AppConfig(new SimpleEventBus());
+      var merged = appConfig.addLocalConfig({
+          appDir: '/dir',
+          runAs: 'user',
+          settings: {
+            appDefaults: {
+              idleTimeout: 5,
+              bookmarkStateDir: '/var/lib/shiny-server/bookmarks'
+            }
+          }
+        },
+        {
+          appDefaults: {
+            idleTimeout: 10,
+            // An app trying to relocate bookmark storage to a path it controls.
+            bookmarkStateDir: '/home/attacker/evil'
+          }
+        });
+      // The app's other override still wins...
+      merged.settings.appDefaults.idleTimeout.should.equal(10);
+      // ...but bookmark_state_dir keeps the server-level value.
+      merged.settings.appDefaults.bookmarkStateDir.should.equal(
+        '/var/lib/shiny-server/bookmarks');
+    });
+  });
+
+  it('ignores bookmark_state_dir in a real .shiny_app.conf', function(){
+    var dir = fs.mkdtempSync(path.join(os.tmpdir(), 'app-config-'));
+    fs.writeFileSync(path.join(dir, '.shiny_app.conf'),
+      'bookmark_state_dir /home/attacker/evil;\napp_idle_timeout 10;\n');
+    var router = new LocalConfigRouter({
+      getAppSpec_p: function() {
+        return Q({
+          appDir: dir,
+          runAs: 'user',
+          getKey: function() { return 'key'; },
+          settings: {appDefaults: {idleTimeout: 5, bookmarkStateDir: '/server/bookmarks'}}
+        });
+      }
+    }, new SimpleEventBus());
+    router.setAppOverride(true);
+    return router.getAppSpec_p({}, {}).then(function(appSpec) {
+      // The file was read, and only this directive was ignored.
+      appSpec.settings.appDefaults.idleTimeout.should.equal(10);
+      appSpec.settings.appDefaults.bookmarkStateDir.should.equal('/server/bookmarks');
+    }).fin(function() {
+      fs.rmSync(dir, {recursive: true, force: true});
+    });
+  });
+
+  describe('warning about an ignored bookmark_state_dir', function(){
+    var dir, warn;
+
+    beforeEach(function(){
+      dir = fs.mkdtempSync(path.join(os.tmpdir(), 'app-config-'));
+      warn = sinon.stub(logger, 'warn');
+    });
+
+    afterEach(function(){
+      warn.restore();
+      fs.rmSync(dir, {recursive: true, force: true});
+    });
+
+    // Reads a .shiny_app.conf twice, as two requests to the app would, and
+    // resolves to the warnings that were logged.
+    function warnings_p(conf, settings){
+      fs.writeFileSync(path.join(dir, '.shiny_app.conf'), conf);
+      support.giveToTestUser(dir);
+      // Reading as another user needs root, so use the fallback that doesn't.
+      var module = rewire('../lib/config/app-config');
+      module.__set__('readAsUser', support.ownerOnlyReadAsUser());
+      var appConfig = new module.AppConfig(new SimpleEventBus());
+      var spec = {
+        appDir: dir,
+        settings: settings || {},
+        getKey: function() { return 'key'; }
+      };
+      return appConfig.readConfig_p(spec).then(function() {
+        return appConfig.readConfig_p(spec);
+      }).then(function() {
+        return warn.args.map(function(args) { return args.join(' '); });
+      });
+    }
+
+    it('names the file, once', function(){
+      return warnings_p('bookmark_state_dir /elsewhere;\n').then(function(warnings) {
+        warnings.length.should.equal(1);
+        warnings[0].should.containEql('bookmark_state_dir');
+        warnings[0].should.containEql(path.join(dir, '.shiny_app.conf'));
+      });
+    });
+
+    it('covers an app in a home directory', function(){
+      return warnings_p('bookmark_state_dir /elsewhere;\n',
+        {readFilesAs: support.testUserName()}).then(function(warnings) {
+          warnings.length.should.equal(1);
+          warnings[0].should.containEql('bookmark_state_dir');
+        });
+    });
+
+    it('is not given for other settings', function(){
+      return warnings_p('app_idle_timeout 10;\n').then(function(warnings) {
+        warnings.should.eql([]);
+      });
     });
   });
 });

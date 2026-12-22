@@ -89,6 +89,24 @@ describe('access log', function() {
     });
   });
 
+  it('keeps the old config and access log if a reload cannot open the new one', function() {
+    var conf = path.join(server.config.dir, 'shiny-server.conf');
+    var before = server.handle.addresses();
+    fs.writeFileSync(conf, fs.readFileSync(conf, 'utf8')
+      .replace('access.log', 'missing/access.log').replace('127.0.0.1', '::1'));
+    return server.handle.reload_p().then(function() {
+      assert.fail('the reload should have failed');
+    }, function(err) {
+      assert.match(err.message, /Could not open the access log.*ENOENT/);
+      assert.deepStrictEqual(server.handle.addresses(), before);
+      return server.get_p('/still-here');
+    }).then(function() {
+      return readLog_p(logPath);
+    }).then(function(lines) {
+      assert.ok(lines.some(function(l) { return /still-here/.test(l); }));
+    });
+  });
+
   it('logs requests that never reach the Express stack', function() {
     // /ping is answered by the ping router inside the app, so it does go
     // through app.handle -- but this pins that the logger sees every request

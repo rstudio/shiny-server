@@ -247,14 +247,16 @@ There are two entirely different capture strategies, selected by the
 
 **`log_as_user false` (default)** — `createLogFile`
 (`lib/worker/app-worker.ts:193`). The *server* (running as root) creates the log
-dir with mode 755, chowns it to the app user, opens the log file `"a"` with the
-configured mode, chowns and chmods it, and wraps it in a WriteStream. The child's
+dir with mode 755, chowns it to the app user, creates the log file with `"ax"`,
+chowns and chmods it through the descriptor, and wraps it in a WriteStream. The
+file must be new, because the app user can often write to the folder; see "App
+logs in `log_dir`" in `nativePrivileges.md`. The child's
 stderr pipe is split into lines and written to that stream
 (`lib/worker/app-worker.ts:427-445`); the stream is closed on stderr `end`, or in
-the `catch` path if the spawn never happened (`:468`). Note `fs.mkdirSync(logDir,
-"755")` is **not** recursive, so a nested `log_dir` that doesn't exist will not be
-created; failures here are swallowed and only surface as a chown/open error
-later.
+the `catch` path if the spawn never happened (`:468`). Only the last
+folder of `log_dir` is created, so if its parent is missing too, the launch
+fails. So it does if an app could have put a symlink on the path
+(`openOrCreateFolder` in `lib/core/root-path.ts`).
 
 **`log_as_user true`** — `createLogFileAsUser`
 (`lib/worker/app-worker.ts:166`). The server spawns `scripts/create-log.sh
@@ -265,6 +267,19 @@ the adapter redirects its own stderr there — R via `sink(file(LOG_FILE, "a"),
 type="message")` (`R/SockJSAdapter.R:34-39`), Python via
 `sys.stderr = open(path, "w")` (`python/SockJSAdapter.py:213-214`). **Python
 truncates, R appends** — an inconsistency worth knowing.
+
+If the script fails, the launch rejects with an `Error` that names the file, the
+`run_as` user and the script's stderr. Node runs the script with only the
+account's primary group (libuv calls `setgroups(0, NULL)`), so access through a
+secondary group doesn't count here.
+
+**In a user's `~/ShinyApps` (`settings.readFilesAs` set) neither mode applies.**
+`createHomeLogFile` creates the log as the *home directory's owner*, whatever
+`run_as` and `log_as_user` say, and the server writes the app's stderr to that
+descriptor, as in the default mode. So a fixed `run_as` account needs no access
+to the logs, and one user's app can't read or delete another's. If the log can't
+be created, the app runs without one and the server logs an error. See
+`lib/core/user-log.ts` and `nativePrivileges.md`.
 
 Gotcha: in `log_as_user` mode the code sets `logStream = "ignore"` with the
 comment "Tell the child process to drop stderr"
@@ -288,7 +303,9 @@ deleted unless `preserve_logs` is set (`lib/scheduler/scheduler.js:193-223`).
 (`:234`), so a *crashed* worker's log is always kept — which is what makes the
 error page below useful. `/dev/null` is explicitly refused as a deletion target
 (`:195`). In `log_as_user` mode the deletion is done by spawning `rm` as the app
-user, since the server may not be able to unlink it otherwise.
+user, since the server may not be able to unlink it otherwise. Logs in
+`user_dirs`/`user_apps` home directories are deleted as the directory's owner
+(`lib/core/user-log.ts`).
 
 ## Bookmark state directories
 

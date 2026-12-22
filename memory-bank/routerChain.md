@@ -228,7 +228,9 @@ original escaped `rawPath` so the resulting `AppSpec.prefix` is expressed in the
 *URL's* encoding. It refuses `..`, escaped slashes, and whitespace-only segments
 by returning `null` (path-traversal defense #1); `getAppSpec_p` separately rejects
 any path containing `/.` and anything matching the optional `blacklist` regex with
-a 403 (`lib/router/directory-router.js:70-77`).
+a 403 (`lib/router/directory-router.js:80-85`). The blacklist is tested against
+`path.normalize(url_util.decodePath(suffix))`, the path the file system will see, so
+`/%6Cog/` and `//log/` can't spell their way past it (GHSA-jqhf-mcc4-g636).
 
 `$findShinyDir_p` walks the candidates shallowest-first and stops at the first
 directory that looks like an app: `server.R`/`app.R` → `shiny`, `*.Rmd`/`*.qmd` →
@@ -260,18 +262,45 @@ It resolves the user with `posix.getpwnam` (falsy → `null`, i.e. fall through,
 403), optionally gates on `members_of` group membership via `posix.getgrouplist`,
 then constructs a **fresh `DirectoryRouter` per request** rooted at
 `~user/ShinyApps` with `~user/ShinyApps/log` as the log dir and a hardcoded
-blacklist `/^(\/)?log(\/)?/` so the log directory is never served
-(`lib/router/user-dirs-router.js:80-81`).
+blacklist `/^(\/)?log(\/)?/` so the log directory is never served, however
+the URL spells it (see the decoding note above). The pattern is unanchored at the
+end, so it also blocks any top-level name starting with `log` (`logo.png`).
 
 `run_as` handling encodes the historical split between the two directives
 (`lib/router/config-router.js:417-434`): `user_apps` passes no `runas`, so the app
 runs as the URL's user; `user_dirs` passes the configured `run_as` list, in which
 `:HOME_USER:` placeholders are replaced with the URL's username.
 
-Two dead spots here: the module imports `app-spec` without destructuring
-(`lib/router/user-dirs-router.js:17`) and never uses it, and the deep-cloned
-`settings` at line 78 is discarded — line 81 passes `this.$settings` instead. The
-latter is harmless only because `DirectoryRouter` deep-clones per request anyway.
+**Everything under `~user/ShinyApps` is the user's, symlinks included, so root
+may only read from it what the user could.** `UserDirsRouter` passes the
+username to the `DirectoryRouter` as `readFilesAs`, which routes every file
+read, listing and static response through `lib/core/read-as-user.ts`. The
+`FileUser` (uid, gid, groups) is looked up lazily by `$fileUser_p`, only when
+something is about to be read: `getgrouplist` is synchronous and, with LDAP,
+a network call, so app and websocket traffic must not wait on it or fail with
+it. It also marks the per-request settings clone with
+`settings.readFilesAs = username`, so code that only sees the `AppSpec` acts as
+the user too: `.shiny_app.conf`, the error pages' log tail, and creating and
+deleting the app's logs. A local `.shiny_app.conf` can't undo it: `addLocalConfig` only
+takes `appDefaults`, `scheduler` and `frame_options`. Details and the threat
+model: `memory-bank/nativePrivileges.md`, "Reading files in a user's home
+directory".
+
+In that mode, `DirectoryRouter` answers 404 for anything the user can't read,
+the same as for a missing path (no redirect, no listing, no `HEAD` size). The
+log is where the reason shows: `logUserReadFailure` sends "missing" and "not
+allowed" (`ENOENT`, `ENOTDIR`, `EACCES`, `ELOOP`, `ENAMETOOLONG`) to debug, and
+anything else (`EPERM` from a failed credential switch, `EMFILE`, a failed user
+lookup) to error, since then every user file is a silent 404. It also
+lists symlinks as files rather than following them. Whether a folder has an
+`index.html` is also asked as the user (`$indexHtmlState_p`): only "not there"
+falls back to the listing, and a refusal is a 404. Asking root (`fs.exists`, as
+`site_dir` still does) would let a symlinked `index.html` reveal whether any
+path on the system exists. `site_dir` is unaffected:
+the admin controls it, so it still follows symlinks anywhere.
+
+One dead spot here: the module imports `app-spec` without destructuring
+(`lib/router/user-dirs-router.js:17`) and never uses it.
 
 ### `RestartRouter` (`lib/router/router.js:87`)
 

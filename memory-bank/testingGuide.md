@@ -41,7 +41,7 @@ that a server boot can survive (mocha's 2s default cannot):
 
 ```json
 { "require": ["should", "./lib/core/log", "./lib/core/qutil"],
-  "reporter": "spec", "timeout": 20000 }
+  "reporter": "./test/support/quiet-reporter.js", "timeout": 20000 }
 ```
 
 Why each one is there:
@@ -58,8 +58,10 @@ Why each one is there:
   (`lib/core/qutil.js:20-22`). Production code calls `.eat()` on promises, so the patch
   must be installed globally, not per-test.
 
-`lib/core/log.js:29` honors `SHINY_LOG_LEVEL`. The `app-worker` tests emit real INFO/ERROR
-lines into the spec output; `SHINY_LOG_LEVEL=OFF npm test` silences that noise.
+The reporter is mocha's `spec`, except that it holds back the server's log and prints it
+only for a test or hook that fails, or if the run is cut short. Many tests make the server
+fail on purpose, so its errors are expected in a passing run. To see the whole log live, set
+`SHINY_LOG_LEVEL` (such as `SHINY_LOG_LEVEL=INFO npm test`) or pass `--reporter spec`.
 
 ## Current real state of `npm test`
 
@@ -259,6 +261,9 @@ message with a regex (`test/nested-locations.js:27-43`); the newer style uses
 | `lib/router/config-router-util.js` | **Narrow.** Only `parseApplication`. |
 | `lib/router/config-router.js` | **Narrow.** Only `createRouter_p` against 3 fixtures, with permission checks rewired out. |
 | `lib/router/squash-run-as-router.js` | **Complete** (it's tiny). |
+| App logs in `log_dir` (`createLogFile`, the owner check in `safeTail_p`) | **Good.** `test/app-log-root.js` (planted symlinks and hard links, as root in a folder the app's account owns; **Linux and root only**), `test/app-worker.js`, `test/integration/app-log-excerpt.js` (the excerpt over HTTP and SockJS). |
+| `lib/core/root-path.ts` (opening `access_log` and `log_dir`) | **Good.** `test/root-path-root.js` (planted symlinks, hard links, FIFOs and swaps, as root) and `test/root-path.js` |
+| `lib/core/read-as-user.ts`, `posix.openAsUser`, and their callers (home-directory reads for `user_dirs`/`user_apps`) | **Good.** `test/read-as-user.js` (owner-only fallback anywhere; on Linux non-root, that the kernel check refuses rather than reading as root, and the native argument checks), `test/read-as-user-root.js` (the kernel check: groups, ACLs, directory search permission, hard links, FIFOs, `O_CLOEXEC`, and that no other thread's credentials ever change; **Linux and root only**, run in Docker by the `test-root` CI job, which fails on skips), `test/directory-router-user.js` (static files over HTTP: GET/HEAD/304/ranges/listings/index.html all 404 for what the user can't read; no descriptor leaks), `test/user-dirs-files.js` (`.shiny_app.conf`, log tail, the setting `UserDirsRouter` sets), `test/user-log-root.js` (logs in home directories, end to end through a real `su`; **Linux and root only**) and `test/user-log.js` (development fallback, log deletion). Checked by mutation, including swapping the raw `setgroups` syscall for glibc's. `test/support/read-as-user.js` has the owner-only rewire and fixtures. |
 | `lib/proxy/http.js` | **Moderate.** `test/proxy-http.js` pins `httpListener`'s dispatch contract against a doubled router/registry: the strict `appSpec === true` check, the 404/500/503 paths, and the acquire/release accounting. `test/integration/proxy.js` covers the same ground against a live server. `test/proxy-events.js` separately greps `node_modules/http-proxy` for `.emit(` calls and diffs them against `knownEvents` (`lib/proxy/http.js:61`) — a canary for upstream event churn, not a behavior test. |
 | `lib/config/lexer.js`, `parser.js`, `config.js`, `schema.js` | **Good.** `test/config-lexer.js` (33), `test/config-parser.js` (32, incl. `ConfigNode` inheritance and `search` ordering), `test/config-schema.js` (46, incl. the real `shiny-server-rules.config`). Ported and expanded from the `manual.test/` scripts. |
 | `lib/core/python.ts` | **Narrow.** `test/python.js`, 5 tests on `resolvePython_p` only: the venv-directory contract, the two rejection messages, and a bare name deferred to `PATH`. Nothing exercises the `shiny-python` launch path that consumes it. |
@@ -270,8 +275,10 @@ message with a regex (`test/nested-locations.js:27-43`); the newer style uses
 **Zero automated coverage**, roughly in descending order of how much a test would be
 worth:
 
-- `lib/router/user-dirs-router.js` — **no coverage at either tier**, and unlike its
-  neighbours below it cannot get any from `test/integration/`: `createRouter_p` throws
+- `lib/router/user-dirs-router.js` — only `test/user-dirs-files.js`, which rewires
+  `posix.getpwnam` to point the current user's home at a fixture and checks the
+  setting it marks apps with (`readFilesAs`). No routing
+  coverage, and it cannot get any from `test/integration/`: `createRouter_p` throws
   `'shiny-server must be run as root to use the user_dirs directive'`
   (`lib/router/config-router.js:99-102`) unless the process is root, and the integration
   harness runs non-root. No fixture in `test/configs/` uses the directive; `user_dirs`
@@ -370,10 +377,14 @@ see the `checkPermissions` rewire.
 - **Cross-test timer bleed.** `test/scheduler.js:119-125` has to `clock.tick(5500)` and
   `killSpy.resetHistory()` just to flush kill timers left pending by earlier tests,
   because the module-level `killSpy` is shared. Prefer per-test fakes.
-- **Tests that would need root** are avoided, not skipped: rewire out the permission
+- **Tests that would need root** are avoided where possible: rewire out the permission
   check (`test/nested-locations.js:25`) or accept the limitation and say so — see
   `test/app-worker.js:225-226`, which comments out an ownership assertion because
-  `chown` fails as non-root.
+  `chown` fails as non-root. The exceptions are `test/read-as-user-root.js`, `test/user-log-root.js`, `test/app-log-root.js` and `test/root-path-root.js`: what they
+  test can only happen as root, so they skip themselves otherwise. `npm run test:root`
+  (`tools/test-root.sh`, `docker/root-tests/Dockerfile`) runs them in Docker, on
+  any machine and in the `test-root` CI job, and fails if any is skipped. Other
+  root-only tests need adding to that Dockerfile's `CMD`.
 - **Floating promises.** `test/app-worker.js:216` calls `assert.rejects(...)` without
   `await`; the assertion effectively doesn't run. Always `await` `assert.rejects`.
 - **Hardcoded ports.** `test/http-proxy.js` binds 9111 and 9112. Pick unused ports if

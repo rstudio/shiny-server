@@ -42,6 +42,13 @@ export interface AppSettings {
   scheduler: any;
   logAsUser: boolean;
   gaTrackingId?: string;
+  /**
+   * Set when the app is in this user's home directory (user_dirs or
+   * user_apps). Files there are read with this user's permissions (see
+   * lib/core/read-as-user.ts), and the app's logs are created there as this
+   * user whatever logAsUser says (see lib/core/user-log.ts).
+   */
+  readFilesAs?: string;
 
   appDefaults: AppDefaults;
 }

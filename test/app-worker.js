@@ -287,6 +287,8 @@ function expectedSpawnLogParams(logFilePath, pw) {
     {
       uid: pw.uid,
       gid: pw.gid,
+      // stderr is kept for the error message if the script fails.
+      stdio: ["ignore", "ignore", "pipe"],
     },
   ];
 }
@@ -496,5 +498,120 @@ describe("wrapWithUserSwitch", () => {
 
   it("passes -m on other platforms", () => {
     assert.deepStrictEqual(suArgsOn("darwin"), ["-", "-m", ...command]);
+  });
+});
+
+describe("app-worker log file created as the user", () => {
+  // The real script, run as whoever runs the tests (so no root needed).
+  const createLogFileAsUser = rewire("../lib/worker/app-worker")
+    .__get__("createLogFileAsUser");
+  const me = os.userInfo();
+  const pw = { uid: me.uid, gid: me.gid, home: me.homedir };
+  let dir;
+
+  function appSpecFor(settings) {
+    return new AppSpec("/srv/app", me.username, "/", "/tmp", Object.assign({
+      appDefaults: { logFileMode: "640" },
+    }, settings));
+  }
+
+  before(async () => {
+    dir = await fs.mkdtemp(path.join(os.tmpdir(), "log-as-user-"));
+    // A log folder the run_as user may not write to. (Root may write
+    // anywhere, so this can't fail as root.)
+    await fs.mkdir(path.join(dir, "log"), { mode: 0o555 });
+  });
+
+  after(async () => {
+    await fs.chmod(path.join(dir, "log"), 0o755);
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+
+  it("creates it when the user may", async function () {
+    const logFile = path.join(dir, "ok", "app.log");
+    assert.strictEqual(
+      await createLogFileAsUser(pw, appSpecFor({}), logFile), logFile);
+    assert.strictEqual((await fs.stat(logFile)).mode & 0o777, 0o640);
+  });
+
+  it("names the user, the file and the reason when it fails", async function () {
+    if (process.getuid() === 0) this.skip();
+    const logFile = path.join(dir, "log", "app.log");
+    await assert.rejects(
+      createLogFileAsUser(pw, appSpecFor({}), logFile),
+      (err) => {
+        assert.ok(err instanceof Error, "rejected with " + err);
+        assert.ok(err.message.includes(logFile), err.message);
+        assert.ok(err.message.includes("as user " + me.username), err.message);
+        assert.ok(/permission denied/i.test(err.message), err.message);
+        return true;
+      });
+  });
+
+  it("rejects, rather than crashing the server, when it can't be started", async () => {
+    const mod = rewire("../lib/worker/app-worker");
+    const script = path.join(dir, "not-executable.sh");
+    await fs.writeFile(script, "", { mode: 0o644 });
+    mod.__set__("paths", { projectFile: () => script });
+    const logError = sinon.spy(logger, "error");
+    try {
+      await assert.rejects(
+        mod.__get__("createLogFileAsUser")(pw, appSpecFor({}), "/x/app.log"),
+        (err) => {
+          assert.ok(err.message.includes("/x/app.log"), err.message);
+          assert.ok(err.message.includes("EACCES"), err.message);
+          return true;
+        });
+      // Node may also emit "close"; that isn't a second failure.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      assert.strictEqual(logError.callCount, 1, logError.args.join("\n"));
+    } finally {
+      logError.restore();
+    }
+  });
+});
+
+describe("app-worker log file created as the server's user", () => {
+  // As root, in a folder the app's account can write to, see
+  // test/app-log-root.js.
+  const createLogFile = rewire("../lib/worker/app-worker")
+    .__get__("createLogFile");
+  const me = os.userInfo();
+  const pw = { uid: me.uid, gid: me.gid, home: me.homedir };
+  const appSpec = new AppSpec("/srv/app", me.username, "/", "/tmp", {
+    appDefaults: { logFileMode: "640" },
+  });
+  let dir, logFile;
+
+  beforeEach(async () => {
+    dir = await fs.mkdtemp(path.join(os.tmpdir(), "log-file-"));
+    logFile = path.join(dir, "log", "app.log");
+  });
+
+  afterEach(() => fs.rm(dir, { recursive: true, force: true }));
+
+  it("creates the folder and the file", async () => {
+    const stream = await createLogFile(pw, appSpec, logFile);
+    await new Promise((resolve) => stream.end("output\n", resolve));
+    assert.strictEqual(await fs.readFile(logFile, "utf8"), "output\n");
+    assert.strictEqual((await fs.stat(logFile)).mode & 0o777, 0o640);
+  });
+
+  it("refuses a name that is already there, even as a symlink", async () => {
+    await fs.mkdir(path.dirname(logFile));
+    const target = path.join(dir, "target");
+    await fs.symlink(target, logFile);
+    await assert.rejects(createLogFile(pw, appSpec, logFile), { code: "EEXIST" });
+    await assert.rejects(fs.access(target), { code: "ENOENT" });
+
+    await fs.writeFile(target, "before\n", { mode: 0o600 });
+    await assert.rejects(createLogFile(pw, appSpec, logFile), { code: "EEXIST" });
+    assert.strictEqual(await fs.readFile(target, "utf8"), "before\n");
+    assert.strictEqual((await fs.stat(target)).mode & 0o777, 0o600);
+  });
+
+  it("discards the output when there is no log_dir", async () => {
+    const stream = await createLogFile(pw, appSpec, "/dev/null");
+    await new Promise((resolve) => stream.end("output\n", resolve));
   });
 });

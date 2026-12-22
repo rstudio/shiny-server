@@ -12,7 +12,8 @@
     "build": "tsc",
     "test:unit": "mocha test",
     "test:integration": "mocha test/integration",
-    "test:r": "mocha test/integration-r"
+    "test:r": "mocha test/integration-r",
+    "test:root": "tools/test-root.sh"
   },
   "repository": {
     "type": "git",

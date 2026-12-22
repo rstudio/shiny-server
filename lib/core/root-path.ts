@@ -1,0 +1,418 @@
+/*
+ * root-path.ts
+ *
+ * Copyright (C) 2026 by Posit Software, PBC
+ *
+ * This program is licensed to you under the terms of version 3 of the
+ * GNU Affero General Public License. This program is distributed WITHOUT
+ * ANY EXPRESS OR IMPLIED WARRANTY, INCLUDING THOSE OF NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE. Please refer to the
+ * AGPL (http://www.gnu.org/licenses/agpl-3.0.txt) for more details.
+ *
+ */
+
+/**
+ * Opening log folders and the access log as root, when an app may be able to
+ * change part of the path.
+ *
+ * The admin chooses these paths, but they are often inside a folder that the
+ * apps' account can write to, such as /var/log/shiny-server. There, an app can
+ * replace a file or a folder with a symlink, and root would follow it.
+ *
+ * So instead of handing the kernel a whole path, this walks it one name at a
+ * time, and follows a symlink only if an app can't have put it there:
+ *
+ * - only root can change the folder that holds it, or
+ * - it belongs to root, and has no other hard link (an app might be able to
+ *   hard link one of root's symlinks into its own folder).
+ *
+ * An app can still move real folders and files around inside a folder it can
+ * write to, but that leads nowhere it couldn't already write.
+ *
+ * A server that isn't root follows every symlink: its apps run as its own
+ * account, so they gain nothing.
+ *
+ * Known limit: if /etc/fuse.conf has user_allow_other (off by default), an app
+ * can mount a file system of its own that claims its symlinks belong to root.
+ *
+ * On Linux every step holds the file or folder it found open, and the next
+ * step starts from there, so nothing can be swapped between a check and its
+ * use. Elsewhere (macOS, for development) the same checks are made by path,
+ * and someone could win a race.
+ */
+
+import * as fs from "fs";
+import * as fs_promises from "fs/promises";
+import * as path from "path";
+import { promisify } from "util";
+var posix = require("../../build/Release/posix");
+
+const fsOpen = promisify(fs.open);
+
+const ON_LINUX = process.platform === "linux";
+
+// Holds a place in the file system, without opening what is there. Linux only;
+// Node doesn't export it.
+const O_PATH = 0o10000000;
+
+const PROC_SUPER_MAGIC = 0x9fa0;
+
+// The same limit as Linux.
+const MAX_SYMLINKS = 40;
+
+// Where the server's own output goes.
+const SERVER_OUTPUTS = [
+  "/dev/stdout",
+  "/dev/stderr",
+  "/proc/self/fd/1",
+  "/proc/self/fd/2",
+];
+
+/** Something found on the way along a path. */
+class Entry {
+  constructor(
+    /** For messages. */
+    readonly path: string,
+    readonly stat: fs.Stats,
+    /** The O_PATH descriptor. Linux only. */
+    readonly fd: number | null,
+    /** Only root can change the folder it was found in. */
+    readonly inSafeFolder: boolean,
+    /** Found through a link in /proc, so it is one of our own open files. */
+    readonly isOwnDescriptor: boolean
+  ) {}
+
+  /** A path that leads to exactly this, whatever happens to its name. */
+  get fixedPath(): string {
+    return this.fd === null ? this.path : `/proc/self/fd/${this.fd}`;
+  }
+
+  /** Runs `operation` on the path of `name` in this folder. */
+  at<T>(name: string, operation: (p: string) => T): T {
+    const usedPath = `${this.fixedPath}/${name}`;
+    try {
+      return operation(usedPath);
+    } catch (err) {
+      throw nameRealPath(err, usedPath, path.join(this.path, name));
+    }
+  }
+
+  /** The same for an asynchronous operation. */
+  async at_p<T>(name: string, operation: (p: string) => Promise<T>): Promise<T> {
+    const usedPath = `${this.fixedPath}/${name}`;
+    try {
+      return await operation(usedPath);
+    } catch (err) {
+      throw nameRealPath(err, usedPath, path.join(this.path, name));
+    }
+  }
+
+  close(): void {
+    if (this.fd !== null) fs.closeSync(this.fd);
+  }
+}
+
+/** Either what the path leads to, or where it would be if it existed. */
+type Found = { entry: Entry } | { folder: Entry; missing: string };
+
+/**
+ * A folder that stays the same one until it is closed, even if someone
+ * replaces it.
+ */
+export class Folder {
+  constructor(private readonly entry: Entry) {}
+
+  /**
+   * Creates the file `name`, open for appending. Fails with EEXIST if
+   * anything has that name, even a symlink.
+   */
+  createFile(
+    name: string,
+    mode: string | number
+  ): Promise<fs_promises.FileHandle> {
+    return this.entry.at_p(name, (p) => fs_promises.open(p, "ax", mode));
+  }
+
+  close(): void {
+    this.entry.close();
+  }
+}
+
+/**
+ * Opens the folder `dir`. If it doesn't exist, but its parent does, creates it
+ * and gives it to `owner`. The caller must close it.
+ *
+ * Synchronous, so that another app launching at the same time can't put its
+ * log in a new folder before giveFolder has checked that it is empty.
+ */
+export function openOrCreateFolder(
+  dir: string,
+  owner: { uid: number; gid: number }
+): Folder {
+  const found = walk(dir);
+  if ("entry" in found) {
+    if (!found.entry.stat.isDirectory()) {
+      found.entry.close();
+      throw systemError("ENOTDIR", `${dir} is not a folder`);
+    }
+    return new Folder(found.entry);
+  }
+
+  try {
+    found.folder.at(found.missing, (p) => fs.mkdirSync(p, 0o755));
+    const entry = openEntry(found.folder, found.missing);
+    if (!entry.stat.isDirectory()) {
+      entry.close();
+      throw systemError("ENOTDIR", `${dir} was replaced while it was created`);
+    }
+    giveFolder(entry, owner);
+    return new Folder(entry);
+  } finally {
+    found.folder.close();
+  }
+}
+
+// Gives the folder we just made to `owner`.
+function giveFolder(folder: Entry, owner: { uid: number; gid: number }): void {
+  try {
+    // Someone who can write to the parent could have moved another folder of
+    // root's here in the meantime. An empty one is no loss.
+    if (
+      folder.stat.uid !== process.geteuid!() ||
+      fs.readdirSync(folder.fixedPath).length > 0
+    ) {
+      throw new Error("it is not the folder that was just created");
+    }
+    fs.chownSync(folder.fixedPath, owner.uid, owner.gid);
+  } catch (err) {
+    logger.error(
+      `Error attempting to change ownership of log directory ${folder.path}: ` +
+        (err as Error).message
+    );
+  }
+}
+
+/**
+ * Opens the file at `filePath` for appending, and creates it if it doesn't
+ * exist. Resolves to a descriptor, which the caller must close.
+ *
+ * /dev/stdout and other devices work too.
+ */
+export async function openForAppend(filePath: string): Promise<number> {
+  const { O_WRONLY, O_APPEND, O_CREAT, O_EXCL, O_NOCTTY } = fs.constants;
+  const flags = O_WRONLY | O_APPEND | O_NOCTTY;
+
+  // Someone else may create the file after we found it missing. Then look
+  // again, but not forever.
+  for (let attempt = 1; ; attempt++) {
+    const found = walk(filePath);
+    if ("entry" in found) {
+      try {
+        checkAppendable(found.entry, filePath);
+        return await openExisting(found.entry, flags);
+      } finally {
+        found.entry.close();
+      }
+    }
+    try {
+      return await found.folder.at_p(found.missing, (p) =>
+        fsOpen(p, flags | O_CREAT | O_EXCL, 0o666)
+      );
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST" || attempt >= 5)
+        throw err;
+    } finally {
+      found.folder.close();
+    }
+  }
+}
+
+async function openExisting(entry: Entry, flags: number): Promise<number> {
+  if (entry.stat.isFIFO()) {
+    // Open it for reading too, or this would wait until something else does,
+    // and the server would not start until then.
+    try {
+      return await fsOpen(
+        entry.fixedPath,
+        (flags & ~fs.constants.O_WRONLY) | fs.constants.O_RDWR
+      );
+    } catch (err) {
+      // We may only be allowed to write.
+      if ((err as NodeJS.ErrnoException).code !== "EACCES") throw err;
+    }
+  }
+  return fsOpen(entry.fixedPath, flags);
+}
+
+function checkAppendable(entry: Entry, filePath: string): void {
+  const stat = entry.stat;
+  // Such as /dev/stdout. It is already open, and may well be a pipe or a
+  // terminal that belongs to someone else.
+  if (entry.isOwnDescriptor) return;
+
+  if (stat.isDirectory()) throw systemError("EISDIR", `${filePath} is a folder`);
+  if (entry.inSafeFolder || !isRoot()) return;
+  if (stat.isFIFO() && !isRoots(stat)) {
+    // Once it is full, writing to it would wait for a reader, maybe forever.
+    throw systemError(
+      "EACCES",
+      `Refused to write to ${filePath}: it is a FIFO that doesn't belong to root`
+    );
+  }
+  if (stat.isFile() && stat.nlink > 1) {
+    // It could be any file of root's that an app hard linked here.
+    throw systemError(
+      "EACCES",
+      `Refused to write to ${filePath}: the file has more than one hard link`
+    );
+  }
+}
+
+/** Walks along `target`. The caller must close what it returns. */
+function walk(target: string): Found {
+  if (!path.isAbsolute(target)) target = `${process.cwd()}/${target}`;
+
+  const names = target.split("/");
+  let symlinks = 0;
+  let current = openEntry(null, "/");
+  try {
+    while (names.length > 0) {
+      const name = names.shift()!;
+      if (name === "" || name === ".") continue;
+
+      let next: Entry;
+      try {
+        next = openEntry(current, name);
+      } catch (err) {
+        const isLast = names.every((n) => n === "" || n === ".");
+        if ((err as NodeJS.ErrnoException).code === "ENOENT" && isLast)
+          return { folder: current, missing: name };
+        throw err;
+      }
+
+      if (next.stat.isSymbolicLink()) {
+        const link = next;
+        try {
+          if (++symlinks > MAX_SYMLINKS)
+            throw systemError("ELOOP", `Too many symlinks in ${target}`);
+          const inProc = isInProc(current);
+          const linkTarget = inProc ? null : readLink(link);
+          checkSymlink(link, linkTarget);
+          if (linkTarget !== null) {
+            names.unshift(...linkTarget.split("/"));
+            if (path.isAbsolute(linkTarget)) {
+              const root = openEntry(null, "/");
+              current.close();
+              current = root;
+            }
+            continue;
+          }
+          // What a link in /proc says isn't always a path, as in "pipe:[123]".
+          // Only the kernel can follow it.
+          next = openEntry(current, name, true);
+        } finally {
+          link.close();
+        }
+      }
+
+      current.close();
+      current = next;
+    }
+    return { entry: current };
+  } catch (err) {
+    current.close();
+    throw err;
+  }
+}
+
+// Fails unless only root can have put the symlink where it is.
+function checkSymlink(link: Entry, linkTarget: string | null): void {
+  if (link.inSafeFolder || !isRoot()) return;
+  if (isRoots(link.stat) && link.stat.nlink === 1) return;
+  // Docker images often have access.log -> /dev/stdout, and a `chown -R` there
+  // gives the link to the apps' account. An app gains nothing by making one.
+  if (linkTarget !== null && SERVER_OUTPUTS.includes(linkTarget)) return;
+  throw systemError(
+    "EACCES",
+    `Refused to follow the symlink ${link.path}: an app could have put it ` +
+      "there. Use the path it leads to instead, or make the symlink as root"
+  );
+}
+
+function isRoot(): boolean {
+  return process.geteuid!() === 0;
+}
+
+function isRoots(stat: fs.Stats): boolean {
+  return stat.uid === 0;
+}
+
+function isInProc(folder: Entry): boolean {
+  return (
+    ON_LINUX && fs.statfsSync(folder.fixedPath).type === PROC_SUPER_MAGIC
+  );
+}
+
+// Finds `name` in `folder`. Without a folder, `name` is "/". Doesn't follow a
+// symlink unless `follow` is set.
+function openEntry(folder: Entry | null, name: string, follow = false): Entry {
+  if (!folder) return holdEntry("/", "/", true, false);
+
+  // The write bit of the group also covers ACLs: with one, it says whether
+  // anyone in the list can write.
+  const isSafe = isRoots(folder.stat) && (folder.stat.mode & 0o022) === 0;
+  return folder.at(name, (p) =>
+    holdEntry(p, path.join(folder.path, name), isSafe, follow)
+  );
+}
+
+function holdEntry(
+  usedPath: string,
+  realPath: string,
+  inSafeFolder: boolean,
+  follow: boolean
+): Entry {
+  if (!ON_LINUX)
+    return new Entry(realPath, fs.lstatSync(usedPath), null, inSafeFolder, false);
+
+  const { O_DIRECTORY, O_NOFOLLOW } = fs.constants;
+  const flags = O_PATH | (follow ? 0 : O_NOFOLLOW);
+  let fd: number;
+  try {
+    // Ask for a folder first: with O_PATH alone, Linux doesn't mount a folder
+    // that is mounted on first use (autofs).
+    fd = fs.openSync(usedPath, flags | O_DIRECTORY);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ENOTDIR") throw err;
+    fd = fs.openSync(usedPath, flags);
+  }
+  try {
+    return new Entry(realPath, fs.fstatSync(fd), fd, inSafeFolder, follow);
+  } catch (err) {
+    fs.closeSync(fd);
+    throw err;
+  }
+}
+
+function readLink(link: Entry): string {
+  // By descriptor: by path, it could be another link by now.
+  return link.fd === null
+    ? fs.readlinkSync(link.path)
+    : posix.readlinkFd(link.fd);
+}
+
+// Makes a system error name the real path, not one in /proc/self/fd.
+function nameRealPath(err: unknown, used: string, realPath: string): unknown {
+  const error = err as NodeJS.ErrnoException;
+  if (error.path === used) {
+    error.path = realPath;
+    error.message = error.message.replace(used, () => realPath);
+  }
+  return error;
+}
+
+function systemError(code: string, message: string): NodeJS.ErrnoException {
+  const err: NodeJS.ErrnoException = new Error(message);
+  err.code = code;
+  return err;
+}

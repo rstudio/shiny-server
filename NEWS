@@ -8,6 +8,48 @@ shiny-server 1.5.26
 * A SockJS polling or streaming request with one of those IDs now gets a 404
   right away. Previously it could be left without a response.
 
+* With `user_dirs` or `user_apps`, Shiny Server now reads files in a user's
+  `~/ShinyApps` with that user's own permissions instead of root's. A file the
+  user can't read now gets the same 404 as a missing one; if that happens after
+  upgrading, check the file's permissions. (GHSA-jqhf-mcc4-g636)
+
+* In `user_dirs` and `user_apps` locations, app log files in `~/ShinyApps/log`
+  are now created, owned and deleted by the home directory's user, whatever
+  `run_as` and `log_as_user` say. With a fixed `run_as` account, such as
+  `run_as shiny`, apps no longer own the logs.
+
+  Log folders that older versions gave to the `run_as` account are given to
+  the home directory's user the next time one of their apps starts. Old log
+  files in them keep their owner. If a log can't be created, the app now runs
+  without one, and the server log says which folder to fix.
+
+* Unless `log_as_user` is on, app logs in `log_dir` are now always created as
+  new files. If something with the log's name is already there, the app doesn't
+  start. The log excerpt on error pages (shown only with
+  `sanitize_errors false`) now comes only from a file that the app's account
+  owns. (GHSA-jqhf-mcc4-g636)
+
+* Shiny Server is now stricter about symlinks on the path of `access_log` and
+  `log_dir`. Links made by root still work, as do links to `/dev/stdout`. If
+  another account made a link in a folder that others can change, use the path
+  it leads to instead.
+
+* If the access log can't be opened when the configuration is reloaded, the
+  server now keeps running with the old configuration.
+
+* `bookmark_state_dir` is now ignored in an app's own `.shiny_app.conf`, with a
+  warning in the server log. If an app sets it there, move it to the server's
+  configuration file.
+
+* With `user_dirs` or `user_apps`, app logs in `~/ShinyApps/log` are no longer
+  served over HTTP under any spelling of the URL.
+
+* A `log_as_user` log file that can't be created or deleted because the
+  command for it fails to start no longer shuts down the server.
+
+* `log_file_mode` now rejects values with the digit 8, such as `0680`, when the
+  configuration is loaded.
+
 * Fixed Shiny for Python apps not starting when served with the `app_dir`
   directive. (#543)
 

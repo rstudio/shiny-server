@@ -59,6 +59,13 @@ npm test             # mocha test/
 npx mocha test/scheduler.js
 ```
 
+**Run the tests that need Linux and root (in Docker, so any machine works):**
+```bash
+npm run test:root    # user_dirs file reading, app logs and the access log; run after touching
+                     # src/posix.cc, root-path.ts, createLogFile (app-worker.ts) or
+                     # safeTail_p (fsutil.js)
+```
+
 **License check (run after updating dependencies, required before release):**
 ```bash
 tools/preflight.sh
@@ -112,7 +119,7 @@ npm run dev          # nodemon against dev/shiny-server.conf, port 3838
 
 6. **Workers (`lib/worker/`)** — `AppWorker` (TypeScript) launches Shiny app processes as the configured `run_as` user by shelling out to `su`, and captures stderr to log files. Supports R Shiny, Python Shiny (`shiny-python` mode), and R Markdown (`rmd` mode).
 
-7. **Native code (`src/`)** — Two separate artifacts with two separate build systems. `posix.cc` is the only node-gyp target (`binding.gyp`); it exports `getpwnam`, `getpwuid`, `getgrnam`, `getgrouplist`, and `acquireRecordLock` — identity *lookups* and a pidfile lock, not privilege switching. `launcher.cc` is built by CMake (`src/CMakeLists.txt`) into the standalone `shiny-server` binary, a path-discovery trampoline that `execv`s the bundled Node; it is not setuid and does no user switching.
+7. **Native code (`src/`)** — Two separate artifacts with two separate build systems. `posix.cc` is the only node-gyp target (`binding.gyp`); it exports `getpwnam`, `getpwuid`, `getgrnam`, `getgrouplist`, and `acquireRecordLock` (identity *lookups* and a pidfile lock), plus, on Linux only, `openAsUser`, `createFileAsUser`, `mkdirAsUser` and `unlinkAsUser`, which do one file operation with another user's permissions by switching the credentials of a private, short-lived thread. That is the only privilege switching in the server process; it exists so `user_dirs`/`user_apps` serve only what each user could read (`lib/core/read-as-user.ts`) and create app logs there as that user (`lib/core/user-log.ts`; see `memory-bank/nativePrivileges.md`). `launcher.cc` is built by CMake (`src/CMakeLists.txt`) into the standalone `shiny-server` binary, a path-discovery trampoline that `execv`s the bundled Node; it is not setuid and does no user switching.
 
 ### Key Data Types
 
