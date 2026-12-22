@@ -252,6 +252,12 @@ concurrent HTTP-fallback sessions whose numbers collided were folded into one
 SockJS session (fixed in 2026; regression test:
 `test/integration/sockjs-session-collision.js`).
 
+The sockjs package keeps its HTTP-transport sessions in a plain `{}`, so a session
+id like `constructor` finds an inherited property. `refuseReservedSessionIds()` in
+`lib/proxy/sockjs.js` answers those with a 404 before sockjs sees them. Our own
+tables keyed by client-supplied ids (`robust-sockjs.js`, `multiplex.js`) use
+`map.create()`, which has no inherited properties.
+
 The connection pipeline is three layers deep, outermost first:
 
 ```
