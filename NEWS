@@ -4,6 +4,9 @@ shiny-server 1.5.26
 * Fixed Shiny for Python apps not starting when served with the `app_dir`
   directive. (#543)
 
+* Fixed directory listings failing with an error when the directory contains a
+  broken symbolic link. The broken link is now left out of the listing. (#139)
+
 shiny-server 1.5.25
 --------------------------------------------------------------------------------
 

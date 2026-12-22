@@ -16,6 +16,8 @@
 // send 0.19 -> 1.x upgrade that rides along with Express 5.
 
 var assert = require('assert');
+var fs = require('fs');
+var path = require('path');
 var testServer = require('../support/server');
 var testConfig = require('../support/config');
 
@@ -91,6 +93,16 @@ describe('static files', function() {
         assert.strictEqual(r.status, 200);
         assert.ok(/a\.txt/.test(r.body),
           'expected an index listing containing a.txt, got: ' + r.body.slice(0, 300));
+      });
+    });
+
+    it('leaves a broken symlink out of the listing', function() {
+      var dir = path.join(server.config.dir, 'site/noindex');
+      fs.symlinkSync(path.join(dir, 'gone'), path.join(dir, 'broken-link'));
+      return server.get_p('/noindex/').then(function(r) {
+        assert.strictEqual(r.status, 200);
+        assert.ok(r.body.includes('href="a.txt"'), 'expected a.txt to be listed');
+        assert.ok(!r.body.includes('broken-link'), 'expected no broken link');
       });
     });
 
