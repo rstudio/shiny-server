@@ -10,6 +10,9 @@ shiny-server 1.5.26
 * Fixed apps and directories with names outside ASCII, such as Chinese, giving
   an error when opened by their URL or from a directory listing. (#471)
 
+* App logs on Linux no longer start with a warning from `su` about ignoring
+  `--preserve-environment`. (#544)
+
 shiny-server 1.5.25
 --------------------------------------------------------------------------------
 

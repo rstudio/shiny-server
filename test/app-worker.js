@@ -293,13 +293,12 @@ function expectedSpawnLogParams(logFilePath, pw) {
 
 function expectedSpawnRParams(appSpec, pw) {
   if (appSpec.runAs !== permissions.getProcessUser()) {
-    const startArgs = (process.platform === 'linux') ? ["-s", "/bin/bash", "--login"] : ["-"];
+    const startArgs = (process.platform === 'linux') ? ["-s", "/bin/bash", "--login"] : ["-", "-m"];
 
     return [
       "su",
       [
         ...startArgs,
-        "-m",
         "--",
         appSpec.runAs,
         "-c",
@@ -470,5 +469,32 @@ describe("app-worker", () => {
         "unexpected error message: " + ex.message
       );
     }
+  });
+});
+
+describe("wrapWithUserSwitch", () => {
+  const wrapWithUserSwitch = app_worker.__get__("wrapWithUserSwitch");
+
+  function suArgsOn(platform) {
+    const original = Object.getOwnPropertyDescriptor(process, "platform");
+    Object.defineProperty(process, "platform", { ...original, value: platform });
+    try {
+      const spec = { command: "R", args: ["-f"], cwd: "app", env: {} };
+      return wrapWithUserSwitch(spec, "shiny").args;
+    } finally {
+      Object.defineProperty(process, "platform", original);
+    }
+  }
+
+  const command = ["--", "shiny", "-c", "cd app && R -f"];
+
+  // Linux su warns in the app's log if --login is combined with -m.
+  it("does not pass -m with --login on Linux", () => {
+    assert.deepStrictEqual(
+      suArgsOn("linux"), ["-s", "/bin/bash", "--login", ...command]);
+  });
+
+  it("passes -m on other platforms", () => {
+    assert.deepStrictEqual(suArgsOn("darwin"), ["-", "-m", ...command]);
   });
 });
