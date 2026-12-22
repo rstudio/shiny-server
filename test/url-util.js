@@ -15,6 +15,7 @@ var assert = require('assert');
 var child_process = require('child_process');
 var url = require('url');
 var parseRequestUrl = require('../lib/core/url-util').parseRequestUrl;
+var decodePath = require('../lib/core/url-util').decodePath;
 
 /** Runs `code` in a fresh Node process and returns its stderr. */
 function stderrOf(code) {
@@ -62,6 +63,18 @@ describe('url-util', function() {
         'expected url.parse() itself to warn');
       assert.strictEqual(
         stderrOf('require("./lib/core/url-util").parseRequestUrl("/x")'), '');
+    });
+  });
+
+  describe('decodePath', function() {
+    it('decodes UTF-8 escapes', function() {
+      assert.strictEqual(decodePath('/%E6%95%B0%E6%8D%AE/a%20b'), '/数据/a b');
+    });
+
+    it('falls back to unescape() for anything that is not UTF-8', function() {
+      assert.strictEqual(decodePath('/caf%E9'), '/caf\u00e9');
+      assert.strictEqual(decodePath('/%u6570%u636E'), '/数据');
+      assert.strictEqual(decodePath('/%'), '/%');
     });
   });
 });

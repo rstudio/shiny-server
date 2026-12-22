@@ -7,6 +7,9 @@ shiny-server 1.5.26
 * Fixed directory listings failing with an error when the directory contains a
   broken symbolic link. The broken link is now left out of the listing. (#139)
 
+* Fixed apps and directories with names outside ASCII, such as Chinese, giving
+  an error when opened by their URL or from a directory listing. (#471)
+
 shiny-server 1.5.25
 --------------------------------------------------------------------------------
 
