@@ -1,0 +1,10 @@
+#!/bin/sh
+
+# Starts Shiny Server with the Node.js that comes with it. That copy of Node.js
+# is named shiny-server too, so that `ps` shows that name in the command line.
+
+# /usr/bin/shiny-server is a symlink to this file.
+self=`readlink -f "$0"` || exit 1
+root="${self%/bin/*}"
+
+exec "$root/ext/node/bin/shiny-server" "$root/lib/main.js" "$@"
