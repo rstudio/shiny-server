@@ -462,6 +462,21 @@ describe('user-db', function() {
       assert.strictEqual(userDb.__get__('runningCommands'), 0);
     });
 
+    it('stops a command that ignores SIGTERM', async function() {
+      this.timeout(10000);
+      var db = freshUserDb();
+      db.__set__('platform', 'linux');
+      db.__set__('COMMAND_TIMEOUT_MS', 500);
+      db.__set__('resolveCommand', function() { return process.execPath; });
+      // Exits after 3 seconds with the status that means "no such user".
+      var args = ['-e', 'process.on("SIGTERM", () => {}); setTimeout(() => process.exit(2), 3000)'];
+      var commands = db.__get__('COMMANDS').linux;
+      commands.user.args = commands.group.args = function() { return args; };
+      await assert.rejects(db.lookupUser_p('nobodyxyz'), /did not finish within 500ms/);
+      assert.strictEqual(db.__get__('runningCommands'), 0);
+      assert.throws(function() { db.lookupGroup('nogroupxyz'); });
+    });
+
     it('gives up on a lookup that waits too long, and then goes on', async function() {
       var finish = [];
       userDb.__set__('COMMAND_TIMEOUT_MS', 20);
