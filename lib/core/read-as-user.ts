@@ -24,22 +24,21 @@
  * over HTTP. (GHSA-jqhf-mcc4-g636.)
  *
  * Every function here takes the user it acts for, opens the file ONCE with
- * that user's permissions, and does all further work through the open
- * descriptor. Callers must do the same: read from the descriptor, and never
- * open the path again. Opening it again would let the user swap a symlink
+ * that user's permissions, and does all further work on the open file.
+ * Callers must do the same: read from the open file, and never open the path
+ * again. Opening it again would let the user swap a symlink
  * between the check and the read.
  *
  * Who decides what the user may open:
  *
- * - On Linux (production), the kernel. The native posix.openAsUser() opens
- *   the file on a private thread that runs with the user's file-system
- *   credentials (see src/posix.cc). Groups, ACLs and search permission on
- *   every directory along the way are all applied exactly as they would be
- *   for the user. Files in /proc are always refused, because there the
- *   kernel would answer for the server's process.
+ * - On Linux (production), the kernel. A helper process switches to the
+ *   user, opens the file, and switches back (see user-file-helper.ts).
+ *   Groups, ACLs and search permission on every directory along the way are
+ *   all applied exactly as they would be for the user. The helper keeps the
+ *   file open, and passes on what is in it.
  *
- * - Elsewhere (macOS development machines), there are no per-thread
- *   credentials. Root opens the file, then refuses it unless the user owns
+ * - Elsewhere (macOS development machines), there is no
+ *   helper. Root opens the file, then refuses it unless the user owns
  *   it. That refuses more than the kernel would, such as root-owned or
  *   group-shared files the user could read. It is a fallback for
  *   development only; Shiny Server is packaged only for Linux.
@@ -51,13 +50,15 @@
 
 import * as fs from "fs";
 import { promisify } from "util";
-var posix = require("../../build/Release/posix");
+import { ListedEntry, userFiles } from "./user-files";
+var userDb = require("./user-db");
+
+// The helper process only works on Linux.
+const ON_LINUX = process.platform === "linux";
 
 const fsOpen = promisify(fs.open);
-const fsClose = promisify(fs.close);
 const fsFstat = promisify(fs.fstat);
 const fsStat = promisify(fs.stat);
-const fsReadFile = promisify(fs.readFile);
 const fsReaddir = promisify(fs.readdir);
 
 /** The identity whose permissions we check against. */
@@ -70,32 +71,67 @@ export interface FileUser {
   readonly groups: readonly number[];
 }
 
-/** A descriptor opened with a user's permissions, plus its fstat. */
-export interface OpenedFile {
-  readonly fd: number;
-  readonly stat: fs.Stats;
+/** The functions for the file of an OpenedFile, which work like those of `fs`. */
+export interface FileOperations {
+  read(
+    file: number,
+    buffer: Uint8Array,
+    offset: number,
+    length: number,
+    position: number | null | undefined,
+    callback: (err: Error | null, count?: number, buffer?: Uint8Array) => void
+  ): void;
+  close(file: number, callback: (err?: Error | null) => void): void;
 }
 
 /**
- * Looks up `username` in the system's user and group databases. Returns null
- * if there is no such user.
+ * A file opened with a user's permissions. Pass `file` only to the functions in
+ * `fs` here, and to streams made with both: usually the helper process has the
+ * file, and this number would be some other file of the server's.
  */
-export function lookupFileUser(username: string): FileUser | null {
-  const pw = posix.getpwnam(username);
-  if (!pw) {
-    return null;
-  }
-  const groups: number[] | null = posix.getgrouplist(username);
-  if (!groups) {
-    return null;
-  }
-  return { name: username, uid: pw.uid, gid: pw.gid, groups: groups };
+export interface OpenedFile {
+  readonly file: number;
+  readonly stat: fs.Stats;
+  readonly fs: FileOperations;
 }
 
-/** What rememberFileUser found, and until when to use it. */
+/** For files that the helper process has open. See user-files.ts. */
+const HELD_FILES: FileOperations = {
+  read(file, buffer, offset, length, position, callback) {
+    // Streams have no position until they need one.
+    const from = typeof position === "number" && position >= 0 ? position : null;
+    userFiles.read(file, length, from).then(
+      (data) => {
+        buffer.set(data, offset);
+        process.nextTick(callback, null, data.length, buffer);
+      },
+      (err) => process.nextTick(callback, err)
+    );
+  },
+  close(file, callback) {
+    userFiles.close(file).then(
+      () => process.nextTick(callback, null),
+      (err) => process.nextTick(callback, err)
+    );
+  },
+};
+
+/**
+ * Looks up `username` in the system's user and group databases. Resolves to null
+ * if there is no such user.
+ */
+export async function lookupFileUser(username: string): Promise<FileUser | null> {
+  const [pw, groups] = await Promise.all([
+    userDb.lookupUser_p(username),
+    userDb.getGroupIds_p(username),
+  ]);
+  if (!pw || !groups) return null;
+  return { name: username, uid: pw.uid, gid: pw.gid, groups };
+}
+
 interface Remembered {
-  user?: FileUser;
-  error?: unknown;
+  user: Promise<FileUser>;
+  /** Until when to use it. */
   expires: number;
 }
 
@@ -103,43 +139,40 @@ interface Remembered {
 const remembered = new Map<string, Remembered>();
 
 /**
- * Like lookupFileUser, but throws if there is no such user, and remembers the
- * answer for a minute. For serving files: where users come from LDAP, a lookup
- * is a network call that blocks the whole server.
+ * Like lookupFileUser, but rejects if there is no such user, and remembers the
+ * answer for a minute. For serving files: a lookup starts two commands, and is
+ * a network call where users come from LDAP.
  *
  * So a change to the user's groups takes up to a minute to apply, or until the
  * configuration is loaded. Changes to a file's permissions always apply at once,
  * as the kernel checks them each time. A failure is remembered for a second.
  */
-export function rememberFileUser(username: string): FileUser {
-  let found = remembered.get(username);
-  if (!found || performance.now() >= found.expires) {
-    let user: FileUser | null = null;
-    let error: unknown;
-    try {
-      user = lookupFileUser(username);
-      if (!user) {
-        const missing: NodeJS.ErrnoException = new Error(
-          `No such user: ${username}`
-        );
-        missing.code = "ENOUSER";
-        error = missing;
-      }
-    } catch (err) {
-      error = err;
-    }
-    // The time starts here, as the lookup itself may take longer than a second.
-    const keepFor = user ? 60 * 1000 : 1000;
-    found = { user: user ?? undefined, error, expires: performance.now() + keepFor };
-    remembered.set(username, found);
-  }
-  if (!found.user) throw found.error;
-  return found.user;
+export function rememberFileUser(username: string): Promise<FileUser> {
+  const known = remembered.get(username);
+  if (known && performance.now() < known.expires) return known.user;
+
+  const user = lookupFileUser(username).then((found) => {
+    if (found) return found;
+    const missing: NodeJS.ErrnoException = new Error(
+      `No such user: ${username}`
+    );
+    missing.code = "ENOUSER";
+    throw missing;
+  });
+  const entry = { user, expires: Infinity };
+  remembered.set(username, entry);
+  // The time starts when the lookup is done, as that may take a while.
+  user.then(
+    () => (entry.expires = performance.now() + 60 * 1000),
+    () => (entry.expires = performance.now() + 1000)
+  );
+  return user;
 }
 
 /** Makes rememberFileUser look everyone up again. */
 export function forgetFileUsers(): void {
   remembered.clear();
+  userDb.forget();
 }
 
 /**
@@ -148,12 +181,12 @@ export function forgetFileUsers(): void {
  * can exercise the fallback on Linux.
  */
 export function kernelCheckAvailable(): boolean {
-  return typeof posix.openAsUser === "function";
+  return ON_LINUX;
 }
 
 /**
  * Opens a regular file for reading with `user`'s permissions. The caller
- * must close the returned descriptor.
+ * must close it, with its own `fs`.
  *
  * Rejects if the user may not open it, if it is not a regular file, or if it
  * does not exist. A refusal has `code` "EACCES"; other failures carry the
@@ -168,7 +201,7 @@ export function openFileAsUser(
 
 /**
  * Opens a directory for reading with `user`'s permissions. The caller must
- * close the returned descriptor. Rejects as openFileAsUser does.
+ * close it, with its own `fs`. Rejects as openFileAsUser does.
  */
 export function openDirectoryAsUser(
   user: FileUser,
@@ -184,9 +217,19 @@ export async function readFileAsUser(
 ): Promise<Buffer> {
   const opened = await openFileAsUser(user, filePath);
   try {
-    return await fsReadFile(opened.fd);
+    const chunks: Uint8Array[] = [];
+    for (;;) {
+      const chunk = Buffer.alloc(64 * 1024);
+      const count = await new Promise<number>((resolve, reject) =>
+        opened.fs.read(opened.file, chunk, 0, chunk.length, null, (err, n) =>
+          err ? reject(err) : resolve(n!)
+        )
+      );
+      if (count === 0) return Buffer.concat(chunks);
+      chunks.push(chunk.subarray(0, count));
+    }
   } finally {
-    await closeQuietly(opened.fd);
+    closeQuietly(opened);
   }
 }
 
@@ -195,7 +238,7 @@ export async function readFileAsUsername(
   username: string,
   filePath: string
 ): Promise<Buffer> {
-  return readFileAsUser(rememberFileUser(username), filePath);
+  return readFileAsUser(await rememberFileUser(username), filePath);
 }
 
 /**
@@ -206,12 +249,7 @@ export async function statAsUser(
   user: FileUser,
   targetPath: string
 ): Promise<fs.Stats> {
-  const fd = await callAsUser("findAsUser", user, targetPath);
-  try {
-    return await fsFstat(fd);
-  } finally {
-    await closeQuietly(fd);
-  }
+  return userFiles.stat(user, targetPath);
 }
 
 /**
@@ -227,7 +265,7 @@ export async function checkDirectoryAsUser(
     // going on to "." inside it does. It fails with ENOTDIR for a file.
     await statAsUser(user, `${dirPath}/.`);
   } else {
-    await closeQuietly((await openDirectoryAsUser(user, dirPath)).fd);
+    closeQuietly(await openDirectoryAsUser(user, dirPath));
   }
 }
 
@@ -243,19 +281,11 @@ export async function checkDirectoryAsUser(
 export async function listDirectoryAsUser(
   user: FileUser,
   dirPath: string
-): Promise<fs.Dirent[]> {
+): Promise<ListedEntry[]> {
+  if (kernelCheckAvailable()) return userFiles.list(user, dirPath);
+
   const opened = await openDirectoryAsUser(user, dirPath);
   try {
-    if (process.platform === "linux") {
-      // Node can't read a directory from a descriptor. On Linux,
-      // /proc/self/fd/N names exactly the directory that descriptor has
-      // open, however its path changes afterwards, so this lists the
-      // directory that passed the check.
-      return await fsReaddir(`/proc/self/fd/${opened.fd}`, {
-        withFileTypes: true,
-      });
-    }
-
     // macOS has nothing like /proc/self/fd for directories, so list by path,
     // then confirm the path still names the directory that passed the check.
     // If the user swaps in a symlink between the readdir and the stat, but
@@ -266,9 +296,18 @@ export async function listDirectoryAsUser(
     if (!sameFile(now, opened.stat)) {
       throw refused(user, dirPath, "the directory changed while it was read");
     }
-    return entries;
+    return entries.map((entry) => ({
+      name: entry.name,
+      type: entry.isSymbolicLink()
+        ? "symlink"
+        : entry.isDirectory()
+          ? "directory"
+          : entry.isFile()
+            ? "file"
+            : "other",
+    }));
   } finally {
-    await closeQuietly(opened.fd);
+    closeQuietly(opened);
   }
 }
 
@@ -278,14 +317,13 @@ async function openAsUser(
   kind: "file" | "directory"
 ): Promise<OpenedFile> {
   const useKernel = kernelCheckAvailable();
-  const fd = useKernel
-    ? await callAsUser("openAsUser", user, targetPath, kind === "directory")
+  const opened: OpenedFile = useKernel
+    ? { ...(await userFiles.open(user, targetPath)), fs: HELD_FILES }
     : await openAsRoot(targetPath, kind === "directory");
 
-  // From here on, the descriptor must be closed on every path that doesn't
-  // return it.
+  // From here on, the file must be closed on every path that doesn't return it.
   try {
-    const stat = await fsFstat(fd);
+    const stat = opened.stat;
 
     if (kind === "file" && !stat.isFile()) {
       throw refused(user, targetPath, "not a regular file");
@@ -300,47 +338,30 @@ async function openAsUser(
       throw refused(user, targetPath, "not owned by the user");
     }
 
-    return { fd: fd, stat: stat };
+    return opened;
   } catch (err) {
-    await closeQuietly(fd);
+    closeQuietly(opened);
     throw err;
   }
 }
 
-// Calls a function of src/posix.cc that opens a file as `user`.
-function callAsUser(
-  operation: "openAsUser" | "findAsUser",
-  user: FileUser,
+async function openAsRoot(
   targetPath: string,
-  ...options: boolean[]
-): Promise<number> {
-  return new Promise((resolve, reject) => {
-    posix[operation](
-      targetPath,
-      user.uid,
-      user.gid,
-      Array.from(user.groups),
-      ...options,
-      (err: Error | null, fd?: number) => {
-        if (err) {
-          reject(err);
-        } else {
-          resolve(fd as number);
-        }
-      }
-    );
-  });
-}
-
-function openAsRoot(targetPath: string, directory: boolean): Promise<number> {
-  // Same flags as the native open, for the same reasons (see src/posix.cc).
-  // Node adds O_CLOEXEC itself.
+  directory: boolean
+): Promise<OpenedFile> {
+  // O_NONBLOCK: don't wait for someone to write to a FIFO.
   let flags =
     fs.constants.O_RDONLY | fs.constants.O_NONBLOCK | fs.constants.O_NOCTTY;
   if (directory) {
     flags |= fs.constants.O_DIRECTORY;
   }
-  return fsOpen(targetPath, flags);
+  const fd = await fsOpen(targetPath, flags);
+  try {
+    return { file: fd, stat: await fsFstat(fd), fs: fs as any };
+  } catch (err) {
+    fs.close(fd, () => {});
+    throw err;
+  }
 }
 
 function sameFile(a: fs.Stats, b: fs.Stats): boolean {
@@ -360,10 +381,11 @@ function refused(
   return err;
 }
 
-async function closeQuietly(fd: number): Promise<void> {
-  try {
-    await fsClose(fd);
-  } catch (err) {
-    logger.warn(`Failed to close descriptor ${fd}: ${(err as Error).message}`);
-  }
+/** Closes `opened`. A failure is only logged. */
+export function closeQuietly(opened: OpenedFile): void {
+  opened.fs.close(opened.file, (err) => {
+    // EBADF: the helper process that had it open is gone.
+    if (err && (err as NodeJS.ErrnoException).code !== "EBADF")
+      logger.warn(`Failed to close a file: ${err.message}`);
+  });
 }

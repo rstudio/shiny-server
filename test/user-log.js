@@ -26,12 +26,10 @@ const support = require('./support/read-as-user');
 describe('user logs, development fallback', function() {
   let userLog, user, dir, logFile;
 
-  before(function() {
-    const posix = Object.assign({}, require('../build/Release/posix'));
-    delete posix.createFileAsUser;
+  before(async function() {
     userLog = rewire('../lib/core/user-log');
-    userLog.__set__('posix', posix);
-    user = support.ownerOnlyReadAsUser().lookupFileUser(support.testUserName());
+    userLog.__set__('ON_LINUX', false);
+    user = await support.ownerOnlyReadAsUser().lookupFileUser(support.testUserName());
     dir = support.makeFixture(function(d) { support.giveToTestUser(d); });
     logFile = path.join(dir, 'log', 'app.log');
   });
@@ -41,9 +39,8 @@ describe('user logs, development fallback', function() {
   });
 
   it('creates a log the user owns, then deletes it', async function() {
-    const fd = await userLog.createUserLog(user, user.uid, logFile, 0o640);
-    fs.writeSync(fd, 'line\n');
-    fs.closeSync(fd);
+    const log = await userLog.createUserLog(user, user.uid, logFile, 0o640);
+    await new Promise(resolve => log.end('line\n').on('close', resolve));
     const stat = fs.statSync(logFile);
     assert.strictEqual(stat.uid, user.uid);
     assert.strictEqual(stat.mode & 0o777, 0o640);

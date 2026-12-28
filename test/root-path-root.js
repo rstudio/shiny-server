@@ -26,7 +26,6 @@ const rewire = require('rewire');
 const sinon = require('sinon');
 const { AppSpec } = require('../lib/worker/app-spec');
 const serverInit = require('../lib/server-init');
-const posix = require('../build/Release/posix');
 const support = require('./support/read-as-user');
 
 describe('paths that go through an app-writable folder (Linux, as root)', function() {
@@ -35,7 +34,7 @@ describe('paths that go through an app-writable folder (Linux, as root)', functi
   before(function() {
     if (process.platform !== 'linux' || process.getuid() !== 0)
       this.skip();
-    app = posix.getpwnam('daemon');
+    app = support.account('daemon');
   });
 
   beforeEach(function() {
@@ -212,7 +211,7 @@ describe('paths that go through an app-writable folder (Linux, as root)', functi
     it("follows another account's symlink if the server isn't root", function() {
       const link = path.join(shared, 'access.log');
       const target = path.join(dir, 'target');
-      const nobody = posix.getpwnam('nobody');
+      const nobody = support.account('nobody');
       fs.writeFileSync(target, '');
       fs.chownSync(target, nobody.uid, nobody.gid);
       plantSymlink(target, link);

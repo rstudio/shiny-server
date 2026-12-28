@@ -28,9 +28,7 @@ var rewire = require('rewire');
  */
 exports.ownerOnlyReadAsUser = function() {
   var mod = rewire('../../lib/core/read-as-user');
-  var posix = Object.assign({}, require('../../build/Release/posix'));
-  delete posix.openAsUser;
-  mod.__set__('posix', posix);
+  mod.__set__('ON_LINUX', false);
   if (mod.kernelCheckAvailable())
     throw new Error('Failed to disable the kernel check');
   return mod;
@@ -43,6 +41,14 @@ exports.ownerOnlyReadAsUser = function() {
  */
 exports.testUserName = function() {
   return process.getuid() === 0 ? 'nobody' : os.userInfo().username;
+};
+
+/** The uid and gid of the account `name`. */
+exports.account = function(name) {
+  function id(flag) {
+    return Number(child_process.execFileSync('id', [flag, name]));
+  }
+  return {uid: id('-u'), gid: id('-g')};
 };
 
 /** When running as root, gives `p` and everything under it to `nobody`. */
@@ -165,12 +171,12 @@ exports.waitFor_p = function(predicate, timeoutMs, what) {
 };
 
 /**
- * True if `opened` ({fd, stat}, as read-as-user returns) has been closed:
+ * True if `opened` (an OpenedFile of the owner-only read-as-user) has been closed:
  * its descriptor number is now invalid, or has been reused for another file.
  */
 exports.isClosed = function(opened) {
   try {
-    var now = fs.fstatSync(opened.fd);
+    var now = fs.fstatSync(opened.file);
     return now.dev !== opened.stat.dev || now.ino !== opened.stat.ino;
   } catch (err) {
     if (err.code === 'EBADF')

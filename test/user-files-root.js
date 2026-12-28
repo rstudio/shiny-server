@@ -112,11 +112,14 @@ describe('user-files (Linux, as root)', function() {
     await refuses('/etc/shadow');
     const ids = pid => fs.readFileSync(`/proc/${pid}/status`, 'utf8')
       .split('\n').filter(line => /^(Uid|Gid|Groups|CapEff):/.test(line));
-    assert.deepStrictEqual(ids(files.helper.pid), ids('self'));
+    assert.deepStrictEqual(ids(files.helpers[0].process.pid), ids('self'));
     assert.strictEqual(process.geteuid(), 0);
   });
 
   it('refuses files that the helper itself has open', async function() {
+    // Only one, so that the next requests go to the one with the file.
+    files.stop();
+    files = new UserFiles(10000, 1);
     const p = make('closed/open', 0o644, 0, 0);
     fs.chmodSync(path.dirname(p), 0o700);
     const { file } = await files.open({uid: 0, gid: 0, groups: [0]}, p);
@@ -162,6 +165,16 @@ describe('user-files (Linux, as root)', function() {
     fs.writeFileSync(Buffer.concat([odd, Buffer.from('/a')]), 'content');
     fs.symlinkSync(odd, path.join(dir, 'link'));
     assert.strictEqual(await read(path.join(dir, 'link/a')), 'content');
+  });
+
+  it('forgets the files of a helper that was replaced', async function() {
+    const p = make('own', 0o600, nobody.uid, 0);
+    const { file } = await files.open(nobody, p);
+    files.stop();
+    await assert.rejects(files.read(file, 10, 0), {code: 'EBADF'});
+    const next = await files.open(nobody, p);
+    assert.notStrictEqual(next.file, file);
+    await files.close(next.file);
   });
 
   it('creates, writes and deletes a log as the user', async function() {

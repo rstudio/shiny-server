@@ -26,9 +26,9 @@ const rewire = require('rewire');
 const sinon = require('sinon');
 const { AppSpec } = require('../lib/worker/app-spec');
 const { Transport } = require('../lib/transport/tcp');
-const posix = require('../build/Release/posix');
 const readAsUser = require('../lib/core/read-as-user');
 const userLog = require('../lib/core/user-log');
+const { userFiles } = require('../lib/core/user-files');
 const support = require('./support/read-as-user');
 
 const SECONDARY_GID = 4242;  // A group neither account is in.
@@ -39,11 +39,11 @@ if (!global['SHINY_SERVER_VERSION'])
 describe('user logs (Linux, as root)', function() {
   let owner, runAs, home, apps, logDir, logFile;
 
-  before(function() {
+  before(async function() {
     if (process.platform !== 'linux' || process.getuid() !== 0)
       this.skip();
-    owner = readAsUser.lookupFileUser('nobody');
-    runAs = posix.getpwnam('daemon');
+    owner = await readAsUser.lookupFileUser('nobody');
+    runAs = support.account('daemon');
   });
 
   beforeEach(function() {
@@ -64,8 +64,17 @@ describe('user logs (Linux, as root)', function() {
   });
 
   async function create(user) {
-    const fd = await userLog.createUserLog(user || owner, runAs.uid, logFile, 0o640);
-    fs.closeSync(fd);
+    const log = await userLog.createUserLog(user || owner, runAs.uid, logFile, 0o640);
+    await end(log);
+  }
+
+  function end(log) {
+    return new Promise(resolve => log.on('close', resolve).end());
+  }
+
+  function write(log, text) {
+    return new Promise((resolve, reject) =>
+      log.write(text, err => err ? reject(err) : resolve()));
   }
 
   function assertOwnedBy(p, user) {
@@ -153,9 +162,10 @@ describe('user logs (Linux, as root)', function() {
       fs.chownSync(logDir, owner.uid, owner.gid);
       const script = `
         require('./lib/core/log');
-        const user = require('./lib/core/read-as-user').lookupFileUser('nobody');
-        require('./lib/core/user-log')
-          .createUserLog(user, ${runAs.uid}, ${JSON.stringify(logFile)}, 0o640)
+        require('./lib/core/read-as-user').lookupFileUser('nobody')
+          .then(user => require('./lib/core/user-log')
+            .createUserLog(user, ${runAs.uid}, ${JSON.stringify(logFile)}, 0o640))
+          .then(log => log.end())
           .catch(err => { console.error(err); process.exit(1); });`;
       child_process.execFileSync('setpriv', [
         '--bounding-set=-' + caps, '--inh-caps=-' + caps,
@@ -166,7 +176,7 @@ describe('user logs (Linux, as root)', function() {
     });
   });
 
-  it('refuses a log folder that is a link into the server\'s /proc/self', async function() {
+  it('refuses a log folder that is a link into the server\'s /proc folder', async function() {
     // A folder anyone may write to, inside one the owner can't enter.
     const hidden = path.join(home, 'hidden');
     fs.mkdirSync(hidden, 0o700);
@@ -176,7 +186,7 @@ describe('user logs (Linux, as root)', function() {
     fs.writeFileSync(existing, '');
     const fd = fs.openSync(path.join(hidden, 'open'), 'r');
     try {
-      fs.symlinkSync('/proc/self/fd/' + fd, logDir);
+      fs.symlinkSync(`/proc/${process.pid}/fd/${fd}`, logDir);
       await assert.rejects(create(), {code: 'EACCES'});
       await assert.rejects(
         userLog.deleteUserLog(owner, path.join(logDir, 'existing.log')),
@@ -213,6 +223,35 @@ describe('user logs (Linux, as root)', function() {
       assert.match(status, /^Gid:\t0\t0\t0\t0$/m);
     }
     assert.deepStrictEqual(process.getgroups(), groups);
+  });
+
+  it('goes on with the same log when the helper is replaced', async function() {
+    const log = await userLog.createUserLog(owner, runAs.uid, logFile, 0o640);
+    await write(log, 'one\n');
+    userFiles.stop();
+    await write(log, 'two\n');
+    await write(log, 'three\n');
+    await end(log);
+    assert.strictEqual(fs.readFileSync(logFile, 'utf8'), 'one\ntwo\nthree\n');
+  });
+
+  it('does not go on with another file, and still takes the output', async function() {
+    const warn = sinon.spy(logger, 'warn');
+    try {
+      const log = await userLog.createUserLog(owner, runAs.uid, logFile, 0o640);
+      fs.renameSync(logFile, logFile + '.old');
+      fs.writeFileSync(logFile, '');
+      fs.chownSync(logFile, owner.uid, owner.gid);
+      userFiles.stop();
+      await write(log, 'one\n');
+      await write(log, 'two\n');
+      await end(log);
+      assert.strictEqual(fs.readFileSync(logFile, 'utf8'), '');
+      assert.strictEqual(warn.callCount, 1);
+      assert.match(warn.args[0][0], /missing from .*app\.log.*ESTALE/);
+    } finally {
+      warn.restore();
+    }
   });
 
   describe('launching an app as a fixed run_as account', function() {
@@ -264,20 +303,18 @@ describe('user logs (Linux, as root)', function() {
     });
 
     it('closes the log when the app cannot be launched', async function() {
-      await assert.rejects(launch({
-        mode: 'shiny-python',
-        appDefaults: {logFileMode: '640', bookmarkStateDir: '', python: '/no/such/python'}
-      }), /no\/such\/python/);
-      assert.ok(fs.existsSync(logFile));
-      await support.waitFor_p(function() {
-        return !fs.readdirSync('/proc/self/fd').some(function(fd) {
-          try {
-            return fs.readlinkSync('/proc/self/fd/' + fd) === logFile;
-          } catch (err) {
-            return false;
-          }
-        });
-      }, 1000, 'the log to be closed');
+      const close = sinon.spy(userFiles, 'close');
+      try {
+        await assert.rejects(launch({
+          mode: 'shiny-python',
+          appDefaults: {logFileMode: '640', bookmarkStateDir: '', python: '/no/such/python'}
+        }), /no\/such\/python/);
+        assert.ok(fs.existsSync(logFile));
+        await support.waitFor_p(() => close.called, 1000, 'the log to be closed');
+        await close.firstCall.returnValue;
+      } finally {
+        close.restore();
+      }
     });
 
     it('starts it without a log, and logs an error, when there can be none', async function() {

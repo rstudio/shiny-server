@@ -23,7 +23,7 @@
  *
  * So the home directory's owner creates and deletes the logs, with the
  * kernel checking that owner's permissions, and Shiny Server writes the
- * app's stderr to the descriptor. The app never opens the log.
+ * app's stderr to it. The app never opens the log.
  *
  * As in read-as-user.ts, only Linux can act as the user. Elsewhere there is
  * a fallback for development, which acts as the server's own user after
@@ -34,15 +34,18 @@ import * as fs from "fs";
 import * as fs_promises from "fs/promises";
 import * as path from "path";
 import { promisify } from "util";
-import { FileUser, openDirectoryAsUser } from "./read-as-user";
-var posix = require("../../build/Release/posix");
+import { FileUser } from "./read-as-user";
+import { userFiles } from "./user-files";
+
+// The helper process only works on Linux.
+const ON_LINUX = process.platform === "linux";
 
 const fsClose = promisify(fs.close);
 const fsOpen = promisify(fs.open);
 
 /**
  * Creates the log file `logFilePath`, and its folder if needed, as `owner`.
- * Resolves to a descriptor open for appending, which the caller must close.
+ * Resolves to a stream that appends to it, which the caller must end.
  *
  * @param runAsUid The account the app runs as. Older versions gave the log
  *   folder to that account; if it still has it, `owner` gets it back.
@@ -52,7 +55,7 @@ export async function createUserLog(
   runAsUid: number,
   logFilePath: string,
   mode: number
-): Promise<number> {
+): Promise<fs.WriteStream> {
   const logDir = path.dirname(logFilePath);
   try {
     await reclaimLogFolder(owner, runAsUid, logDir);
@@ -66,12 +69,78 @@ export async function createUserLog(
     );
   }
   try {
-    await asOwner("mkdirAsUser", owner, logDir);
+    await (ON_LINUX
+      ? userFiles.mkdir(owner, logDir)
+      : fallbackMkdir(owner, logDir));
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
   }
 
-  return (await asOwner("createFileAsUser", owner, logFilePath, mode)) as number;
+  if (!ON_LINUX) {
+    const fd = await fallbackCreate(owner, logFilePath, mode);
+    return fs.createWriteStream(logFilePath, { fd });
+  }
+  const { file, identity } = await userFiles.createLog(owner, logFilePath, mode);
+  return fs.createWriteStream(logFilePath, {
+    fd: file,
+    fs: heldLog(owner, logFilePath, file, identity) as any,
+  });
+}
+
+// The functions that a WriteStream needs, for a log that the helper process has
+// open. If the helper is replaced, this opens the log again, as `owner`.
+//
+// They never report an error: the stream would then stop reading what the app
+// writes, and the app would hang once the pipe is full. The output is dropped
+// instead, and the server's log says so once.
+function heldLog(
+  owner: FileUser,
+  logFilePath: string,
+  file: number,
+  identity: string
+) {
+  let warned = false;
+
+  async function write(data: Uint8Array): Promise<void> {
+    try {
+      await userFiles.write(file, data);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EBADF") throw err;
+      // This helper doesn't have it, so nothing was written.
+      ({ file } = await userFiles.reopenLog(owner, logFilePath, identity));
+      await userFiles.write(file, data);
+    }
+  }
+
+  return {
+    // Not used, but a stream wants it.
+    open: fs.open,
+    write(
+      _fd: number,
+      buffer: Uint8Array,
+      offset: number,
+      length: number,
+      _position: unknown,
+      callback: (err: null, count: number, buffer: Uint8Array) => void
+    ): void {
+      write(buffer.subarray(offset, offset + length))
+        .catch((err: Error) => {
+          if (warned) return;
+          warned = true;
+          logger.warn(
+            `Some output of the app is missing from ${logFilePath}: ${err.message}`
+          );
+        })
+        .then(() => process.nextTick(callback, null, length, buffer));
+    },
+    close(_fd: number, callback: (err: null) => void): void {
+      // It fails if the helper was replaced since, and then it is closed.
+      userFiles
+        .close(file)
+        .catch(() => {})
+        .then(() => process.nextTick(callback, null));
+    },
+  };
 }
 
 /** Deletes the log file `logFilePath` as `owner`. */
@@ -79,7 +148,9 @@ export async function deleteUserLog(
   owner: FileUser,
   logFilePath: string
 ): Promise<void> {
-  await asOwner("unlinkAsUser", owner, logFilePath);
+  if (ON_LINUX) return userFiles.unlink(owner, logFilePath);
+  await checkParent(owner, logFilePath);
+  return fs_promises.unlink(logFilePath);
 }
 
 /**
@@ -96,7 +167,7 @@ export async function deleteUserLog(
  * - The folder that holds it must belong to `owner`, wherever the path to it
  *   led. Otherwise ~/ShinyApps could be a symlink to the run_as account's
  *   own files. A user can't move someone else's folder into their own.
- * - Both are checked, and the change is made, on open descriptors, so
+ * - Both are checked, and the change is made, on open files, so
  *   swapping the paths in between achieves nothing.
  */
 async function reclaimLogFolder(
@@ -104,67 +175,12 @@ async function reclaimLogFolder(
   runAsUid: number,
   logDir: string
 ): Promise<void> {
-  if (process.platform !== "linux" || runAsUid === owner.uid) return;
-
-  const parent = await openDirectoryAsUser(owner, path.dirname(logDir));
-  try {
-    if (parent.stat.uid !== owner.uid) return;
-
-    let folder: fs_promises.FileHandle;
-    try {
-      folder = await fs_promises.open(
-        `/proc/self/fd/${parent.fd}/${path.basename(logDir)}`,
-        fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW
-      );
-    } catch (err) {
-      // Not there yet, or not a real folder.
-      const code = (err as NodeJS.ErrnoException).code;
-      if (code === "ENOENT" || code === "ENOTDIR" || code === "ELOOP") return;
-      throw err;
-    }
-    try {
-      if ((await folder.stat()).uid !== runAsUid) return;
-      await folder.chown(owner.uid, owner.gid);
-      logger.info(`Gave the log folder ${logDir} to its user, ${owner.name}`);
-    } finally {
-      await folder.close();
-    }
-  } finally {
-    await fsClose(parent.fd);
-  }
+  if (!ON_LINUX || runAsUid === owner.uid) return;
+  if (await userFiles.reclaimFolder(owner, logDir, runAsUid))
+    logger.info(`Gave the log folder ${logDir} to its user, ${owner.name}`);
 }
 
-type LogOperation = "createFileAsUser" | "mkdirAsUser" | "unlinkAsUser";
-
-// Does one operation with `owner`'s permissions. See src/posix.cc. `mode` is
-// for createFileAsUser only.
-function asOwner(
-  operation: LogOperation,
-  owner: FileUser,
-  targetPath: string,
-  mode?: number
-): Promise<number | void> {
-  if (typeof posix.createFileAsUser !== "function") {
-    return asOwnerFallback(operation, owner, targetPath, mode);
-  }
-  return new Promise((resolve, reject) => {
-    posix[operation](
-      targetPath,
-      owner.uid,
-      owner.gid,
-      Array.from(owner.groups),
-      ...(mode === undefined ? [] : [mode]),
-      (err: Error | null, fd?: number) => (err ? reject(err) : resolve(fd))
-    );
-  });
-}
-
-async function asOwnerFallback(
-  operation: LogOperation,
-  owner: FileUser,
-  targetPath: string,
-  mode?: number
-): Promise<number | void> {
+async function checkParent(owner: FileUser, targetPath: string): Promise<void> {
   const parent = path.dirname(targetPath);
   if ((await fs_promises.stat(parent)).uid !== owner.uid) {
     const err: NodeJS.ErrnoException = new Error(
@@ -173,17 +189,23 @@ async function asOwnerFallback(
     err.code = "EACCES";
     throw err;
   }
+}
 
-  if (operation === "unlinkAsUser") {
-    return fs_promises.unlink(targetPath);
-  }
-  if (operation === "mkdirAsUser") {
-    await fs_promises.mkdir(targetPath, 0o755);
-    return fs_promises.lchown(targetPath, owner.uid, owner.gid);
-  }
+async function fallbackMkdir(owner: FileUser, dir: string): Promise<void> {
+  await checkParent(owner, dir);
+  await fs_promises.mkdir(dir, 0o755);
+  return fs_promises.lchown(dir, owner.uid, owner.gid);
+}
+
+async function fallbackCreate(
+  owner: FileUser,
+  targetPath: string,
+  mode: number
+): Promise<number> {
+  await checkParent(owner, targetPath);
   const fd = await fsOpen(targetPath, "ax", 0o600);
   try {
-    await promisify(fs.fchmod)(fd, mode!);
+    await promisify(fs.fchmod)(fd, mode);
     await promisify(fs.fchown)(fd, owner.uid, owner.gid);
     return fd;
   } catch (err) {

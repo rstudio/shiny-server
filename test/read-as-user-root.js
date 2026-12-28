@@ -11,8 +11,8 @@
  *
  */
 
-// The kernel check in lib/core/read-as-user.ts and src/posix.cc, which only
-// works as root on Linux. Skipped anywhere else. CI runs this file as root.
+// The kernel check in lib/core/read-as-user.ts and user-file-helper.ts, which
+// only works as root on Linux. Skipped anywhere else. CI runs this file as root.
 //
 // Acts for the `nobody` user, which every Linux system has.
 
@@ -24,10 +24,13 @@ var support = require('./support/read-as-user');
 
 var SUPPLEMENTARY_GID = 4242;  // A group nobody is not in.
 
+var readAsUser = require('../lib/core/read-as-user');
+var { userFiles } = require('../lib/core/user-files');
+
 function assertRejectsWithCode_p(promise, code) {
   return promise.then(function(opened) {
-    if (opened && typeof opened.fd === 'number')
-      fs.closeSync(opened.fd);
+    if (opened && opened.fs)
+      readAsUser.closeQuietly(opened);
     assert.fail('Expected rejection with ' + code);
   }, function(err) {
     assert.strictEqual(err.code, code, err.message);
@@ -54,24 +57,23 @@ function allThreadCredentials() {
 }
 
 describe('read-as-user, kernel check (Linux, as root)', function() {
-  var readAsUser = require('../lib/core/read-as-user');
   var nobody;
   var dir;
-  // Every thread's credentials before the first openAsUser call. Taken here,
-  // not in the test that checks them: if openAsUser changed the whole
+  // Every thread's credentials before the first file is opened. Taken here,
+  // not in the test that checks them: if that changed the whole
   // process's credentials, a snapshot taken after the earlier tests would
   // already include the damage.
   var credentialsAtStart;
   var groupsAtStart;
 
-  before(function() {
+  before(async function() {
     if (process.platform !== 'linux' || process.getuid() !== 0)
       this.skip();
 
     credentialsAtStart = allThreadCredentials();
     groupsAtStart = process.getgroups();
 
-    nobody = readAsUser.lookupFileUser('nobody');
+    nobody = await readAsUser.lookupFileUser('nobody');
     assert.ok(nobody, 'no "nobody" user');
 
     dir = support.makeFixture(function(d) {
@@ -179,10 +181,9 @@ describe('read-as-user, kernel check (Linux, as root)', function() {
     .then(function(data) { assert.strictEqual(data.toString(), 'acl\n'); });
   });
 
-  // The thread that acts as the user is still part of the server's process,
-  // so the kernel lets it use the server's own /proc/self, where links in fd/
-  // lead straight to files the server has open.
-  describe('through symlinks to the server\'s /proc/self', function() {
+  // Links there lead straight to files the server has open. The helper's own
+  // are in test/user-files-root.js.
+  describe('through symlinks to the server\'s folder in /proc', function() {
     var secretFd;
 
     function link(name, target) {
@@ -202,7 +203,7 @@ describe('read-as-user, kernel check (Linux, as root)', function() {
 
     it('refuses an open file in a directory the user cannot search', function() {
       return assertRejectsWithCode_p(readAsUser.openFileAsUser(nobody,
-        link('proc-fd', '/proc/self/fd/' + secretFd)), 'EACCES');
+        link('proc-fd', `/proc/${process.pid}/fd/${secretFd}`)), 'EACCES');
     });
 
     it('refuses an open file that has been deleted', function() {
@@ -211,7 +212,7 @@ describe('read-as-user, kernel check (Linux, as root)', function() {
       var fd = fs.openSync(p, 'r');
       fs.unlinkSync(p);
       return assertRejectsWithCode_p(readAsUser.openFileAsUser(nobody,
-        link('proc-deleted', '/proc/self/fd/' + fd)), 'EACCES')
+        link('proc-deleted', `/proc/${process.pid}/fd/${fd}`)), 'EACCES')
       .finally(function() { fs.closeSync(fd); });
     });
 
@@ -219,21 +220,21 @@ describe('read-as-user, kernel check (Linux, as root)', function() {
       fs.mkdirSync(path.join(dir, 'private', 'sub'), 0o755);
       var fd = fs.openSync(path.join(dir, 'private', 'sub'), 'r');
       return assertRejectsWithCode_p(readAsUser.listDirectoryAsUser(nobody,
-        link('proc-dir', '/proc/self/fd/' + fd)), 'EACCES')
+        link('proc-dir', `/proc/${process.pid}/fd/${fd}`)), 'EACCES')
       .finally(function() { fs.closeSync(fd); });
     });
 
     it('refuses the server\'s memory map and descriptor list', function() {
       return assertRejectsWithCode_p(readAsUser.openFileAsUser(nobody,
-        link('proc-maps', '/proc/self/maps')), 'EACCES')
+        link('proc-maps', `/proc/${process.pid}/maps`)), 'EACCES')
       .then(function() {
         return assertRejectsWithCode_p(readAsUser.listDirectoryAsUser(nobody,
-          link('proc-fds', '/proc/self/fd')), 'EACCES');
+          link('proc-fds', `/proc/${process.pid}/fd`)), 'EACCES');
       });
     });
   });
 
-  // The user swaps a private folder for one with a symlink into the server's
+  // The user swaps a private folder for one with a symlink into the helper's
   // /proc/self, back and forth, hoping that the check of the file's real path
   // goes through the symlink. Before OpenWithoutSymlinks, about 1 in 30 tries
   // got in.
@@ -246,8 +247,18 @@ describe('read-as-user, kernel check (Linux, as root)', function() {
     fs.mkdirSync(target);
     fs.writeFileSync(path.join(target, 'file'), 'private\n', {mode: 0o644});
     fs.chownSync(shared, nobody.uid, nobody.gid);
-    var held = fs.openSync(target, 'r');
-    var link = '/proc/self/fd/' + held;
+    // The helper has the folder open. Find out under which descriptor. One
+    // request at a time, so that there is only one helper.
+    userFiles.stop();
+    var root = {uid: 0, gid: 0, groups: [0]};
+    var held = await userFiles.open(root, target);
+    var link;
+    for (var fd = 0; fd < 64 && !link; fd++) {
+      var entries = await userFiles.list(root, '/proc/self/fd/' + fd).catch(() => []);
+      if (entries.length === 1 && entries[0].name === 'file')
+        link = '/proc/self/fd/' + fd;
+    }
+    assert.ok(link, 'the helper has the folder open');
 
     var attacker = child_process.spawn(process.execPath, ['-e', `
       const [shared, link] = process.argv.slice(1);
@@ -266,13 +277,13 @@ describe('read-as-user, kernel check (Linux, as root)', function() {
       for (var i = 0; i < 5000; i++) {
         await readAsUser.openFileAsUser(nobody, link + '/file').then(function(opened) {
           got++;
-          fs.closeSync(opened.fd);
+          readAsUser.closeQuietly(opened);
         }, function() {});
       }
       assert.strictEqual(attacker.exitCode, null, 'the attacker stopped');
     } finally {
       attacker.kill('SIGKILL');
-      fs.closeSync(held);
+      await userFiles.close(held.file);
     }
     assert.strictEqual(got, 0);
   });
@@ -283,34 +294,30 @@ describe('read-as-user, kernel check (Linux, as root)', function() {
     return child_process.execFileSync(command[0], command.slice(1).concat([
       process.execPath, '-e', `
         const readAsUser = require(process.argv[1]);
-        const nobody = readAsUser.lookupFileUser('nobody');
+        let nobody;
         const open_p = p => readAsUser.openFileAsUser(nobody, p).then(
           () => 'opened', err => err.code);
-        (async () => { ${script} })();`,
+        (async () => {
+          nobody = await readAsUser.lookupFileUser('nobody');
+          ${script}
+        })();`,
       require.resolve('../lib/core/read-as-user'), file
     ]), {encoding: 'utf8'}).trim();
   }
 
-  it('gives up root\'s capabilities, even if the kernel is told to keep them', function() {
+  it('refuses everything if the kernel is told to keep root\'s capabilities', function() {
     var printed = inNewProcess(['setpriv', '--securebits', '+no_setuid_fixup'],
       'console.log(await open_p(process.argv[2]));', path.join(dir, 'root-file.txt'));
-    assert.strictEqual(printed, 'EACCES');
+    assert.strictEqual(printed, 'EPERM');
   });
 
-  it('says so when the server is out of descriptors, rather than refusing', function() {
+  it('says so when the helper is out of descriptors, rather than refusing', function() {
+    // open_p leaves the file open.
     var printed = inNewProcess(['bash', '-c', 'ulimit -n 100; exec "$@"', 'bash'], `
-      await open_p(process.argv[2]);
-      const fds = [];
-      try { for (;;) fds.push(fs.openSync('/dev/null')); } catch (err) {}
-      const codes = [];
-      for (let free = 0; free <= 3; free++) {
-        codes.push(await open_p(process.argv[2]));
-        fs.closeSync(fds.pop());
-        if (codes[free] === 'opened') break;
-      }
-      for (const fd of fds) fs.closeSync(fd);
-      console.log(codes.join());`, path.join(dir, 'nobody-file.txt'));
-    assert.match(printed, /^(EMFILE,)+opened$/);
+      const codes = new Set();
+      for (let i = 0; i < 100; i++) codes.add(await open_p(process.argv[2]));
+      console.log([...codes].join());`, path.join(dir, 'nobody-file.txt'));
+    assert.strictEqual(printed, 'opened,EMFILE');
   });
 
   it('refuses a FIFO the user owns, without waiting for a writer', function() {
@@ -329,18 +336,32 @@ describe('read-as-user, kernel check (Linux, as root)', function() {
     });
   });
 
-  it('returns descriptors that are closed on exec', function() {
-    return readAsUser.openFileAsUser(nobody, path.join(dir, 'nobody-file.txt'))
-    .then(function(opened) {
-      try {
-        var fdinfo = fs.readFileSync('/proc/self/fdinfo/' + opened.fd, 'utf8');
-        var flags = parseInt(/^flags:\s*([0-7]+)$/m.exec(fdinfo)[1], 8);
-        var O_CLOEXEC = 0o2000000;
-        assert.ok(flags & O_CLOEXEC, 'flags: ' + flags.toString(8));
-      } finally {
-        fs.closeSync(opened.fd);
-      }
-    });
+  it('serves a large file, and part of one', async function() {
+    var content = require('crypto').randomBytes(3 * 1024 * 1024 + 7);
+    var file = path.join(dir, 'large.bin');
+    fs.writeFileSync(file, content);
+    fs.chownSync(file, nobody.uid, nobody.gid);
+    fs.chmodSync(file, 0o600);
+    var DirectoryRouter = require('../lib/router/directory-router');
+    var server = await support.startRouterServer_p(
+      new DirectoryRouter(dir, 'nobody', true, '/u', null, {}, null, 'nobody'));
+    var url = `http://127.0.0.1:${server.address().port}/u/large.bin`;
+    try {
+      var get_p = async function(headers) {
+        var response = await fetch(url, {headers: headers});
+        return [response.status, Buffer.from(await response.arrayBuffer())];
+      };
+      var [status, body] = await get_p({});
+      assert.strictEqual(status, 200);
+      assert.ok(body.equals(content));
+      [status, body] = await get_p({Range: 'bytes=100000-300000'});
+      assert.strictEqual(status, 206);
+      assert.ok(body.equals(content.subarray(100000, 300001)));
+    } finally {
+      server.closeAllConnections();
+      server.close();
+      fs.unlinkSync(file);
+    }
   });
 
   it('never changes the credentials of any other thread', function() {

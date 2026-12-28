@@ -116,7 +116,7 @@ describe('DirectoryRouter in a user\'s directory', function() {
           opened.push(o);
           // A stat with no mtime makes send's setHeader() throw.
           if (path.basename(p) === 'throws.txt')
-            return {fd: o.fd, stat: {size: o.stat.size}};
+            return {file: o.file, fs: o.fs, stat: {size: o.stat.size}};
           return o;
         });
     };

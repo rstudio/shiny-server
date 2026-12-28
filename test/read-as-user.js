@@ -34,8 +34,8 @@ describe('read-as-user, owner-only fallback', function() {
   var user;
   var dir;
 
-  before(function() {
-    user = readAsUser.lookupFileUser(support.testUserName());
+  before(async function() {
+    user = await readAsUser.lookupFileUser(support.testUserName());
     dir = support.makeFixture(function(d) {
       fs.writeFileSync(path.join(d, 'own.txt'), 'mine\n');
       fs.mkdirSync(path.join(d, 'sub'));
@@ -109,9 +109,8 @@ describe('read-as-user, owner-only fallback', function() {
       var byName = {};
       entries.forEach(function(e) { byName[e.name] = e; });
       assert.deepStrictEqual(Object.keys(byName).sort(), ['a.txt', 'etc-link']);
-      assert.ok(byName['a.txt'].isFile());
-      assert.ok(byName['etc-link'].isSymbolicLink());
-      assert.ok(!byName['etc-link'].isDirectory());
+      assert.strictEqual(byName['a.txt'].type, 'file');
+      assert.strictEqual(byName['etc-link'].type, 'symlink');
     });
   });
 
@@ -141,7 +140,6 @@ describe('read-as-user, owner-only fallback', function() {
 });
 
 describe('read-as-user, kernel check without root (Linux)', function() {
-  var posix = require('../build/Release/posix');
   var readAsUser = require('../lib/core/read-as-user');
   var dir;
 
@@ -161,37 +159,11 @@ describe('read-as-user, kernel check without root (Linux)', function() {
     assert.ok(readAsUser.kernelCheckAvailable());
   });
 
-  it('refuses everything without root, even the caller\'s own file', function() {
-    // Changing a thread's groups needs root, so the switch fails, and the
-    // open must not go ahead with the original credentials.
-    var me = readAsUser.lookupFileUser(os.userInfo().username);
+  it('refuses everything without root, even the caller\'s own file', async function() {
+    // Changing groups needs root, so the switch fails, and the open must not
+    // go ahead with the original credentials.
+    var me = await readAsUser.lookupFileUser(os.userInfo().username);
     return assertRejectsWithCode_p(
       readAsUser.openFileAsUser(me, path.join(dir, 'own.txt')), 'EPERM');
-  });
-
-  it('rejects malformed arguments', function() {
-    function noop() {}
-    var bad = [
-      [],
-      ['/etc/hosts', 0, 0, [0], false],                    // no callback
-      ['/etc/hosts', 0, 0, [0], false, noop, 'extra'],
-      [42, 0, 0, [0], false, noop],                        // path not a string
-      ['', 0, 0, [0], false, noop],                        // empty path
-      ['/etc/hosts\0x', 0, 0, [0], false, noop],          // NUL in path
-      ['/etc/hosts', -1, 0, [0], false, noop],             // uid -1
-      ['/etc/hosts', 0xFFFFFFFF, 0, [0], false, noop],     // uid "no id"
-      ['/etc/hosts', 1.5, 0, [0], false, noop],            // uid not whole
-      ['/etc/hosts', '0', 0, [0], false, noop],            // uid a string
-      ['/etc/hosts', 0, 0xFFFFFFFF, [0], false, noop],     // gid "no id"
-      ['/etc/hosts', 0, 0, [0xFFFFFFFF], false, noop],     // group "no id"
-      ['/etc/hosts', 0, 0, ['0'], false, noop],            // group a string
-      ['/etc/hosts', 0, 0, 0, false, noop],                // groups not array
-      ['/etc/hosts', 0, 0, [0], 'yes', noop]               // directory not bool
-    ];
-    bad.forEach(function(args) {
-      assert.throws(function() {
-        posix.openAsUser.apply(null, args);
-      }, TypeError, JSON.stringify(args));
-    });
   });
 });

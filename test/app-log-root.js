@@ -27,7 +27,6 @@ const { AppSpec } = require('../lib/worker/app-spec');
 const { Transport } = require('../lib/transport/tcp');
 const SimpleEventBus = require('../lib/events/simple-event-bus');
 const fsutil = require('../lib/core/fsutil');
-const posix = require('../build/Release/posix');
 const support = require('./support/read-as-user');
 
 // The real version, not a made-up one: this file loads before
@@ -40,7 +39,7 @@ describe('app logs in log_dir (Linux, as root)', function() {
   before(function() {
     if (process.platform !== 'linux' || process.getuid() !== 0)
       this.skip();
-    runAs = posix.getpwnam('daemon');
+    runAs = support.account('daemon');
   });
 
   beforeEach(function() {

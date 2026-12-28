@@ -27,17 +27,23 @@
 
 import * as fs from "fs";
 import * as path from "path";
-import type { Identity, Reply, Request } from "./user-files";
+import type {
+  HeldFile,
+  Identity,
+  ListedEntry,
+  Reply,
+  Request,
+} from "./user-files";
 
 const { O_RDONLY, O_WRONLY, O_APPEND, O_CREAT, O_EXCL } = fs.constants;
 const { O_DIRECTORY, O_NOFOLLOW, O_NONBLOCK, O_NOCTTY } = fs.constants;
 // Node doesn't export it.
 const O_PATH = 0o10000000;
 const PROC_SUPER_MAGIC = 0x9fa0;
+const MAX_READ = 1024 * 1024;
 
 // Files the server has open, by the number it knows them by.
 const files = new Map<number, number>();
-let lastFile = 0;
 
 const own = {
   uid: process.geteuid!(),
@@ -157,21 +163,79 @@ function openVerified(target: string, flags: number): number {
 // Runs `operation` on the path of `target`, inside its verified folder.
 function inFolder<T>(target: string, operation: (p: string) => T): T {
   const folder = openVerified(path.dirname(target), O_PATH | O_DIRECTORY);
+  const usedPath = `/proc/self/fd/${folder}/${path.basename(target)}`;
   try {
-    return operation(`/proc/self/fd/${folder}/${path.basename(target)}`);
+    return operation(usedPath);
+  } catch (err) {
+    const error = err as Error;
+    error.message = error.message.replace(usedPath, () => target);
+    throw error;
   } finally {
     fs.closeSync(folder);
   }
 }
 
-function keep(fd: number): { file: number; stat: Record<string, number> } {
-  const { dev, ino, mode, nlink, uid, gid, size, mtimeMs, ctimeMs } =
-    fs.fstatSync(fd);
-  files.set(++lastFile, fd);
-  return {
-    file: lastFile,
-    stat: { dev, ino, mode, nlink, uid, gid, size, mtimeMs, ctimeMs },
-  };
+// Holds on to an open file, under the number the server gave it.
+function keep(file: number, fd: number): HeldFile {
+  const { dev, ino } = fs.fstatSync(fd, { bigint: true });
+  files.set(file, fd);
+  // Its dates don't survive the trip, but it has them as numbers, too.
+  return { stat: { ...fs.fstatSync(fd) }, identity: `${dev}:${ino}` };
+}
+
+// Shiny Server 1.5.25 and older gave the log folder to the run_as account. See
+// reclaimLogFolder in user-log.ts, which this is the root part of.
+function reclaimFolder(user: Identity, dir: string, from: number): boolean {
+  const parent = asUser(user, () =>
+    openVerified(path.dirname(dir), O_RDONLY | O_DIRECTORY)
+  );
+  try {
+    if (fs.fstatSync(parent).uid !== user.uid) return false;
+    let folder: number;
+    try {
+      folder = fs.openSync(
+        `/proc/self/fd/${parent}/${path.basename(dir)}`,
+        O_RDONLY | O_DIRECTORY | O_NOFOLLOW
+      );
+    } catch (err) {
+      // Not there yet, or not a real folder.
+      const { code } = err as NodeJS.ErrnoException;
+      if (["ENOENT", "ENOTDIR", "ELOOP"].includes(code!)) return false;
+      throw err;
+    }
+    try {
+      if (fs.fstatSync(folder).uid !== from) return false;
+      fs.fchownSync(folder, user.uid, user.gid);
+      return true;
+    } finally {
+      fs.closeSync(folder);
+    }
+  } finally {
+    fs.closeSync(parent);
+  }
+}
+
+function list(dir: string): ListedEntry[] {
+  const fd = openVerified(dir, O_RDONLY | O_DIRECTORY);
+  try {
+    // Node can't read a folder from a descriptor, but this path names exactly
+    // the one it has open.
+    const entries = fs.readdirSync(`/proc/self/fd/${fd}`, {
+      withFileTypes: true,
+    });
+    return entries.map((entry) => ({
+      name: entry.name,
+      type: entry.isSymbolicLink()
+        ? "symlink"
+        : entry.isDirectory()
+          ? "directory"
+          : entry.isFile()
+            ? "file"
+            : "other",
+    }));
+  } finally {
+    fs.closeSync(fd);
+  }
 }
 
 function descriptor(file: number): number {
@@ -180,22 +244,37 @@ function descriptor(file: number): number {
   return fd;
 }
 
-function handle(request: Request): unknown {
+function handle(request: Request, id: number): unknown {
   switch (request.op) {
     case "open":
       // O_NONBLOCK: don't wait for someone to write to a FIFO.
       return keep(
+        id,
         asUser(request.user, () =>
           openVerified(request.path, O_RDONLY | O_NONBLOCK | O_NOCTTY)
         )
       );
+    case "stat":
+      return asUser(request.user, () => {
+        // O_PATH: they must be able to reach the file, not to read it.
+        const fd = openVerified(request.path, O_PATH);
+        try {
+          return { ...fs.fstatSync(fd) };
+        } finally {
+          fs.closeSync(fd);
+        }
+      });
+    case "list":
+      return asUser(request.user, () => list(request.path));
     case "createLog":
       return keep(
+        id,
         asUser(request.user, () =>
           inFolder(request.path, (p) => {
             const flags = O_WRONLY | O_APPEND | O_CREAT | O_EXCL | O_NOCTTY;
             const fd = fs.openSync(p, flags, 0o600);
             try {
+              // As the user: on NFS with root_squash, root may not.
               fs.fchmodSync(fd, request.mode);
               return fd;
             } catch (err) {
@@ -205,13 +284,33 @@ function handle(request: Request): unknown {
           })
         )
       );
+    case "reopenLog": {
+      const flags =
+        O_WRONLY | O_APPEND | O_NOFOLLOW | O_NONBLOCK | O_NOCTTY;
+      const fd = asUser(request.user, () =>
+        inFolder(request.path, (p) => fs.openSync(p, flags))
+      );
+      const held = keep(id, fd);
+      if (held.identity !== request.identity) {
+        files.delete(id);
+        fs.closeSync(fd);
+        throw systemError("ESTALE", `${request.path} is another file now`);
+      }
+      return held;
+    }
+    case "mkdir":
+      return asUser(request.user, () =>
+        inFolder(request.path, (p) => fs.mkdirSync(p, 0o755))
+      );
     case "unlink":
       return asUser(request.user, () =>
         inFolder(request.path, (p) => fs.unlinkSync(p))
       );
+    case "reclaimFolder":
+      return reclaimFolder(request.user, request.path, request.from);
     // The kernel checked these files when they were opened.
     case "read": {
-      const buffer = Buffer.allocUnsafeSlow(request.length);
+      const buffer = Buffer.allocUnsafeSlow(Math.min(request.length, MAX_READ));
       const fd = descriptor(request.file);
       const count = fs.readSync(fd, buffer, 0, buffer.length, request.position);
       return buffer.subarray(0, count);
@@ -228,7 +327,7 @@ function handle(request: Request): unknown {
 process.on("message", (request: Request & { id: number }) => {
   const reply: Reply = { id: request.id };
   try {
-    reply.value = handle(request);
+    reply.value = handle(request, request.id);
   } catch (err) {
     const { code, message } = err as NodeJS.ErrnoException;
     reply.error = { code, message };
