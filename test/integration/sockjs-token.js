@@ -23,6 +23,8 @@ var testServer = require('../support/server');
 var testConfig = require('../support/config');
 var sockjsClient = require('../support/sockjs-client');
 var errorcode = require('../../lib/proxy/errorcode');
+var DirectoryRouter = require('../../lib/router/directory-router');
+var Q = require('q');
 
 var APP_FILES = {
   'site/myapp/server.R': '# not actually run\n',
@@ -264,6 +266,31 @@ describe('SockJS connection tokens', function() {
         assert.strictEqual(connections.length, 2);
         assert.ok(connections.every(function(line) { return !line.includes(token); }),
           'connection diagnostics must omit the token');
+      });
+
+    it('redacts the token when routing a channel fails after an XHR poll',
+      async function() {
+        var token = await sockjsClient.fetchToken_p(server.port, '/myapp/');
+        var base = '/myapp/__sockjs__/t=' + token + '/000/' + sessionId();
+        var origin = server.baseUrl;
+
+        assert.strictEqual((await post_p(base + '/xhr', undefined, origin)).body, 'o\n');
+        await post_p(base + '/xhr_send', JSON.stringify(['0|o|', '0|m|hi']), origin);
+        // SockJS puts the token back in the connection URL when this arrives.
+        await post_p(base + '/xhr', undefined, origin);
+
+        var stub = sinon.stub(DirectoryRouter.prototype, 'getAppSpec_p')
+          .callsFake(function() { return Q.reject(new Error('lookup timed out')); });
+        try {
+          await post_p(base + '/xhr_send', JSON.stringify(['1|o|']), origin);
+          while (!logged().some(function(line) { return /lookup timed out/.test(line); }))
+            await delay_p(10);
+        } finally {
+          stub.restore();
+        }
+        assert.deepStrictEqual(logged().filter(function(line) {
+          return line.includes(token);
+        }), []);
       });
   });
 

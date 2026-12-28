@@ -26,7 +26,6 @@ const rewire = require('rewire');
 const sinon = require('sinon');
 const { AppSpec } = require('../lib/worker/app-spec');
 const { Transport } = require('../lib/transport/tcp');
-const posix = require('../build/Release/posix');
 const readAsUser = require('../lib/core/read-as-user');
 const userLog = require('../lib/core/user-log');
 const support = require('./support/read-as-user');
@@ -39,11 +38,11 @@ if (!global['SHINY_SERVER_VERSION'])
 describe('user logs (Linux, as root)', function() {
   let owner, runAs, home, apps, logDir, logFile;
 
-  before(function() {
+  before(async function() {
     if (process.platform !== 'linux' || process.getuid() !== 0)
       this.skip();
-    owner = readAsUser.lookupFileUser('nobody');
-    runAs = posix.getpwnam('daemon');
+    owner = await readAsUser.lookupFileUser('nobody');
+    runAs = support.account('daemon');
   });
 
   beforeEach(function() {
@@ -153,9 +152,9 @@ describe('user logs (Linux, as root)', function() {
       fs.chownSync(logDir, owner.uid, owner.gid);
       const script = `
         require('./lib/core/log');
-        const user = require('./lib/core/read-as-user').lookupFileUser('nobody');
-        require('./lib/core/user-log')
-          .createUserLog(user, ${runAs.uid}, ${JSON.stringify(logFile)}, 0o640)
+        require('./lib/core/read-as-user').lookupFileUser('nobody')
+          .then(user => require('./lib/core/user-log')
+            .createUserLog(user, ${runAs.uid}, ${JSON.stringify(logFile)}, 0o640))
           .catch(err => { console.error(err); process.exit(1); });`;
       child_process.execFileSync('setpriv', [
         '--bounding-set=-' + caps, '--inh-caps=-' + caps,

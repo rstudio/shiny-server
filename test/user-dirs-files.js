@@ -59,12 +59,13 @@ describe('Files in a user\'s home directory', function() {
   describe('UserDirsRouter', function() {
     function makeRouter(settings, readAs, dirIndex) {
       var UserDirsRouter = rewire('../lib/router/user-dirs-router');
-      var realPosix = require('../build/Release/posix');
+      var realUserDb = require('../lib/core/user-db');
       // The real user, but with the fixture as their home directory.
-      UserDirsRouter.__set__('posix', Object.assign({}, realPosix, {
-        getpwnam: function(name) {
-          var pw = realPosix.getpwnam(name);
-          return pw && Object.assign({}, pw, {home: home});
+      UserDirsRouter.__set__('userDb', Object.assign({}, realUserDb, {
+        lookupUser_p: function(name) {
+          return realUserDb.lookupUser_p(name).then(function(pw) {
+            return pw && Object.assign({}, pw, {home: home});
+          });
         }
       }));
       // Read files with the owner-only check: the kernel check needs root.
@@ -84,13 +85,11 @@ describe('Files in a user\'s home directory', function() {
       // As when users come from LDAP and the directory server is down.
       var server;
       var port;
-      var getgrouplist;
+      var getGroupIds;
 
       before(function() {
-        var realPosix = require('../build/Release/posix');
-        getgrouplist = sinon.stub(realPosix, 'getgrouplist')
-          .throws(new Error('getgrouplist: directory server unreachable'));
-        // Made after the stub, so its copy of posix has it too.
+        getGroupIds = sinon.stub(require('../lib/core/user-db'), 'getGroupIds_p')
+          .rejects(new Error('directory server unreachable'));
         var failingLookup = support.ownerOnlyReadAsUser();
         return support.startRouterServer_p(makeRouter({}, failingLookup))
         .then(function(s) {
@@ -100,7 +99,7 @@ describe('Files in a user\'s home directory', function() {
       });
 
       after(function() {
-        getgrouplist.restore();
+        getGroupIds.restore();
         if (server) {
           server.closeAllConnections();
           server.close();
@@ -112,7 +111,7 @@ describe('Files in a user\'s home directory', function() {
         .then(function(r) {
           assert.strictEqual(r.status, 200);
           assert.strictEqual(r.body, 'app at ' + path.join(home, 'ShinyApps', 'app'));
-          assert.strictEqual(getgrouplist.callCount, 0);
+          assert.strictEqual(getGroupIds.callCount, 0);
         });
       });
 
@@ -122,7 +121,7 @@ describe('Files in a user\'s home directory', function() {
           '/users/' + username + '/catalog.txt')
         .then(function(r) {
           assert.strictEqual(r.status, 404);
-          assert.ok(getgrouplist.callCount > 0);
+          assert.ok(getGroupIds.callCount > 0);
           assert.ok(logError.getCalls().some(function(call) {
             return String(call.args[0]).indexOf('directory server unreachable') >= 0;
           }), JSON.stringify(logError.args));

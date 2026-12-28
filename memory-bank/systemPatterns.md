@@ -132,7 +132,7 @@ Log level comes from `SHINY_LOG_LEVEL` (`lib/core/log.js:29`), defaulting to
 
 `lib/core/map.js` provides the codebase's dictionary type, and it is used
 wherever keys come from user input or the filesystem: the config schema, the
-scheduler registry, `run-as.js`, `app-config.js`, `render.js`, `server.js`,
+scheduler registry, `app-config.js`, `render.js`, `server.js`,
 `app-worker.ts`. Reach for it instead of `{}` when the keys are not
 hardcoded — that is the whole point of it. `coreUtilities.md` covers the
 details.
@@ -207,7 +207,7 @@ The `posix` native module is required by its build path, not by package name:
 var posix = require('../../build/Release/posix');
 ```
 
-That path (`lib/router/router.js:22`, `lib/worker/app-worker.ts:32`, and
+That path (`lib/core/fsutil.js`, `lib/core/read-as-user.ts`, and
 elsewhere) means **`node-gyp` must have run before anything works**, and it
 means `build/` is a required runtime directory, not just a build artifact. See
 `nativePrivileges.md`.

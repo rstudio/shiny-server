@@ -31,8 +31,23 @@ const python = require('../lib/core/python');
 const readAsUser = require('../lib/core/read-as-user');
 const DirectoryRouter = require('../lib/router/directory-router');
 const serverInit = require('../lib/server-init');
-const realPosix = require('../build/Release/posix');
+const userDb = require('../lib/core/user-db');
 const support = require('./support/read-as-user');
+
+// Replaces the command that lists a user's groups, to count or change its
+// answers. Below the cache in user-db.js, so that the cache is tested too.
+// `answer` gets a function that runs the real command, and the callback.
+function stubGroupsCommand(answer) {
+  let calls = 0;
+  const stub = sinon.stub(child_process, 'execFile').callsFake(function(command, args, options, callback) {
+    const run = cb => stub.wrappedMethod.call(child_process, command, args, options, cb);
+    if (path.basename(command) !== 'id' || args[0] !== '-G')
+      return run(callback);
+    calls++;
+    return answer ? answer(run, callback) : run(callback);
+  });
+  return {restore: () => stub.restore(), get callCount() { return calls; }};
+}
 
 describe('files served by a server running as root (Linux, as root)', function() {
   let dir, site, app, hidden, secret;
@@ -130,7 +145,7 @@ describe('files served by a server running as root (Linux, as root)', function()
         fs.symlinkSync(shared, path.join(site, name));
         fs.lchownSync(path.join(site, name), uid, uid);
       }
-      const daemon = realPosix.getpwnam('daemon');
+      const daemon = support.account('daemon');
       fs.writeFileSync(path.join(site, 'private.txt'), 'run_as only\n', {mode: 0o600});
       fs.chownSync(path.join(site, 'private.txt'), daemon.uid, daemon.gid);
       const page = '<h1>report</h1>';
@@ -177,7 +192,7 @@ describe('files served by a server running as root (Linux, as root)', function()
     });
 
     it('goes by the run_as of a nested location, however the URL is written', async function() {
-      const daemon = realPosix.getpwnam('daemon');
+      const daemon = support.account('daemon');
       const team = path.join(site, 'team');
       fs.mkdirSync(team);
       fs.writeFileSync(path.join(team, 'open.txt'), 'open\n');
@@ -205,7 +220,9 @@ describe('files served by a server running as root (Linux, as root)', function()
 
     it('recovers from a failed user lookup without a reload', async function() {
       fs.writeFileSync(path.join(site, 'a.txt'), 'a\n');
-      const lookup = sinon.stub(realPosix, 'getgrouplist').throws(new Error('directory is down'));
+      const lookup = stubGroupsCommand((run, callback) => {
+        setImmediate(callback, new Error('directory is down'), '', '');
+      });
       let port;
       try {
         const [failed] = await get_p('/site/a.txt');
@@ -214,7 +231,6 @@ describe('files served by a server running as root (Linux, as root)', function()
       } finally {
         lookup.restore();
       }
-      await new Promise(resolve => setTimeout(resolve, 1200));
       const again = await support.request_p(port, 'GET', '/site/a.txt');
       assert.strictEqual(again.status, 200);
     });
@@ -223,10 +239,8 @@ describe('files served by a server running as root (Linux, as root)', function()
       fs.writeFileSync(path.join(site, 'a.txt'), 'a\n');
       fs.writeFileSync(path.join(app, 'report.Rmd'), '');
       fs.writeFileSync(path.join(app, 'index.html'), 'page');
-      const lookup = sinon.stub(realPosix, 'getgrouplist').callsFake(username => {
-        const end = performance.now() + 1200;
-        while (performance.now() < end);
-        return lookup.wrappedMethod(username);
+      const lookup = stubGroupsCommand((run, callback) => {
+        setTimeout(() => run(callback), 1200);
       });
       try {
         await get_p('/site/a.txt');
@@ -241,7 +255,7 @@ describe('files served by a server running as root (Linux, as root)', function()
 
     it('looks the user up again when the configuration is loaded', async function() {
       fs.writeFileSync(path.join(site, 'a.txt'), 'a\n');
-      const lookup = sinon.spy(realPosix, 'getgrouplist');
+      const lookup = stubGroupsCommand();
       try {
         await get_p('/site/a.txt');
         await handle.reload_p();
@@ -261,8 +275,10 @@ describe('files served by a server running as root (Linux, as root)', function()
       fs.chmodSync(file, 0o640);
       let isMember = true;
       let later = 0;
-      const lookup = sinon.stub(realPosix, 'getgrouplist').callsFake(username =>
-        lookup.wrappedMethod(username).concat(isMember ? group : []));
+      const lookup = stubGroupsCommand((run, callback) => {
+        run((err, stdout, stderr) =>
+          callback(err, isMember ? stdout.trim() + ' ' + group : stdout, stderr));
+      });
       const clock = sinon.stub(performance, 'now').callsFake(() => now() + later);
       try {
         assert.strictEqual((await get_p('/site/a.txt'))[0].status, 200);
@@ -339,7 +355,7 @@ describe('files served by a server running as root (Linux, as root)', function()
     const home = path.join(dir, 'home');
     const apps = path.join(home, 'ShinyApps');
     fs.mkdirSync(apps, {recursive: true});
-    const nobody = realPosix.getpwnam('nobody');
+    const nobody = support.account('nobody');
     for (const name of ['with-app', 'without']) {
       fs.mkdirSync(path.join(hidden, name));
       fs.symlinkSync(path.join(hidden, name), path.join(apps, name));
@@ -360,8 +376,8 @@ describe('files served by a server running as root (Linux, as root)', function()
     fs.symlinkSync(path.join(dir, 'public'), path.join(apps, 'linked'));
 
     const UserDirsRouter = rewire('../lib/router/user-dirs-router');
-    UserDirsRouter.__set__('posix', Object.assign({}, realPosix, {
-      getpwnam: () => Object.assign({}, nobody, {home: home})
+    UserDirsRouter.__set__('userDb', Object.assign({}, userDb, {
+      lookupUser_p: async () => Object.assign({}, nobody, {home: home})
     }));
     const server = await support.startRouterServer_p(
       new UserDirsRouter('/u', [], {}, ['daemon'], true));
@@ -389,7 +405,7 @@ describe('files served by a server running as root (Linux, as root)', function()
         assert.match((await source_p(name)).body, /^app at /, name);
 
       // The user is looked up once for all requests to an app behind a link.
-      const lookup = sinon.spy(realPosix, 'getgrouplist');
+      const lookup = stubGroupsCommand();
       const clock = sinon.stub(performance, 'now').callsFake(
         () => clock.wrappedMethod.call(performance) + 3600 * 1000);
       try {
@@ -428,7 +444,7 @@ describe('files served by a server running as root (Linux, as root)', function()
     const folder = path.join(site, 'app');
     fs.mkdirSync(folder);
     fs.writeFileSync(path.join(folder, 'app.R'), 'SOURCE');
-    const daemon = realPosix.getpwnam('daemon');
+    const daemon = support.account('daemon');
     fs.chownSync(folder, daemon.uid, daemon.gid);
     fs.chmodSync(folder, 0o700);
     const refused = Object.assign(new Error('EACCES'), {code: 'EACCES'});
@@ -482,7 +498,7 @@ describe('files served by a server running as root (Linux, as root)', function()
     });
 
     it('refuses a program that run_as cannot run, even if root can', async function() {
-      const daemon = realPosix.getpwnam('daemon');
+      const daemon = support.account('daemon');
       const program = path.join(dir, 'python');
       fs.writeFileSync(program, '');
       async function assertRuns(expected, uid, gid, mode) {

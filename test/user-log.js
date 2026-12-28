@@ -26,12 +26,12 @@ const support = require('./support/read-as-user');
 describe('user logs, development fallback', function() {
   let userLog, user, dir, logFile;
 
-  before(function() {
+  before(async function() {
     const posix = Object.assign({}, require('../build/Release/posix'));
     delete posix.createFileAsUser;
     userLog = rewire('../lib/core/user-log');
     userLog.__set__('posix', posix);
-    user = support.ownerOnlyReadAsUser().lookupFileUser(support.testUserName());
+    user = await support.ownerOnlyReadAsUser().lookupFileUser(support.testUserName());
     dir = support.makeFixture(function(d) { support.giveToTestUser(d); });
     logFile = path.join(dir, 'log', 'app.log');
   });

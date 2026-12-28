@@ -34,8 +34,8 @@ describe('read-as-user, owner-only fallback', function() {
   var user;
   var dir;
 
-  before(function() {
-    user = readAsUser.lookupFileUser(support.testUserName());
+  before(async function() {
+    user = await readAsUser.lookupFileUser(support.testUserName());
     dir = support.makeFixture(function(d) {
       fs.writeFileSync(path.join(d, 'own.txt'), 'mine\n');
       fs.mkdirSync(path.join(d, 'sub'));
@@ -161,10 +161,10 @@ describe('read-as-user, kernel check without root (Linux)', function() {
     assert.ok(readAsUser.kernelCheckAvailable());
   });
 
-  it('refuses everything without root, even the caller\'s own file', function() {
+  it('refuses everything without root, even the caller\'s own file', async function() {
     // Changing a thread's groups needs root, so the switch fails, and the
     // open must not go ahead with the original credentials.
-    var me = readAsUser.lookupFileUser(os.userInfo().username);
+    var me = await readAsUser.lookupFileUser(os.userInfo().username);
     return assertRejectsWithCode_p(
       readAsUser.openFileAsUser(me, path.join(dir, 'own.txt')), 'EPERM');
   });

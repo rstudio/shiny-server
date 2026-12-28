@@ -64,14 +64,14 @@ describe('read-as-user, kernel check (Linux, as root)', function() {
   var credentialsAtStart;
   var groupsAtStart;
 
-  before(function() {
+  before(async function() {
     if (process.platform !== 'linux' || process.getuid() !== 0)
       this.skip();
 
     credentialsAtStart = allThreadCredentials();
     groupsAtStart = process.getgroups();
 
-    nobody = readAsUser.lookupFileUser('nobody');
+    nobody = await readAsUser.lookupFileUser('nobody');
     assert.ok(nobody, 'no "nobody" user');
 
     dir = support.makeFixture(function(d) {
@@ -283,10 +283,13 @@ describe('read-as-user, kernel check (Linux, as root)', function() {
     return child_process.execFileSync(command[0], command.slice(1).concat([
       process.execPath, '-e', `
         const readAsUser = require(process.argv[1]);
-        const nobody = readAsUser.lookupFileUser('nobody');
         const open_p = p => readAsUser.openFileAsUser(nobody, p).then(
           () => 'opened', err => err.code);
-        (async () => { ${script} })();`,
+        let nobody;
+        (async () => {
+          nobody = await readAsUser.lookupFileUser('nobody');
+          ${script}
+        })();`,
       require.resolve('../lib/core/read-as-user'), file
     ]), {encoding: 'utf8'}).trim();
   }
@@ -405,7 +408,7 @@ describe('read-as-user, kernel check (Linux, as root)', function() {
   // keeping nobody's real uid/gid so the kernel acts as the real nobody.
   it('serves a user_dirs home only what the user can read, end to end', function() {
     var rewire = require('rewire');
-    var realPosix = require('../build/Release/posix');
+    var realUserDb = require('../lib/core/user-db');
     var home = support.makeFixture(function(d) {
       fs.chmodSync(d, 0o755);
       var apps = path.join(d, 'ShinyApps');
@@ -423,12 +426,13 @@ describe('read-as-user, kernel check (Linux, as root)', function() {
     });
 
     var UserDirsRouter = rewire('../lib/router/user-dirs-router');
-    UserDirsRouter.__set__('posix', Object.assign({}, realPosix, {
-      getpwnam: function(name) {
-        var pw = realPosix.getpwnam(name);
-        if (name === 'nobody' && pw)
-          return Object.assign({}, pw, {home: home});
-        return pw;
+    UserDirsRouter.__set__('userDb', Object.assign({}, realUserDb, {
+      lookupUser_p: function(name) {
+        return realUserDb.lookupUser_p(name).then(function(pw) {
+          if (name === 'nobody' && pw)
+            return Object.assign({}, pw, {home: home});
+          return pw;
+        });
       }
     }));
 

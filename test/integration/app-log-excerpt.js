@@ -10,7 +10,7 @@ var sinon = require('sinon');
 var WebSocket = require('faye-websocket');
 var testServer = require('../support/server');
 var testConfig = require('../support/config');
-var posix = require('../../build/Release/posix');
+var userDb = require('../../lib/core/user-db');
 var sockjsClient = require('../support/sockjs-client');
 
 // Owned by root, and not empty.
@@ -74,9 +74,12 @@ describe('log excerpt on error pages', function() {
   // Without root, a test can't make one, so change the account's uid instead.
   function othersLog(logFilePath) {
     ownLog(logFilePath);
-    var pw = posix.getpwnam(testConfig.processUser);
-    sinon.stub(posix, 'getpwnam').withArgs(testConfig.processUser)
-    .returns(Object.assign({}, pw, {uid: pw.uid + 1}));
+    var lookupUser_p = sinon.stub(userDb, 'lookupUser_p');
+    lookupUser_p.callsFake(async function(name) {
+      var pw = await lookupUser_p.wrappedMethod(name);
+      return name !== testConfig.processUser ? pw :
+        Object.assign({}, pw, {uid: pw.uid + 1});
+    });
   }
 
   function httpError_p() {
