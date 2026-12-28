@@ -1764,7 +1764,7 @@ maintained libraries. The externally maintained libraries used by Node are:
 ### Source Sans Pro and Source Code Pro
 
 ```
-The fonts in this folder are modified versions of Source Sans Pro and Source Code
+The fonts in assets/fonts are modified versions of Source Sans Pro and Source Code
 Pro by Adobe. They are renamed, and have fewer characters. tools/build-fonts.py in
 the Shiny Server source code makes them.
 
