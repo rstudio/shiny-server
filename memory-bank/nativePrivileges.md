@@ -125,47 +125,23 @@ separate lock domains on Linux. Package upgrades stop the old service before
 starting the new one, so the supported path never overlaps them — but manually
 running an old and a new server against the same pidfile is unsupported.
 
-## The `launcher` binary — a path-discovery trampoline, not a setuid helper
+## The launcher — `bin/shiny-server`
 
-`src/launcher.cc` is **not** setuid; nothing in `packaging/` sets a setuid bit,
-and the systemd unit runs the process as root by omission (no `User=` in
-`config/systemd/shiny-server.service`). Its stated purpose
-(`src/launcher.cc:33-34`) is "to provide a clean entry point for shiny-server,
-that is capable of running either daemonized or not."
+A shell script that runs `<root>/ext/node/bin/shiny-server <root>/lib/main.js`
+with the arguments it got. It isn't setuid; nothing in `packaging/` sets such a
+bit, and the systemd unit runs as root by omission (no `User=`).
 
-What it actually does (`src/launcher.cc:38-66`):
+- It finds `<root>` from its own real path (`readlink -f`), because
+  `/usr/bin/shiny-server` is a symlink to it.
+- It uses `exec`, so the process keeps its pid. systemd's `Type=simple` /
+  `$MAINPID` and the pidfile must agree.
+- `ext/node/bin/shiny-server` is a copy of `node`, made by
+  `external/node/install-node.sh`, so that the command line in `ps` shows `shiny-server`. The
+  short process name (`/proc/<pid>/comm`) is `MainThread`: Node 24 sets it. So
+  `pgrep shiny-server` (Upstart) and `start-stop-daemon --name shiny-server`
+  (Debian SysV) in the old init scripts don't match it. systemd doesn't need it.
 
-1. Find its own absolute path, then take `dirname(dirname(...))`
-   (`src/launcher.cc:125`) — so a binary at `/opt/shiny-server/bin/shiny-server`
-   yields base dir `/opt/shiny-server`.
-2. Build `<base>/ext/node/bin/shiny-server` and `<base>/lib/main.js`
-   (`src/launcher.cc:45-46`).
-3. `execv` the bundled Node with `main.js` prepended to the original argv
-   (`src/launcher.cc:49-58`). Argument contract: **argv[0] is discarded**;
-   `argv[1..]` are forwarded verbatim as `argv[2..]` of the new process. So
-   `shiny-server --pidfile /x` becomes
-   `<base>/ext/node/bin/shiny-server <base>/lib/main.js --pidfile /x`.
-   `execv` replaces the image, so it inherits the same pid, uid, fds, and
-   environment.
-
-Why a native binary instead of a shell script:
-
-- **Self-location without `$0` games.** Path discovery is platform-specific:
-  `readlink("/proc/<pid>/exe")` on Linux (`src/launcher.cc:74-113`),
-  `_NSGetExecutablePath` on macOS (`src/launcher.cc:114-120`), and a hard
-  `#error "Unsupported platform"` otherwise (`src/launcher.cc:121-123`). This
-  makes the install relocatable — the whole tree can live anywhere.
-- **Same-pid exec**, which is what makes systemd's `Type=simple` /
-  `$MAINPID` (`config/systemd/shiny-server.service`) and the pidfile agree.
-- **Process name.** `external/node/install-node.sh:61` copies `ext/node/bin/node`
-  to `ext/node/bin/shiny-server` purely so that `ps` shows `shiny-server` rather
-  than `node`. `install-node.sh:62` then deletes the bundled `npm`.
-
-`src/launcher.h.in` defines `SHINY_SERVER_DEFAULT_BIN_PATH` from
-`${CMAKE_INSTALL_PREFIX}`, but **`launcher.cc` never references it** — it is
-dead configuration left over from an earlier design. The generated `src/launcher.h`
-is gitignored (`.gitignore:9`), as is the built `bin/shiny-server`
-(`.gitignore:5`).
+Covered by `test/launcher.js`.
 
 ## The privilege model
 
@@ -440,8 +416,6 @@ revisiting the escaping and env story; `su` is the live mechanism.
 The codebase supports macOS well enough to develop and test on, but not to
 deploy on:
 
-- `src/launcher.cc` compiles on Linux and macOS only
-  (`src/launcher.cc:74`, `:114`, `:121-123`).
 - `lib/core/user-db.js` and `lib/core/pidfile.js` have Linux and macOS command
   tables only; any other platform gets a clear "unsupported platform" error
   when an account lookup or pidfile lock is requested.
@@ -467,15 +441,6 @@ source (`src/posix.cc`), and an include dir from the `nan` npm dependency.
 works only with the Node major that built it. The package ships `build/`: the
 server can't start without it.
 
-**CMake → `bin/shiny-server` (the launcher).** `src/CMakeLists.txt` is two
-lines: `configure_file` for `launcher.h.in` → `src/launcher.h`, then
-`add_executable(shiny-server launcher.cc)`. The top-level
-`CMakeLists.txt:5` sets `CMAKE_RUNTIME_OUTPUT_DIRECTORY` to `<source>/bin`, so
-the binary lands *in the source tree* at `bin/shiny-server` (gitignored) rather
-than in a build dir. `CMakeLists.txt` then installs `bin/node`, `bin/npm`,
-`bin/shiny-server`, and the generated `bin/deploy-example` into
-`<prefix>/shiny-server/bin`.
-
 **What CMake does not build:** the JS/TS. `CMakeLists.txt` installs `lib`,
 `node_modules`, `build`, `R`, `python`, `ext`, etc. wholesale with
 `USE_SOURCE_PERMISSIONS` — meaning `npm install` and `npm run build` (tsc)
@@ -486,11 +451,8 @@ separate subproject and Node itself is downloaded by
 Layout of a finished install (`--prefix /opt` → `/opt/shiny-server/`):
 
 ```
-/opt/shiny-server/bin/shiny-server        <- native launcher (src/launcher.cc)
+/opt/shiny-server/bin/shiny-server        <- launcher script
 /opt/shiny-server/ext/node/bin/shiny-server <- copy of node (install-node.sh:61)
 /opt/shiny-server/lib/main.js             <- JS entry point
 /opt/shiny-server/build/Release/posix.node<- node-gyp addon
 ```
-
-The launcher's `dirname(dirname(argv0))` walk (`src/launcher.cc:125`) is exactly
-what ties the first line to the other three.

@@ -1,4 +1,4 @@
-project(pandoc)
+project(pandoc NONE)
 
 set(PANDOC_VERSION 1.19.2.1)
 

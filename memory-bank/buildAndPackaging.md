@@ -1,6 +1,6 @@
 ---
 title: Build And Packaging
-description: How Shiny Server is compiled, vendored, and shipped — CMake/CPack orchestration, the vendored Node runtime (ext/node, install-node.sh, bin/node and bin/npm shims, .nvmrc), the vendored pandoc binaries, the C++ launcher and node-gyp posix module, .deb/.rpm construction with their postinst/posttrans/prerm scripts, the installed /opt/shiny-server layout, systemd/Upstart/SysV service registration, Jenkins CI, developer setup on Linux vs macOS, and the gotchas that break builds.
+description: How Shiny Server is compiled, vendored, and shipped — CMake/CPack orchestration, the vendored Node runtime (ext/node, install-node.sh, bin/node and bin/npm shims, .nvmrc), the vendored pandoc binaries, the launcher script, the node-gyp posix module, .deb/.rpm construction with their postinst/posttrans/prerm scripts, the installed /opt/shiny-server layout, systemd/Upstart/SysV service registration, Jenkins CI, developer setup on Linux vs macOS, and the gotchas that break builds.
 ---
 
 # Build And Packaging
@@ -33,7 +33,7 @@ called from it. The order matters and is non-obvious:
 3. `cmake -DCMAKE_INSTALL_PREFIX=/opt ../..` then `make`, out of
    `packaging/build/` (`packaging/make-package.sh:48-51`). **Configure time**
    is when pandoc is downloaded and when `VERSION`/`GIT_VERSION` are written;
-   **build time** produces exactly one artifact, the C++ launcher.
+   **build time** does nothing.
 4. `./external/node/install-node.sh` — downloads and unpacks the runtime into
    `ext/node/` (`packaging/make-package.sh:56`).
 5. `./bin/npm install` (all deps, including dev) → `./bin/npm run build` (tsc)
@@ -45,16 +45,11 @@ called from it. The order matters and is non-obvious:
 7. Re-installs devDependencies afterwards so the workspace is usable for tests
    (`packaging/make-package.sh:71`).
 
-So: CMake compiles almost nothing. It is used as a **staging and packaging
-engine**, plus a tiny C++ build.
+So: CMake compiles nothing. It is used only as a **staging and packaging
+engine**.
 
 ### What actually gets compiled
 
-- **The launcher** (`src/CMakeLists.txt:1-2`) — `src/launcher.cc` → `bin/shiny-server`,
-  written directly back into the source tree because
-  `CMAKE_RUNTIME_OUTPUT_DIRECTORY` points at `${CMAKE_CURRENT_SOURCE_DIR}/bin`
-  (`CMakeLists.txt:5`). It is gitignored. `src/launcher.h` is generated from
-  `src/launcher.h.in` and bakes in `${CMAKE_INSTALL_PREFIX}` — also gitignored.
 - **`posix.node`** (`binding.gyp`) — built by node-gyp as a side effect of
   `npm install`, into `build/Release/posix.node`. Four `lib/core/` modules require
   it by that literal relative path (e.g. `lib/core/fsutil.js:17`), so the
@@ -62,22 +57,14 @@ engine**, plus a tiny C++ build.
   is gitignored. This is the one place where a gitignored *build output*
   directory is a required package payload.
 
-### The launcher, and why it exists
+### The launcher
 
-`src/launcher.cc` is a ~130-line C++ exec wrapper. It resolves its own real
-path (`/proc/<pid>/exe` on Linux, `_NSGetExecutablePath` on macOS —
-`src/launcher.cc:70-125`), takes `dirname(dirname(...))` as the install root,
-and `execv`s `<root>/ext/node/bin/shiny-server` with `<root>/lib/main.js`
-prepended to argv (`src/launcher.cc:45-58`).
-
-Two consequences worth remembering:
-
-- Because the base dir is derived from the *resolved* executable path, the
-  `/usr/bin/shiny-server` symlink created by postinst works correctly.
-- `ext/node/bin/shiny-server` is a **copy of the node binary under a different
-  name** (`external/node/install-node.sh:61`). That is purely so the daemon
-  shows up as `shiny-server` in `ps`/`pgrep` — which the Upstart
-  `post-start` health check depends on (`config/upstart/shiny-server.conf:16`).
+`bin/shiny-server` is a committed shell script that starts the vendored node with
+`lib/main.js`; see "The launcher" in `nativePrivileges.md`. It resolves its own
+real path, so the `/usr/bin/shiny-server` symlink created by postinst works.
+`ext/node/bin/shiny-server` is a **copy of the node binary under a different
+name** (`external/node/install-node.sh:61`), so that the command line in `ps`
+shows `shiny-server`. Its short process name is `MainThread`, which Node 24 sets.
 
 ## The vendored Node runtime
 
@@ -166,7 +153,7 @@ Gotchas:
 `packaging/make-package.sh:50`), so everything installs under
 **`/opt/shiny-server/`**:
 
-- `bin/` — `shiny-server` (the compiled launcher), `node`, `npm`,
+- `bin/` — `shiny-server` (the launcher), `node`, `npm`,
   `deploy-example` (`CMakeLists.txt:56-61`; `deploy-example` is generated from
   `bin/deploy-example.in` so the prefix can be substituted).
 - `ext/node/`, `ext/pandoc/` — the vendored runtimes.
@@ -333,8 +320,7 @@ From-scratch local build, Linux:
 `packaging/make-package.sh`, which does all of it.
 
 **macOS**: partially supported. `install-node.sh` handles `darwin`/`arm64`,
-`launcher.cc` has an `__APPLE__` branch, and the native `posix` module and the
-test suite build and run — this is what commit 3d31ccf ("Allow building on
+and the launcher, the native `posix` module and the test suite work — this is what commit 3d31ccf ("Allow building on
 macOS") enabled, and NEWS 1.5.23 advertises. What does *not* work: pandoc
 vendoring fetches Linux binaries, and `packaging/make-package.sh` cannot
 produce a package (no `dpkg`/`rpm`, and the generator autodetect at
@@ -375,5 +361,5 @@ is a *development* platform only; releases are Linux-only.
 - `external/pandoc` runs at *configure* time, so a network outage or an S3
   change breaks `cmake`, not `make`.
 - Platform assumptions baked in throughout: Linux, root, `/proc` available
-  (both `launcher.cc` and the postinst init-system detection read it), glibc,
+  (`lib/core/` and the postinst init-system detection read it), glibc,
   and a distro that is Debian-ish or RedHat/SuSE-ish.
