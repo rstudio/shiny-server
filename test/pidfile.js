@@ -183,6 +183,40 @@ describe('pidfile', function() {
     });
   });
 
+  describe('when the pidfile is deleted while it is being locked', function() {
+    // Runs `before` after acquire() opens the file, before the helper locks it.
+    function withRace(before) {
+      var racing = rewire('../lib/core/pidfile');
+      racing.__set__('child_process', {
+        spawnSync: function() {
+          before();
+          return child_process.spawnSync.apply(child_process, arguments);
+        }
+      });
+      return racing;
+    }
+
+    it('locks the new file, so that a third server is refused', function() {
+      assert.strictEqual(pidfile.acquire(target).ok, true);
+      // The first server exits just as the second one starts.
+      var second = withRace(function() { pidfile.release(target); });
+      try {
+        assert.deepStrictEqual(second.acquire(target), {ok: true});
+        assert.strictEqual(fs.readFileSync(target, 'ascii'), String(process.pid));
+        var third = rewire('../lib/core/pidfile').acquire(target);
+        assert.strictEqual(third.reason, pidfile.LOCKED);
+      } finally {
+        second.release(target);
+      }
+    });
+
+    it('gives up if that keeps happening', function() {
+      var racing = withRace(function() { fs.unlinkSync(target); });
+      assert.throws(function() { racing.acquire(target); },
+        /deleted or replaced 5 times/);
+    });
+  });
+
   describe('lock helper failures', function() {
     // A rewired copy per test, so stubbed spawnSync/resolveLockHelper never
     // leak into the behavioral tests above.

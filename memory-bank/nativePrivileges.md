@@ -99,6 +99,8 @@ a lockfile and not the old `fcntl(F_SETLK)` record lock:
 3. The helper takes an exclusive, nonblocking lock on fd 3 and exits. Because
    fd 3 shares Node's open file description, **the lock survives the helper's
    exit** — no helper process stays alive.
+   Node then checks that the path still names the locked file, and starts again
+   if a server that is exiting deleted it meanwhile.
 4. Node keeps its descriptor open until `release()` or process exit; the
    kernel drops the lock when the last descriptor closes, even on SIGKILL.
 
