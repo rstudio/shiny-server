@@ -122,6 +122,9 @@ jobs:
           done
       - uses: actions/checkout@v7
       - run: packaging/make-package.sh DEB
+      # Jenkins refuses to build a package if this changes a committed file, such
+      # as npm-shrinkwrap.json.
+      - run: git diff --exit-code
       - run: apt-get install -y --no-install-recommends ./packaging/build/shiny-server-*.deb
       - name: Get a page from the installed server
         run: |

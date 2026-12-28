@@ -7,6 +7,7 @@
     "": {
       "name": "shiny-server",
       "version": "1.5.28",
+      "hasInstallScript": true,
       "license": "AGPL-3.0",
       "dependencies": {
         "bash": "^0.0.1",
