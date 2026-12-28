@@ -5,6 +5,7 @@ npm-debug.log
 external/node/ex-node1234/
 external/node/node-*
 ext/
+lib/native/posix-compiled-here.node*
 .vagrant
 node_modules/
 __pycache__/

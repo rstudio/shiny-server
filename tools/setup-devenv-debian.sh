@@ -4,6 +4,6 @@ set -e
 
 cd "$(dirname $0)"
 
-sudo apt-get install make gcc g++ git python libssl-dev cmake
+sudo apt-get install make git cmake
 
 ./_setup-devenv-common.sh

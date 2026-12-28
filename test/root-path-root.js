@@ -174,7 +174,7 @@ describe('paths that go through an app-writable folder (Linux, as root)', functi
       fs.unlinkSync(link);
       fs.symlinkSync(secret, path.join(dir, 'root-link'));
       fs.linkSync(path.join(dir, 'root-link'), link);
-      await assert.rejects(append(link, 'x'), /Refused to follow/);
+      await assert.rejects(append(link, 'x'), /Refused to follow.* Fix: use the path/);
     });
 
     it("follows another account's symlink in a folder only root can change", async function() {

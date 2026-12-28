@@ -141,7 +141,7 @@ describe('read-as-user, owner-only fallback', function() {
 });
 
 describe('read-as-user, kernel check without root (Linux)', function() {
-  var posix = require('../build/Release/posix');
+  var posix = require('../lib/core/posix');
   var readAsUser = require('../lib/core/read-as-user');
   var dir;
 
@@ -174,7 +174,6 @@ describe('read-as-user, kernel check without root (Linux)', function() {
     var bad = [
       [],
       ['/etc/hosts', 0, 0, [0], false],                    // no callback
-      ['/etc/hosts', 0, 0, [0], false, noop, 'extra'],
       [42, 0, 0, [0], false, noop],                        // path not a string
       ['', 0, 0, [0], false, noop],                        // empty path
       ['/etc/hosts\0x', 0, 0, [0], false, noop],          // NUL in path

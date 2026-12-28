@@ -1,6 +1,6 @@
 ---
 title: Build And Packaging
-description: How Shiny Server is compiled, vendored, and shipped — CMake/CPack orchestration, the vendored Node runtime (ext/node, install-node.sh, bin/node and bin/npm shims, .nvmrc), the vendored pandoc binaries, the launcher script, the node-gyp posix module, .deb/.rpm construction with their postinst/posttrans/prerm scripts, the installed /opt/shiny-server layout, systemd/Upstart/SysV service registration, Jenkins CI, developer setup on Linux vs macOS, and the gotchas that break builds.
+description: How Shiny Server is vendored and shipped — CMake/CPack orchestration, the vendored Node runtime (ext/node, install-node.sh, bin/node and bin/npm shims, .nvmrc), the vendored pandoc binaries, the launcher script, .deb/.rpm construction with their postinst/posttrans/prerm scripts, the installed /opt/shiny-server layout, systemd/Upstart/SysV service registration, Jenkins CI, developer setup on Linux vs macOS, and the gotchas that break builds.
 ---
 
 # Build And Packaging
@@ -45,17 +45,15 @@ called from it. The order matters and is non-obvious:
 7. Re-installs devDependencies afterwards so the workspace is usable for tests
    (`packaging/make-package.sh:71`).
 
-So: CMake compiles nothing. It is used only as a **staging and packaging
-engine**.
-
-### What actually gets compiled
-
-- **`posix.node`** (`binding.gyp`) — built by node-gyp as a side effect of
-  `npm install`, into `build/Release/posix.node`. Four `lib/core/` modules require
-  it by that literal relative path (e.g. `lib/core/fsutil.js:17`), so the
-  `build/` directory is shipped verbatim (`CMakeLists.txt:41`) even though it
-  is gitignored. This is the one place where a gitignored *build output*
-  directory is a required package payload.
+So: nothing is compiled, and no compiler is needed (`project(... NONE)`). The one
+piece of C++, `src/posix.cc`, comes ready-built in `lib/native`: run
+`tools/build-native.sh` after changing it, and commit the result. That script
+downloads a fixed version of Zig, whose C++ compiler makes the same files on any
+machine, for x64 and arm64 and for glibc 2.28 (what the bundled Node needs). The
+`native` CI job builds them again and compares. On other Linux machines,
+`npm install` compiles it (`tools/compile-native.js`). CMake
+is used only as a **staging and packaging engine**. The `package` CI job builds
+the .deb in a container without a compiler, installs it, and gets a page from it.
 
 ### The launcher
 
@@ -100,17 +98,14 @@ the vendored node, bypassing the deleted symlink.
 **This is the contract for all project tooling.** `tools/preflight.sh:9` runs
 `bin/node tools/check-licenses.js`; CI runs mocha via `./bin/node`
 (`Jenkinsfile:108`). Using your own `node`/`npm` from `nvm` or Homebrew is
-what causes the classic failure mode: `posix.node` gets compiled against a
-different ABI than the runtime that will load it, and the server dies at
-startup with a NODE_MODULE_VERSION mismatch. `.nvmrc` exists mostly so
+means testing with another runtime than the one that ships. `.nvmrc` exists mostly so
 `install-node.sh` has a single source of truth; a developer who `nvm use`s it
-gets an ABI-compatible local Node as a bonus, not as the supported path.
+gets the same Node as a bonus, not as the supported path.
 
 **`bin/npm` alone does not isolate scripts.** npm itself runs under the
-vendored node, but whatever it launches (`npm test`'s mocha, node-gyp during
-`npm ci`/`npm install`, lifecycle scripts) resolves `node` from `PATH`.
-With a different nvm Node first on `PATH`, `bin/npm ci` builds `posix.node`
-for that Node's ABI and `bin/npm test` runs the suite under it, which fails in
+vendored node, but whatever it launches (`npm test`'s mocha, lifecycle
+scripts) resolves `node` from `PATH`. With a different nvm Node first on
+`PATH`, `bin/npm test` runs the suite under it, which fails in
 confusing ways (e.g. `test/url-util.js` depends on a deprecation that differs
 between Node majors). Either put `ext/node/bin` first on `PATH` as well, or `nvm use` (the
 maintainer's habit for console work), which gives the same Node and the same
@@ -157,13 +152,13 @@ Gotchas:
   `deploy-example` (`CMakeLists.txt:56-61`; `deploy-example` is generated from
   `bin/deploy-example.in` so the prefix can be substituted).
 - `ext/node/`, `ext/pandoc/` — the vendored runtimes.
-- `lib/`, `node_modules/`, `build/` — the server itself and its native module.
+- `lib/`, `node_modules/` — the server itself.
 - `config/` (init scripts + default configs), `samples/`, `R/`, `python/`,
   `templates/`, `assets/`, `scripts/`, `tools/`, and also `test/` and
   `manual.test/` — the install list at `CMakeLists.txt:38-52` is broad, and
   dev/test material genuinely ships in the product.
 - Top-level `VERSION`, `GIT_VERSION`, `NOTICE`, `COPYING`, `NEWS`,
-  `package.json`, `binding.gyp`, `config.html`, `README.md`
+  `package.json`, `config.html`, `README.md`
   (`CMakeLists.txt:68-77`).
 
 Outside the prefix, created by the postinst scripts: `/usr/bin/shiny-server`
@@ -275,17 +270,15 @@ copies that diverge only in target platforms and publishing:
 
 - Parallel Docker containers built from `docker/jenkins/Dockerfile.<os>`:
   `ubuntu-20.04` + `centos8` public (`Jenkinsfile:80-83`), `ubuntu-18.04` +
-  `centos7` internal (`Jenkinsfile.internal:108-111`). x86_64 only — **there is
-  no ARM64 CI**, despite `install-node.sh` supporting it and NEWS claiming
-  ARM64 source builds work.
+  `centos7` internal (`Jenkinsfile.internal:108-111`). x86_64 only:
+  **no ARM64 package is built.** On ARM64, GitHub Actions runs just the
+  root-only tests (`.github/workflows/ci.yml`).
 - Workspace wiped and `git clean -ffdx`ed every run (`Jenkinsfile:12-16`);
   nothing is incremental. Stages: `make-package-jenkins.sh` → mocha via
   `./bin/node` → `tools/preflight.sh` (license + upstream-merge checks) →
   upload.
-- `packaging/make-package-jenkins.sh:9-14` wraps the build in `scl enable
-  devtoolset-11` when available, for old EL toolchains. Crucially it then
-  fails the build if `git diff --stat` is non-empty
-  (`packaging/make-package-jenkins.sh:16-20`) — because **the `tsc` output
+- `packaging/make-package-jenkins.sh` runs `make-package.sh`, and then
+  fails the build if `git diff --stat` is non-empty — because **the `tsc` output
   `.js` files are checked in** next to their `.ts` sources, and a build that
   regenerates them differently means someone forgot to commit.
 - Public job uploads the package plus `VERSION` to S3 and calls
@@ -300,16 +293,15 @@ copies that diverge only in target platforms and publishing:
 
 ## Developer setup
 
-`tools/setup-devenv-debian.sh` / `-redhat.sh` install a compiler toolchain,
-git, python, openssl headers, and cmake, then delegate to
+`tools/setup-devenv-debian.sh` / `-redhat.sh` install make, git and cmake, then delegate to
 `tools/_setup-devenv-common.sh`, which creates the `shiny` user, makes
 `/var/log/shiny-server` and `/srv/shiny-server`, runs cmake+make in
 `tools/build/`, and finishes with `bin/npm install`
 (`tools/_setup-devenv-common.sh:12-28`). Note it does **not** run
 `install-node.sh` first, so `bin/npm` only works if `ext/node` already exists —
 in practice you run `external/node/install-node.sh` yourself, or just use
-`packaging/make-package.sh`. The scripts are stale in details (they install
-`python`, i.e. Python 2, and `cmake28`), as are
+`packaging/make-package.sh`. The scripts are stale in details (one installs
+`cmake28`), as are
 `external/install-dependencies-*`, which document building CMake 2.8 from
 source even though `CMakeLists.txt:1` now requires 3.20.
 
@@ -320,7 +312,7 @@ From-scratch local build, Linux:
 `packaging/make-package.sh`, which does all of it.
 
 **macOS**: partially supported. `install-node.sh` handles `darwin`/`arm64`,
-and the launcher, the native `posix` module and the test suite work — this is what commit 3d31ccf ("Allow building on
+and the launcher and the test suite run — this is what commit 3d31ccf ("Allow building on
 macOS") enabled, and NEWS 1.5.23 advertises. What does *not* work: pandoc
 vendoring fetches Linux binaries, and `packaging/make-package.sh` cannot
 produce a package (no `dpkg`/`rpm`, and the generator autodetect at
@@ -344,16 +336,10 @@ is a *development* platform only; releases are Linux-only.
   build works; do delete it when a configure-time change (version, pandoc hash,
   install list) seems not to take effect — `CMakeCache.txt` will happily pin the
   old values.
-- **Two different `build/` directories.** Root `build/` is node-gyp output and
-  is *shipped*; `packaging/build/` is CMake output and is not. Both are
-  gitignored by the same rule.
 - **Order dependency**: running `cpack` without having run `npm install` and
-  `install-node.sh` first produces a package that is missing `node_modules`,
-  `ext/node`, and `build/Release/posix.node`, and it will not error — CPack
+  `install-node.sh` first produces a package that is missing `node_modules`
+  and `ext/node`, and it will not error — CPack
   installs whatever directories happen to exist.
-- **Mixing Node versions** between `npm install` (which builds `posix.node`)
-  and runtime is the most common self-inflicted breakage. Always go through
-  `bin/npm` / `bin/node`.
 - **Checked-in `tsc` output**: edit a `.ts` file, run `npm run build`, and
   commit *both*. CI enforces this.
 - The **install prefix is only half-parameterized** — the systemd unit hardcodes

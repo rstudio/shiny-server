@@ -12,12 +12,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends acl \
 
 WORKDIR /shiny-server
 
-# Installs the dependencies and compiles src/posix.cc. nodedir: use the
-# headers that come with the image, rather than downloading them.
-COPY package.json npm-shrinkwrap.json .npmrc binding.gyp ./
+# `npm ci` runs tools/compile-native.js, which looks at lib/native.
+COPY package.json npm-shrinkwrap.json .npmrc ./
+COPY tools/compile-native.js ./tools/
+COPY lib/native ./lib/native
 COPY src ./src
-RUN npm_config_nodedir=/usr/local npm ci
+RUN npm ci
 
 COPY . .
 
-CMD ["npx", "mocha", "test/read-as-user-root.js", "test/user-log-root.js", "test/app-log-root.js", "test/root-path-root.js", "test/root-path.js", "test/site-files-root.js"]
+CMD ["npx", "mocha", "test/read-as-user-root.js", "test/user-log-root.js", "test/app-log-root.js", "test/root-path-root.js", "test/root-path.js", "test/site-files-root.js", "test/native.js"]

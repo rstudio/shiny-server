@@ -66,3 +66,19 @@ describe('bin/shiny-server', function() {
     assert.deepStrictEqual(got.args, [path.join(root, 'lib/main.js')]);
   });
 });
+
+describe('installing the dependencies', function() {
+  it('compiles no dependency', function() {
+    // npm builds a package that has a binding.gyp, even without a script.
+    assert.ok(!fs.existsSync(path.join(project, 'binding.gyp')));
+    const packages = require('../npm-shrinkwrap.json').packages;
+    // Shiny Server's own, tools/compile-native.js. Without this line in the file,
+    // `npm install` adds it, and Jenkins refuses to build with a changed file.
+    assert.strictEqual(packages[''].hasInstallScript, true);
+    const withScripts = Object.keys(packages)
+      .filter(p => p !== '' && packages[p].hasInstallScript);
+    // Only for development on macOS, and package.json tells npm to skip its script.
+    assert.deepStrictEqual(withScripts, ['node_modules/fsevents']);
+    assert.strictEqual(require('../package.json').allowScripts.fsevents, false);
+  });
+});

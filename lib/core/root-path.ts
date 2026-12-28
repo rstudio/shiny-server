@@ -45,7 +45,7 @@ import * as fs from "fs";
 import * as fs_promises from "fs/promises";
 import * as path from "path";
 import { promisify } from "util";
-var posix = require("../../build/Release/posix");
+var posix = require("./posix");
 
 const fsOpen = promisify(fs.open);
 
@@ -351,7 +351,7 @@ function checkSymlink(link: Entry, linkTarget: string | null): void {
   throw systemError(
     "EACCES",
     `Refused to follow the symlink ${link.path}: an app could have put it ` +
-      "there. Use the path it leads to instead, or make the symlink as root"
+      "there. Fix: use the path it leads to instead, or make the symlink as root."
   );
 }
 

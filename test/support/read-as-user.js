@@ -28,7 +28,7 @@ var rewire = require('rewire');
  */
 exports.ownerOnlyReadAsUser = function() {
   var mod = rewire('../../lib/core/read-as-user');
-  var posix = Object.assign({}, require('../../build/Release/posix'));
+  var posix = Object.assign({}, require('../../lib/core/posix'));
   delete posix.openAsUser;
   mod.__set__('posix', posix);
   if (mod.kernelCheckAvailable())
