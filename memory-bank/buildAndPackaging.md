@@ -10,9 +10,9 @@ description: How Shiny Server is vendored and shipped — CMake/CPack orchestrat
 Shiny Server ships as a **self-contained tree under `/opt/shiny-server`** that
 carries its own Node.js runtime, its own pandoc binaries, and a full
 `node_modules`. It deliberately depends on almost nothing from the host distro
-(`CMakeLists.txt:176` lists only `lsb-release` and `libc6 >= 2.7` for Debian;
-`CMakeLists.txt:185` sets *no* RPM requires at all, and
-`CMakeLists.txt:157` turns off RPM auto-dependency generation entirely).
+(`CMakeLists.txt:174` lists only `lsb-release` and `libc6 >= 2.7` for Debian;
+`CMakeLists.txt:183` sets *no* RPM requires at all, and
+`CMakeLists.txt:155` turns off RPM auto-dependency generation entirely).
 
 The reason is the target audience: sysadmins on long-lived, conservative Linux
 boxes (RHEL/CentOS, Ubuntu LTS, SLES) who may have an ancient system Node or
@@ -136,7 +136,7 @@ Gotchas:
   They are inert unless something tries to render an Rmd.
 - These are ~60 MB static binaries each. They are the reason
   `CPACK_RPM_SPEC_INSTALL_POST` is neutered to `/bin/true`
-  (`CMakeLists.txt:154-155`) — rpmbuild's default post-install brp scripts
+  (`CMakeLists.txt:152-153`) — rpmbuild's default post-install brp scripts
   strip binaries and would corrupt them.
 - The pandoc version is ancient and pinned. Bumping it means updating both the
   version and both SHA1s; the comment at
@@ -145,22 +145,22 @@ Gotchas:
 
 ## What lands on disk
 
-`CPACK_SET_DESTDIR` is on and the prefix is `/opt` (`CMakeLists.txt:89-90`,
+`CPACK_SET_DESTDIR` is on and the prefix is `/opt` (`CMakeLists.txt:87-88`,
 `packaging/make-package.sh:50`), so everything installs under
 **`/opt/shiny-server/`**:
 
 - `bin/` — `shiny-server` (the launcher), `node`, `npm`,
-  `deploy-example` (`CMakeLists.txt:56-61`; `deploy-example` is generated from
+  `deploy-example` (`CMakeLists.txt:54-59`; `deploy-example` is generated from
   `bin/deploy-example.in` so the prefix can be substituted).
 - `ext/node/`, `ext/pandoc/` — the vendored runtimes.
 - `lib/`, `node_modules/` — the server itself.
 - `config/` (init scripts + default configs), `samples/`, `R/`, `python/`,
   `templates/`, `assets/`, `scripts/`, `tools/`, and also `test/` and
-  `manual.test/` — the install list at `CMakeLists.txt:38-52` is broad, and
+  `manual.test/` — the install list at `CMakeLists.txt:36-50` is broad, and
   dev/test material genuinely ships in the product.
 - Top-level `VERSION`, `GIT_VERSION`, `NOTICE`, `COPYING`, `NEWS`,
   `package.json`, `config.html`, `README.md`
-  (`CMakeLists.txt:68-77`).
+  (`CMakeLists.txt:66-75`).
 
 Outside the prefix, created by the postinst scripts: `/usr/bin/shiny-server`
 (symlink), `/etc/shiny-server/shiny-server.conf` (copied from
@@ -171,33 +171,33 @@ symlinks to the bundled welcome page and sample apps, only if absent),
 
 ## Versioning
 
-`CMakeLists.txt:14-17` `sed`s the `version` field out of `package.json`,
-splits it into major/minor/patch (`CMakeLists.txt:19-24`), and appends
+`CMakeLists.txt:12-14` reads the `version` field of `package.json`,
+splits it into major/minor/patch (`CMakeLists.txt:17-22`), and appends
 `$BUILD_NUMBER` from the environment — defaulting to `0` when unset
 (`CMakeLists.txt:7-11`). So a package version is `1.5.24.0` locally and
 `1.5.24.<jenkins build>` in CI. Two files are also written into the build dir:
 `VERSION` (that four-part string) and `GIT_VERSION` (`git describe --tags
---dirty`) — `CMakeLists.txt:28-33`. CI uploads `VERSION` next to the package
+--dirty`) — `CMakeLists.txt:26-31`. CI uploads `VERSION` next to the package
 so downstream tooling can discover the latest build (`Jenkinsfile:61`).
 
 Final filename is lowercased `shiny-server-<version>-<arch>.<ext>`
-(`CMakeLists.txt:167-168`), with arch from `dpkg --print-architecture` or
-`arch` (`CMakeLists.txt:93-108`).
+(`CMakeLists.txt:165-166`), with arch from `dpkg --print-architecture` or
+`arch` (`CMakeLists.txt:91-106`).
 
 ## Package scripts
 
 All four/five maintainer scripts are `.in` templates run through
 `configure_file` so `${CMAKE_INSTALL_PREFIX}` is substituted
-(`CMakeLists.txt:134-152`).
+(`CMakeLists.txt:132-150`).
 
 **Debian** (`packaging/debian-control/`) attaches postinst, prerm, postrm via
-`CPACK_DEBIAN_PACKAGE_CONTROL_EXTRA` (`CMakeLists.txt:141`). `postinst.in`
+`CPACK_DEBIAN_PACKAGE_CONTROL_EXTRA` (`CMakeLists.txt:139`). `postinst.in`
 does user creation (`useradd -r -m shiny`, relying on Debian's
 useradd creating the group), directory seeding, logrotate placement, LANG
 inference, and service registration.
 
 **RPM** (`packaging/rpm-script/`) is stranger. CMake reads the *rendered*
-`posttrans.sh` into a variable (`CMakeLists.txt:146-148`) and then
+`posttrans.sh` into a variable (`CMakeLists.txt:144-146`) and then
 `postinst.sh.in` ends with a literal `%posttrans` line followed by
 `${RPM_POSTTRANS_SCRIPT}` (`packaging/rpm-script/postinst.sh.in:49-51`) —
 i.e. it **smuggles an entire extra spec section into the generated spec file
@@ -207,13 +207,13 @@ upgrade it starts *after* the old package's files have been removed. This hack
 is fragile against CMake versions: `docker/jenkins/Dockerfile.centos8:27`
 explicitly warns to avoid CMake 3.18-3.20 "due to `%posttrans` issue".
 
-Also note `CMakeLists.txt:160-161`: `%define ignore #` plus
+Also note `CMakeLists.txt:158-159`: `%define ignore #` plus
 `CPACK_RPM_USER_FILELIST "%ignore /opt"` — a workaround so the RPM does not
 claim ownership of `/opt` itself.
 
 `packaging/rpm-script/prerm.sh.in` exists but **is not wired up** — CMake never
 sets `CPACK_RPM_PRE_UNINSTALL_SCRIPT_FILE` and never configures that template
-(only POSTTRANS/POSTINST/POSTRM appear at `CMakeLists.txt:116-118`). It is dead
+(only POSTTRANS/POSTINST/POSTRM appear at `CMakeLists.txt:114-116`). It is dead
 code. RPM users differ from Debian users here: `packaging/rpm-script/postinst.sh.in:14-19`
 explicitly `groupadd`s and sets `-s /bin/sh`.
 
@@ -289,7 +289,7 @@ copies that diverge only in target platforms and publishing:
   (`Jenkinsfile.internal:145-160`).
 - `docker/jenkins/publish-build.sh:113-118` infers open-source vs professional
   by testing for `CMakeOverlay.txt` — the same file CMake conditionally
-  includes at `CMakeLists.txt:129-131`. That overlay is the Shiny Server Pro
+  includes at `CMakeLists.txt:127-129`. That overlay is the Shiny Server Pro
   hook; it is absent from this repo.
 
 ## Developer setup

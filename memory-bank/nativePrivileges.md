@@ -430,7 +430,7 @@ deploy on:
 - Defaults such as `/var/shiny-server/sockets`, `/srv/shiny-server`, and
   `/var/log/shiny-server` (`config/default.config`) don't exist on a Mac; dev
   usually runs non-root with a custom config.
-- Packaging (deb/rpm via CPack, `CMakeLists.txt:80+`) is Linux-only, and the
+- Packaging (deb/rpm via CPack, `CMakeLists.txt:78+`) is Linux-only, and the
   `shiny` service account is created (`useradd -r -m shiny`) by the postinst
   scripts (`packaging/debian-control/postinst.in:7-16`), which also symlink
   `/usr/bin/shiny-server` to the launcher (`postinst.in:6`) and chown
