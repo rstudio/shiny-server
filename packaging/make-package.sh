@@ -22,6 +22,16 @@ then
 	exit 1
 fi
 
+# What this kind of package calls this machine's architecture
+ARCHITECTURE=`uname -m`
+if [ "$GENERATOR" == "DEB" ]
+then
+	case "$ARCHITECTURE" in
+		x86_64) ARCHITECTURE=amd64 ;;
+		aarch64) ARCHITECTURE=arm64 ;;
+	esac
+fi
+
 if [ "$CMAKE" == "" ]
 then
 	CMAKE="cmake"
@@ -47,7 +57,7 @@ DIR=`pwd`
 PATH=$DIR/../bin:$PATH
 mkdir -p build
 cd build
-"$CMAKE" -DCMAKE_INSTALL_PREFIX=/opt ../..
+"$CMAKE" -DCMAKE_INSTALL_PREFIX=/opt -DPACKAGE_ARCHITECTURE="$ARCHITECTURE" ../..
 make
 
 # START: building in project root --------------------------

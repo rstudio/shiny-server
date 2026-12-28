@@ -74,14 +74,26 @@ install_package() {
     # Not the recommended r-base: install-r.sh installed R.
     *.deb) DEBIAN_FRONTEND=noninteractive \
       apt-get install -y --no-install-recommends "$1" ;;
-    *.rpm) dnf install -y "$1" ;;
+    *.rpm)
+      if command -v zypper > /dev/null; then
+        zypper -n --no-gpg-checks install --allow-unsigned-rpm "$1"
+      else
+        dnf install -y "$1"
+      fi
+      ;;
   esac
 }
 
 remove_package() {
   case "$package" in
     *.deb) DEBIAN_FRONTEND=noninteractive apt-get remove -y shiny-server ;;
-    *.rpm) dnf remove -y shiny-server ;;
+    *.rpm)
+      if command -v zypper > /dev/null; then
+        zypper -n remove shiny-server
+      else
+        dnf remove -y shiny-server
+      fi
+      ;;
   esac
 }
 
