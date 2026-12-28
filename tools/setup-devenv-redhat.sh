@@ -4,6 +4,6 @@ set -e
 
 cd "$(dirname $0)"
 
-sudo yum install make gcc gcc-c++ git python openssl-devel cmake28
+sudo yum install make git cmake28
 
 ./_setup-devenv-common.sh

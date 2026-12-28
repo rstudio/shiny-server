@@ -51,7 +51,7 @@
 
 import * as fs from "fs";
 import { promisify } from "util";
-var posix = require("../../build/Release/posix");
+var posix = require("./posix");
 var userDb = require("./user-db");
 
 const fsOpen = promisify(fs.open);

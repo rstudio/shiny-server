@@ -25,8 +25,8 @@ source ~/.nvm/nvm.sh >/dev/null && nvm use >/dev/null && <command>
 ```
 
 `nvm use` reads `.nvmrc`, so after step 3 it selects the *new* version. Don't
-rely on `bin/npm` alone: scripts it launches (node-gyp, mocha) use whatever
-`node` is on `PATH`, which builds `posix.node` for the wrong ABI.
+rely on `bin/npm` alone: scripts it launches (mocha) use whatever `node` is on
+`PATH`.
 
 ## 0. Preconditions
 
@@ -96,10 +96,7 @@ version to nvm for console use; it is a no-op if nvm already has it.
 source ~/.nvm/nvm.sh >/dev/null && nvm use >/dev/null && npm install
 ```
 
-This step is required, not optional. The root `binding.gyp` makes npm
-rebuild `build/Release/posix.node`. Without it, tests die with
-`MODULE_NOT_FOUND` (fresh worktree) or a `NODE_MODULE_VERSION` mismatch. Don't
-call node-gyp directly; `npm install` is the supported route.
+This step is required, not optional: a fresh worktree has no `node_modules`.
 
 - `npm-shrinkwrap.json` should be unchanged. If it changes, stop and show
   the user the diff before going on.
@@ -175,9 +172,7 @@ gh pr create --repo rstudio/shiny-server --base master \
 
 ## Out of scope: major-version bumps
 
-A major bump (e.g. 24 -> 26) changes `NODE_MODULE_VERSION`, and usually needs
-a `nan` upgrade in lockstep (see the "Node version" section of
-`memory-bank/techContext.md`). It may also need `engines` in `package.json` and dependency work.
+A major bump (e.g. 24 -> 26) can change how Node behaves. It may need `engines` in `package.json` and dependency work.
 Tell the user it's out of scope, and don't use this skill for it.
 
 ## Keeping this skill current

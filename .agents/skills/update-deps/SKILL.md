@@ -38,9 +38,12 @@ Each Bash call is a fresh shell, so prefix every npm/node command with
 `source ~/.nvm/nvm.sh >/dev/null && nvm use >/dev/null && ...`.
 
 Why it matters: the `.npmrc` setting `min-release-age` needs npm 11.10+, which
-an older npm silently ignores. And `bin/npm` alone runs scripts (node-gyp,
-mocha) under whatever `node` is on `PATH`, which builds `posix.node` for the
-wrong ABI.
+an older npm silently ignores. And `bin/npm` alone runs scripts (mocha)
+under whatever `node` is on `PATH`.
+
+Don't take a dependency that compiles something (`hasInstallScript` in
+`npm-shrinkwrap.json`): the package is built without a compiler, and
+`test/launcher.js` checks for it.
 
 ## 1. Branch and baseline
 

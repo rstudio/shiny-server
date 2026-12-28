@@ -11,311 +11,40 @@
  *
  */
 
-// See https://github.com/nodejs/nan/issues/807#issuecomment-581536991
-// Clang spells this warning -Wcast-function-type-mismatch and reports __GNUC__
-// as 4, so it needs a branch of its own; ignoring -Wunknown-warning-option
-// first keeps the pragma harmless on clangs that know neither spelling.
-#if defined(__clang__)
-#define DISABLE_WCAST_FUNCTION_TYPE \
-  _Pragma("clang diagnostic push") \
-  _Pragma("clang diagnostic ignored \"-Wunknown-warning-option\"") \
-  _Pragma("clang diagnostic ignored \"-Wcast-function-type\"") \
-  _Pragma("clang diagnostic ignored \"-Wcast-function-type-mismatch\"")
-#define DISABLE_WCAST_FUNCTION_TYPE_END _Pragma("clang diagnostic pop")
-#elif defined(__GNUC__) && __GNUC__ >= 8
-#define DISABLE_WCAST_FUNCTION_TYPE _Pragma("GCC diagnostic push") _Pragma("GCC diagnostic ignored \"-Wcast-function-type\"")
-#define DISABLE_WCAST_FUNCTION_TYPE_END _Pragma("GCC diagnostic pop")
-#else
-#define DISABLE_WCAST_FUNCTION_TYPE
-#define DISABLE_WCAST_FUNCTION_TYPE_END
-#endif
+// One thing Node can't do: a file operation with another user's permissions.
+// lib/core/posix.ts is the only caller. It checks the arguments and makes the
+// errors, so that there is as little as possible to do here.
+//
+// Linux only. It is shipped ready-built, in lib/native. After changing this
+// file, run tools/build-native.sh and commit the result.
 
-DISABLE_WCAST_FUNCTION_TYPE
-#include <nan.h>
-DISABLE_WCAST_FUNCTION_TYPE_END
-#include <stdlib.h>
-#include <unistd.h>
 #include <errno.h>
-#include <sys/types.h>
-#include <pwd.h>
-#include <grp.h>
 #include <fcntl.h>
-#include <string>
-#include <string.h>
-#include <vector>
-#include <memory>
-#ifdef __linux__
-#include <pthread.h>
 #include <limits.h>
 #include <linux/capability.h>
 #include <linux/magic.h>
+#include <node_api.h>
+#include <pthread.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
 #include <sys/syscall.h>
-#endif
+#include <sys/types.h>
+#include <unistd.h>
 
-using namespace node;
-//using namespace v8;
+#include <memory>
+#include <string>
+#include <vector>
 
-namespace {
-  // Helper methods for setting object properties
-
-  void ObjSet(v8::Local<v8::Object> obj, const char * name, const char * value) {
-    Nan::Set(obj,
-      Nan::New<v8::String>(name).ToLocalChecked(),
-      Nan::New<v8::String>(value).ToLocalChecked()
-    ).Check();
-  }
-
-  void ObjSet(v8::Local<v8::Object> obj, const char * name, v8::Local<v8::Number> value) {
-    Nan::Set(obj,
-      Nan::New<v8::String>(name).ToLocalChecked(),
-      value
-    ).Check();
-  }
-}
-
-
-void GetPwNam(const Nan::FunctionCallbackInfo<v8::Value>& info) {
-  if (info.Length() < 1) {
-    Nan::ThrowTypeError("getpwnam requires 1 argument");
-    return;
-  }
-
-  Nan::Utf8String pwnam(Nan::To<v8::String>(info[0]).ToLocalChecked());
-
-  int err = 0;
-  struct passwd pwd;
-  struct passwd *pwdp = NULL;
-
-  int bufsize = sysconf(_SC_GETPW_R_SIZE_MAX);
-  if (bufsize == -1)  // value was indeterminant
-    bufsize = 16384;
-  std::vector<char> buf(bufsize);
-
-  errno = 0;
-  if ((err = getpwnam_r(*pwnam, &pwd, buf.data(), bufsize, &pwdp)) || pwdp == NULL) {
-    if (errno == 0) {
-      info.GetReturnValue().Set(Nan::Null());
-      return;
-    }
-    else {
-      Nan::ThrowError(Nan::ErrnoException(errno, "getpwnam_r"));
-      return;
-    }
-  }
-
-  v8::Local<v8::Object> userInfo = Nan::New<v8::Object>();
-  ObjSet(userInfo, "name", pwd.pw_name);
-  ObjSet(userInfo, "passwd", pwd.pw_passwd);
-  ObjSet(userInfo, "uid", Nan::New<v8::Number>(pwd.pw_uid));
-  ObjSet(userInfo, "gid", Nan::New<v8::Number>(pwd.pw_gid));
-  ObjSet(userInfo, "gecos", pwd.pw_gecos);
-  ObjSet(userInfo, "home", pwd.pw_dir);
-  ObjSet(userInfo, "shell", pwd.pw_shell);
-
-  info.GetReturnValue().Set(userInfo);
-}
-
-void GetPwUid(const Nan::FunctionCallbackInfo<v8::Value>& info) {
-
-  if (info.Length() < 1) {
-    Nan::ThrowTypeError("getpwuid requires 1 argument");
-    return;
-  }
-
-  uid_t pwuid = Nan::To<v8::Integer>(info[0]).ToLocalChecked()->Value();
-
-  int err = 0;
-  struct passwd pwd;
-  struct passwd *pwdp = NULL;
-
-  int bufsize = sysconf(_SC_GETPW_R_SIZE_MAX);
-  if (bufsize == -1)  // value was indeterminant
-    bufsize = 16384;
-  std::vector<char> buf(bufsize);
-
-  errno = 0;
-  if ((err = getpwuid_r(pwuid, &pwd, buf.data(), bufsize, &pwdp)) || pwdp == NULL) {
-    if (errno == 0) {
-      info.GetReturnValue().Set(Nan::Null());
-      return;
-    }
-    else {
-      Nan::ThrowError(Nan::ErrnoException(errno, "getpwuid_r"));
-      return;
-    }
-  }
-
-  v8::Local<v8::Object> userInfo = Nan::New<v8::Object>();
-  ObjSet(userInfo, "name", pwd.pw_name);
-  ObjSet(userInfo, "passwd", pwd.pw_passwd);
-  ObjSet(userInfo, "uid", Nan::New<v8::Number>(pwd.pw_uid));
-  ObjSet(userInfo, "gid", Nan::New<v8::Number>(pwd.pw_gid));
-  ObjSet(userInfo, "gecos", pwd.pw_gecos);
-  ObjSet(userInfo, "home", pwd.pw_dir);
-  ObjSet(userInfo, "shell", pwd.pw_shell);
-
-  info.GetReturnValue().Set(userInfo);
-  return;
-}
-
-void GetGroupList(const Nan::FunctionCallbackInfo<v8::Value>& info) {
-  if (info.Length() < 1) {
-    Nan::ThrowTypeError("getgrouplist requires 1 argument");
-    return;
-  }
-
-  Nan::Utf8String name(Nan::To<v8::String>(info[0]).ToLocalChecked());
-
-  int err = 0;
-  struct passwd pwd;
-  struct passwd *pwdp = NULL;
-
-  int bufsize = sysconf(_SC_GETPW_R_SIZE_MAX);
-  if (bufsize == -1)  // value was indeterminant
-    bufsize = 16384;
-  std::vector<char> buf(bufsize);
-
-#ifdef __linux__
-  typedef gid_t result_t;
-#else
-  typedef int result_t;
-#endif
-
-  errno = 0;
-  if ((err = getpwnam_r(*name, &pwd, buf.data(), bufsize, &pwdp)) || pwdp == NULL) {
-    if (errno == 0) {
-      info.GetReturnValue().Set(Nan::Null());
-      return;
-    }
-    else {
-      Nan::ThrowError(Nan::ErrnoException(errno, "getpwnam_r"));
-      return;
-    }
-  }
-
-  int ngrp = 64;
-  gid_t gid = pwd.pw_gid;
-
-  for (int i = 0; i < 3; i++) {
-
-    std::vector<result_t> groups(ngrp);
-
-    errno = 0;
-    err = getgrouplist(*name, gid, groups.data(), &ngrp);
-    if (err == -1) {
-      // Not enough buffer space; ngrp has the necessary number
-      continue;
-#ifndef __linux__
-    } else if (err != 0) {
-      // On BSD, return value is 0 on success
-      Nan::ThrowError("Unexpected error calling getgrouplist");
-      return;
-#endif
-    }
-    else {
-      v8::Local<v8::Array> groupList = Nan::New<v8::Array>();
-      for (int j = 0; j < ngrp; j++) {
-        Nan::Set(groupList, j, Nan::New<v8::Integer>(groups[j]));
-      }
-      info.GetReturnValue().Set(groupList);
-      return;
-    }
-  }
-
-  Nan::ThrowError("Unexpected getgrouplist behavior");
-  return;
-}
-
-void GetGrNam(const Nan::FunctionCallbackInfo<v8::Value>& info) {
-  if (info.Length() < 1) {
-    Nan::ThrowTypeError("getgrouplist requires 1 argument");
-    return;
-  }
-
-  Nan::Utf8String name(Nan::To<v8::String>(info[0]).ToLocalChecked());
-
-  errno = 0;
-  struct group * group = getgrnam(*name);
-  if (!group) {
-    if (errno == 0) {
-      info.GetReturnValue().Set(Nan::Null());
-      return;
-    }
-    else {
-      Nan::ThrowError(Nan::ErrnoException(errno, "getgrnam"));
-      return;
-    }
-  }
-
-  v8::Local<v8::Object> groupInfo = Nan::New<v8::Object>();
-  ObjSet(groupInfo, "name", group->gr_name);
-  ObjSet(groupInfo, "passwd", group->gr_passwd);
-  ObjSet(groupInfo, "gid", Nan::New<v8::Integer>(group->gr_gid));
-  v8::Local<v8::Array> members = Nan::New<v8::Array>();
-  for (int i = 0; group->gr_mem[i]; i++) {
-    members->Set(Nan::GetCurrentContext(), members->Length(),
-      Nan::New<v8::String>(group->gr_mem[i]).ToLocalChecked()).Check();
-  }
-  groupInfo->Set(Nan::GetCurrentContext(),
-    Nan::New<v8::String>("members").ToLocalChecked(),
-    members).Check();
-
-  info.GetReturnValue().Set(groupInfo);
-  return;
-}
-
-void AcquireRecordLock(const Nan::FunctionCallbackInfo<v8::Value>& info) {
-  // Args: fd, lockType, whence, start, len
-
-  if (info.Length() < 5) {
-    Nan::ThrowTypeError("acquireRecordLock requires 5 arguments");
-    return;
-  }
-
-  v8::Local<v8::Context> ctx = Nan::GetCurrentContext();
-  int fd         = info[0]->IntegerValue(ctx).ToChecked();
-  short lockType = info[1]->IntegerValue(ctx).ToChecked();
-  short whence   = info[2]->IntegerValue(ctx).ToChecked();
-  off_t start    = info[3]->IntegerValue(ctx).ToChecked();
-  off_t len      = info[4]->IntegerValue(ctx).ToChecked();
-
-  struct flock flk;
-  flk.l_type = lockType;
-  flk.l_whence = whence;
-  flk.l_start = start;
-  flk.l_len = len;
-
-  if (-1 == fcntl(fd, F_SETLK, &flk)) {
-    if (errno == EACCES || errno == EAGAIN) {
-      info.GetReturnValue().Set(Nan::False());
-      return;
-    } else {
-      Nan::ThrowError(Nan::ErrnoException(errno, "acquireRecordLock"));
-      return;
-    }
-  } else {
-    info.GetReturnValue().Set(Nan::True());
-    return;
-  }
-}
-
-#ifdef __linux__
-// ---------------------------------------------------------------------------
-// openAsUser(path, uid, gid, groups, directory, callback)
-//   Opens `path` read-only. Calls back with (err, fd).
-// findAsUser(path, uid, gid, groups, callback)
-//   The same, but the descriptor is only good for fstat (O_PATH), and the user
-//   needn't be able to read the file, only to reach it.
-// createFileAsUser(path, uid, gid, groups, mode, callback)
-//   Creates the file `path` with exactly the permissions `mode`, ignoring
-//   umask, and opens it for appending. Calls back with (err, fd). Fails with
-//   EEXIST if anything has that name, even a symlink.
-// mkdirAsUser(path, uid, gid, groups, callback)
-// unlinkAsUser(path, uid, gid, groups, callback)
-//   Call back with (err).
+// asUser(operation, path, uid, gid, groups, directory, mode, callback)
+//   operation: one of UserFileOp, by number
+//   groups: a Uint32Array
+//   callback: called with (error, fd). `error` is 0 or an errno value, and `fd`
+//     is -1 for an operation that opens nothing.
+//
+// What the operations do is described in lib/core/posix.ts.
 //
 // Each does one file operation, with the kernel checking permissions as if
 // the user identified by `uid`, `gid` (primary group) and `groups` (all of
@@ -383,7 +112,10 @@ void AcquireRecordLock(const Nan::FunctionCallbackInfo<v8::Value>& info) {
 
 namespace {
 
-  enum class UserFileOp { kOpen, kFind, kCreateFile, kMkdir, kUnlink };
+  // The numbers are also in lib/core/posix.ts.
+  enum class UserFileOp {
+    kOpen = 0, kFind = 1, kCreateFile = 2, kMkdir = 3, kUnlink = 4
+  };
 
   struct AsUserRequest {
     // Inputs
@@ -399,6 +131,10 @@ namespace {
     // by a successful kOpen, kFind or kCreateFile.
     int fd = -1;
     int error = 0;
+
+    // For Node
+    napi_async_work work = NULL;
+    napi_ref callback = NULL;
   };
 
   // Like open(path, O_PATH), but fails if any part of `path` is a symlink.
@@ -576,188 +312,114 @@ namespace {
     return NULL;
   }
 
-  const char* UserFileOpName(UserFileOp op) {
-    switch (op) {
-      case UserFileOp::kOpen: return "openAsUser";
-      case UserFileOp::kFind: return "findAsUser";
-      case UserFileOp::kCreateFile: return "createFileAsUser";
-      case UserFileOp::kMkdir: return "mkdirAsUser";
-      case UserFileOp::kUnlink: return "unlinkAsUser";
-    }
-    return "";
-  }
-
-  class AsUserWorker : public Nan::AsyncWorker {
-  public:
-    AsUserWorker(Nan::Callback* callback,
-                 std::unique_ptr<AsUserRequest> request)
-      : Nan::AsyncWorker(callback, "shiny-server:asUser"),
-        request_(std::move(request)) {}
-
-    // Runs on a libuv thread-pool thread. It must not change credentials
-    // itself (rule 2 above); it only runs the dedicated thread to completion.
-    void Execute() override {
-      pthread_t thread;
-      int err = pthread_create(&thread, NULL, AsUserThreadMain,
-                               request_.get());
-      if (err != 0) {
-        request_->error = err;
-        return;
-      }
-
-      err = pthread_join(thread, NULL);
-      if (err != 0) {
-        // pthread_join can only fail for a thread that is not joinable or is
-        // the caller, neither of which is possible here. If it somehow did,
-        // the thread might still be running and writing to request_, which
-        // is freed when this worker is. There is no safe way to continue.
-        abort();
-      }
-    }
-
-    // Back on the main thread.
-    void HandleOKCallback() override {
-      Nan::HandleScope scope;
-      if (request_->error != 0) {
-        v8::Local<v8::Value> argv[] = {
-          Nan::ErrnoException(request_->error, UserFileOpName(request_->op),
-                              NULL, request_->path.c_str())
-        };
-        callback->Call(1, argv, async_resource);
-      } else if (request_->fd >= 0) {
-        v8::Local<v8::Value> argv[] = {
-          Nan::Null(), Nan::New<v8::Integer>(request_->fd)
-        };
-        callback->Call(2, argv, async_resource);
-      } else {
-        v8::Local<v8::Value> argv[] = { Nan::Null() };
-        callback->Call(1, argv, async_resource);
-      }
-    }
-
-  private:
-    std::unique_ptr<AsUserRequest> request_;
-  };
-
-  // A uid or gid argument must be a whole number that fits in 32 bits, and
-  // must not be -1 (0xFFFFFFFF), which the system calls treat as "no id".
-  bool IsValidId(v8::Local<v8::Value> value) {
-    return value->IsUint32() &&
-      Nan::To<uint32_t>(value).FromJust() != (uint32_t) -1;
-  }
-}
-
-// The JS functions documented above, one per operation.
-template <UserFileOp op>
-void AsUser(const Nan::FunctionCallbackInfo<v8::Value>& info) {
-  // Validate strictly. A mistake here would mean checking access as the wrong
-  // user.
-  const bool isOpen = op == UserFileOp::kOpen;
-  const bool isCreate = op == UserFileOp::kCreateFile;
-  const int callbackIndex = isOpen || isCreate ? 5 : 4;
-  const char* usage =
-    "Expected (path: string, uid: number, gid: number, groups: number[], "
-    "[openAsUser: directory: boolean], [createFileAsUser: mode: number], "
-    "callback: function)";
-  if (info.Length() != callbackIndex + 1 || !info[0]->IsString() ||
-      !IsValidId(info[1]) || !IsValidId(info[2]) || !info[3]->IsArray() ||
-      (isOpen && !info[4]->IsBoolean()) ||
-      (isCreate && !info[4]->IsUint32()) ||
-      !info[callbackIndex]->IsFunction()) {
-    Nan::ThrowTypeError(usage);
-    return;
-  }
-
-  std::unique_ptr<AsUserRequest> req(new AsUserRequest());
-  req->op = op;
-
-  Nan::Utf8String path(info[0]);
-  // A NUL byte would silently cut the path short when it reaches open().
-  if (path.length() == 0 || strlen(*path) != (size_t) path.length()) {
-    Nan::ThrowTypeError("path must be non-empty and contain no NUL bytes");
-    return;
-  }
-  req->path = std::string(*path, path.length());
-  req->uid = Nan::To<uint32_t>(info[1]).FromJust();
-  req->gid = Nan::To<uint32_t>(info[2]).FromJust();
-
-  v8::Local<v8::Array> groups = info[3].As<v8::Array>();
-  for (uint32_t i = 0; i < groups->Length(); i++) {
-    v8::Local<v8::Value> group = Nan::Get(groups, i).ToLocalChecked();
-    if (!IsValidId(group)) {
-      Nan::ThrowTypeError(usage);
+  // Runs on a libuv thread-pool thread. It must not change credentials itself
+  // (rule 2 above); it only runs the dedicated thread to completion.
+  void Execute(napi_env, void* data) {
+    AsUserRequest* req = static_cast<AsUserRequest*>(data);
+    pthread_t thread;
+    int err = pthread_create(&thread, NULL, AsUserThreadMain, req);
+    if (err != 0) {
+      req->error = err;
       return;
     }
-    req->groups.push_back(Nan::To<uint32_t>(group).FromJust());
+
+    err = pthread_join(thread, NULL);
+    if (err != 0) {
+      // pthread_join can only fail for a thread that is not joinable or is
+      // the caller, neither of which is possible here. If it somehow did,
+      // the thread might still be running and writing to the request, which
+      // is freed in Complete. There is no safe way to continue.
+      abort();
+    }
   }
 
-  if (isOpen)
-    req->directory = Nan::To<bool>(info[4]).FromJust();
-  if (isCreate)
-    req->mode = Nan::To<uint32_t>(info[4]).FromJust();
+  // Back on the main thread.
+  void Complete(napi_env env, napi_status status, void* data) {
+    std::unique_ptr<AsUserRequest> req(static_cast<AsUserRequest*>(data));
+    if (status != napi_ok)
+      req->error = ECANCELED;
 
-  Nan::Callback* callback =
-    new Nan::Callback(info[callbackIndex].As<v8::Function>());
-  Nan::AsyncQueueWorker(new AsUserWorker(callback, std::move(req)));
+    napi_value callback, undefined, args[2];
+    bool ready =
+      napi_get_reference_value(env, req->callback, &callback) == napi_ok &&
+      napi_get_undefined(env, &undefined) == napi_ok &&
+      napi_create_int32(env, req->error, &args[0]) == napi_ok &&
+      napi_create_int32(env, req->fd, &args[1]) == napi_ok;
+    napi_delete_reference(env, req->callback);
+    napi_delete_async_work(env, req->work);
+    if (ready) {
+      // If the callback throws, Node reports it once this returns.
+      napi_call_function(env, undefined, callback, 2, args, NULL);
+    } else if (req->fd != -1) {
+      // Node is shutting down, and nobody else knows of this descriptor.
+      close(req->fd);
+    }
+  }
+
+  napi_value AsUser(napi_env env, napi_callback_info info) {
+    size_t argc = 8;
+    napi_value argv[8];
+    std::unique_ptr<AsUserRequest> req(new AsUserRequest());
+    int32_t op;
+    size_t pathLength, groupCount;
+    napi_typedarray_type arrayType;
+    void* groups;
+    napi_valuetype callbackType;
+    napi_value name;
+
+    // posix.ts has checked the arguments. This only makes sure that a mistake
+    // there can't lead to an operation as the wrong user.
+    if (napi_get_cb_info(env, info, &argc, argv, NULL, NULL) != napi_ok ||
+        argc != 8 ||
+        napi_get_value_int32(env, argv[0], &op) != napi_ok ||
+        op < 0 || op > static_cast<int32_t>(UserFileOp::kUnlink) ||
+        napi_get_value_string_utf8(env, argv[1], NULL, 0, &pathLength) != napi_ok ||
+        napi_get_value_uint32(env, argv[2], &req->uid) != napi_ok ||
+        napi_get_value_uint32(env, argv[3], &req->gid) != napi_ok ||
+        napi_get_typedarray_info(env, argv[4], &arrayType, &groupCount, &groups,
+                                 NULL, NULL) != napi_ok ||
+        arrayType != napi_uint32_array ||
+        napi_get_value_bool(env, argv[5], &req->directory) != napi_ok ||
+        napi_get_value_uint32(env, argv[6], &req->mode) != napi_ok ||
+        napi_typeof(env, argv[7], &callbackType) != napi_ok ||
+        callbackType != napi_function) {
+      napi_throw_type_error(env, NULL, "Invalid arguments for asUser");
+      return NULL;
+    }
+    req->op = static_cast<UserFileOp>(op);
+    const gid_t* gids = static_cast<const gid_t*>(groups);
+    req->groups.assign(gids, gids + groupCount);
+    req->path.resize(pathLength + 1);  // Room for the NUL that Node adds.
+
+    if (napi_get_value_string_utf8(env, argv[1], &req->path[0], pathLength + 1,
+                                   &pathLength) != napi_ok ||
+        napi_create_string_utf8(env, "shiny-server:asUser", NAPI_AUTO_LENGTH,
+                                &name) != napi_ok ||
+        napi_create_async_work(env, NULL, name, Execute, Complete, req.get(),
+                               &req->work) != napi_ok) {
+      napi_throw_error(env, NULL, "Could not prepare a file operation");
+      return NULL;
+    }
+    req->path.resize(pathLength);
+
+    if (napi_create_reference(env, argv[7], 1, &req->callback) != napi_ok ||
+        napi_queue_async_work(env, req->work) != napi_ok) {
+      if (req->callback != NULL)
+        napi_delete_reference(env, req->callback);
+      napi_delete_async_work(env, req->work);
+      napi_throw_error(env, NULL, "Could not start a file operation");
+      return NULL;
+    }
+    req.release();  // Complete frees it.
+    return NULL;
+  }
 }
-#endif // __linux__
 
-#ifdef __linux__
-// readlinkFd(fd)
-//   Returns what a symlink says, given a descriptor of the symlink itself
-//   (opened with O_PATH | O_NOFOLLOW). Node can only read a symlink by path,
-//   and then it could be another one by now. See lib/core/root-path.ts.
-void ReadlinkFd(const Nan::FunctionCallbackInfo<v8::Value>& info) {
-  if (info.Length() != 1 || !info[0]->IsInt32()) {
-    Nan::ThrowTypeError("Expected (fd: number)");
-    return;
-  }
-
-  char target[PATH_MAX];
-  ssize_t length = readlinkat(Nan::To<int32_t>(info[0]).FromJust(), "", target,
-                              sizeof(target));
-  if (length == -1) {
-    Nan::ThrowError(Nan::ErrnoException(errno, "readlinkFd"));
-    return;
-  }
-  if ((size_t) length == sizeof(target)) {
-    // It may have been cut short.
-    Nan::ThrowError(Nan::ErrnoException(ENAMETOOLONG, "readlinkFd"));
-    return;
-  }
-  info.GetReturnValue().Set(
-    Nan::New<v8::String>(target, length).ToLocalChecked());
+NAPI_MODULE_INIT() {
+  napi_value asUser;
+  if (napi_create_function(env, "asUser", NAPI_AUTO_LENGTH, AsUser, NULL,
+                           &asUser) != napi_ok ||
+      napi_set_named_property(env, exports, "asUser", asUser) != napi_ok)
+    return NULL;
+  return exports;
 }
-#endif // __linux__
-
-NAN_MODULE_INIT(Initialize) {
-  Nan::Export(target, "getpwnam", GetPwNam);
-  Nan::Export(target, "getpwuid", GetPwUid);
-  Nan::Export(target, "getgrouplist", GetGroupList);
-  Nan::Export(target, "getgrnam", GetGrNam);
-  Nan::Export(target, "acquireRecordLock", AcquireRecordLock);
-#ifdef __linux__
-  // Only Linux has per-thread credentials. Elsewhere the JS side falls back
-  // to a stricter owner-only check; see lib/core/read-as-user.ts.
-  Nan::Export(target, "openAsUser", AsUser<UserFileOp::kOpen>);
-  Nan::Export(target, "findAsUser", AsUser<UserFileOp::kFind>);
-  Nan::Export(target, "createFileAsUser", AsUser<UserFileOp::kCreateFile>);
-  Nan::Export(target, "mkdirAsUser", AsUser<UserFileOp::kMkdir>);
-  Nan::Export(target, "unlinkAsUser", AsUser<UserFileOp::kUnlink>);
-  Nan::Export(target, "readlinkFd", ReadlinkFd);
-#endif
-
-  // acquireRecordLock passes lockType and whence straight through to
-  // struct flock, so the caller has to supply this platform's values -- and
-  // they differ: F_WRLCK is 1 on Linux but 3 on macOS/BSD, where 1 means
-  // F_RDLCK. JS used to hardcode the Linux numbers, which silently downgraded
-  // the pidfile's exclusive lock to a shared one on macOS. Export the real
-  // ones so there is nothing to get wrong.
-  Nan::Set(target, Nan::New("F_RDLCK").ToLocalChecked(), Nan::New(F_RDLCK));
-  Nan::Set(target, Nan::New("F_WRLCK").ToLocalChecked(), Nan::New(F_WRLCK));
-  Nan::Set(target, Nan::New("F_UNLCK").ToLocalChecked(), Nan::New(F_UNLCK));
-  Nan::Set(target, Nan::New("SEEK_SET").ToLocalChecked(), Nan::New(SEEK_SET));
-}
-DISABLE_WCAST_FUNCTION_TYPE
-NODE_MODULE(posix, Initialize)
-DISABLE_WCAST_FUNCTION_TYPE_END

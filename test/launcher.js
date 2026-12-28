@@ -66,3 +66,15 @@ describe('bin/shiny-server', function() {
     assert.deepStrictEqual(got.args, [path.join(root, 'lib/main.js')]);
   });
 });
+
+describe('installing the dependencies', function() {
+  it('compiles nothing', function() {
+    // npm builds a package that has a binding.gyp, even without a script.
+    assert.ok(!fs.existsSync(path.join(project, 'binding.gyp')));
+    const packages = require('../npm-shrinkwrap.json').packages;
+    const withScripts = Object.keys(packages).filter(p => packages[p].hasInstallScript);
+    // Only for development on macOS, and package.json tells npm to skip its script.
+    assert.deepStrictEqual(withScripts, ['node_modules/fsevents']);
+    assert.strictEqual(require('../package.json').allowScripts.fsevents, false);
+  });
+});

@@ -12,11 +12,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends acl \
 
 WORKDIR /shiny-server
 
-# Installs the dependencies and compiles src/posix.cc. nodedir: use the
-# headers that come with the image, rather than downloading them.
-COPY package.json npm-shrinkwrap.json .npmrc binding.gyp ./
-COPY src ./src
-RUN npm_config_nodedir=/usr/local npm ci
+COPY package.json npm-shrinkwrap.json .npmrc ./
+RUN npm ci
 
 COPY . .
 

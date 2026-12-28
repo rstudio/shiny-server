@@ -28,7 +28,7 @@ The assumed deployment is a **single Linux server, Shiny Server started as
 root by an init system** (systemd on modern distros; SysV init and Upstart
 scripts are still shipped for older ones). Root is required so that each app
 can be launched as a *different* Unix user — this is the core isolation
-mechanism, and most of the native C++ code exists to serve it.
+mechanism.
 
 Three hosting patterns are supported, and the config language is shaped around
 them:
@@ -135,6 +135,6 @@ Practical consequences for anyone working in here:
   have none and are only exercised by hand. `testingGuide.md` has the honest
   map.
 - **The build is heavier than the code.** CMake, a vendored Node runtime, a
-  vendored pandoc, node-gyp native modules, and deb/rpm packaging surround an
+  vendored pandoc, and deb/rpm packaging surround an
   ~8k-line `lib/` tree. Most "it doesn't work" problems on a dev machine are
   build/environment problems, not code problems.

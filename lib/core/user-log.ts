@@ -35,7 +35,7 @@ import * as fs_promises from "fs/promises";
 import * as path from "path";
 import { promisify } from "util";
 import { FileUser, openDirectoryAsUser } from "./read-as-user";
-var posix = require("../../build/Release/posix");
+var posix = require("./posix");
 
 const fsClose = promisify(fs.close);
 const fsOpen = promisify(fs.open);

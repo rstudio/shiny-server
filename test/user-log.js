@@ -27,7 +27,7 @@ describe('user logs, development fallback', function() {
   let userLog, user, dir, logFile;
 
   before(async function() {
-    const posix = Object.assign({}, require('../build/Release/posix'));
+    const posix = Object.assign({}, require('../lib/core/posix'));
     delete posix.createFileAsUser;
     userLog = rewire('../lib/core/user-log');
     userLog.__set__('posix', posix);
