@@ -87,6 +87,8 @@ describe('the native part (Linux)', function() {
     }
 
     it('does not compile where a ready-built file works', function() {
+      if (!['x64', 'arm64'].includes(process.arch))
+        this.skip();
       const result = compile({CXX: '/no/such/compiler'});
       assert.strictEqual(result.status, 0, result.stderr);
       assert.ok(!fs.existsSync(compiled));
