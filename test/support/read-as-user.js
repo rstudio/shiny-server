@@ -45,6 +45,13 @@ exports.testUserName = function() {
   return process.getuid() === 0 ? 'nobody' : os.userInfo().username;
 };
 
+/** {uid, gid, home} of the account `name`. Linux only. */
+exports.account = function(name) {
+  var fields = child_process.execFileSync('getent', ['passwd', name],
+    {encoding: 'utf8'}).trim().split(':');
+  return {uid: Number(fields[2]), gid: Number(fields[3]), home: fields[5]};
+};
+
 /** When running as root, gives `p` and everything under it to `nobody`. */
 exports.giveToTestUser = function(p) {
   if (process.getuid() === 0)

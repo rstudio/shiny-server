@@ -64,14 +64,14 @@ describe('read-as-user, kernel check (Linux, as root)', function() {
   var credentialsAtStart;
   var groupsAtStart;
 
-  before(function() {
+  before(async function() {
     if (process.platform !== 'linux' || process.getuid() !== 0)
       this.skip();
 
     credentialsAtStart = allThreadCredentials();
     groupsAtStart = process.getgroups();
 
-    nobody = readAsUser.lookupFileUser('nobody');
+    nobody = await readAsUser.lookupFileUser('nobody');
     assert.ok(nobody, 'no "nobody" user');
 
     dir = support.makeFixture(function(d) {
@@ -283,10 +283,13 @@ describe('read-as-user, kernel check (Linux, as root)', function() {
     return child_process.execFileSync(command[0], command.slice(1).concat([
       process.execPath, '-e', `
         const readAsUser = require(process.argv[1]);
-        const nobody = readAsUser.lookupFileUser('nobody');
         const open_p = p => readAsUser.openFileAsUser(nobody, p).then(
           () => 'opened', err => err.code);
-        (async () => { ${script} })();`,
+        let nobody;
+        (async () => {
+          nobody = await readAsUser.lookupFileUser('nobody');
+          ${script}
+        })();`,
       require.resolve('../lib/core/read-as-user'), file
     ]), {encoding: 'utf8'}).trim();
   }

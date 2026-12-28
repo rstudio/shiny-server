@@ -331,6 +331,17 @@ describe('user-db', function() {
       assert.strictEqual(ctx.calls(), 1);
     });
 
+    it('asks again after forget(), even if a lookup was going on', async function() {
+      var ctx = countingUserDb(PASSWD);
+      await ctx.userDb.lookupUser_p('alice');
+      ctx.userDb.forget();
+      var ongoing = ctx.userDb.lookupUser_p('alice');
+      ctx.userDb.forget();
+      await ongoing;
+      await ctx.userDb.lookupUser_p('alice');
+      assert.strictEqual(ctx.calls(), 3);
+    });
+
     it('caches negative results', async function() {
       var userDb = freshUserDb();
       userDb.__set__('platform', 'linux');

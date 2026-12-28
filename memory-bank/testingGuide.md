@@ -283,7 +283,7 @@ message with a regex (`test/nested-locations.js:27-43`); the newer style uses
 worth:
 
 - `lib/router/user-dirs-router.js` — only `test/user-dirs-files.js`, which rewires
-  `posix.getpwnam` to point the current user's home at a fixture and checks the
+  the user lookup to point the current user's home at a fixture and checks the
   setting it marks apps with (`readFilesAs`). No routing
   coverage, and it cannot get any from `test/integration/`: `createRouter_p` throws
   `'shiny-server must be run as root to use the user_dirs directive'`

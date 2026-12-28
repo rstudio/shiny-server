@@ -1,7 +1,7 @@
 shiny-server 1.5.28
 --------------------------------------------------------------------------------
 
-* Most user and group lookups, and all group-membership checks for
+* User and group lookups, and group-membership checks for
   `members_of`, are now performed with platform account utilities, which remain
   aware of NSS/Directory Service (LDAP, SSSD, etc.), and the `--pidfile` lock is
   now a BSD descriptor lock acquired by a short-lived helper process. New

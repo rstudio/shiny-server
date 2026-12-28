@@ -52,6 +52,7 @@
 import * as fs from "fs";
 import { promisify } from "util";
 var posix = require("../../build/Release/posix");
+var userDb = require("./user-db");
 
 const fsOpen = promisify(fs.open);
 const fsClose = promisify(fs.close);
@@ -77,25 +78,21 @@ export interface OpenedFile {
 }
 
 /**
- * Looks up `username` in the system's user and group databases. Returns null
+ * Looks up `username` in the system's user and group databases. Resolves to null
  * if there is no such user.
  */
-export function lookupFileUser(username: string): FileUser | null {
-  const pw = posix.getpwnam(username);
-  if (!pw) {
-    return null;
-  }
-  const groups: number[] | null = posix.getgrouplist(username);
-  if (!groups) {
-    return null;
-  }
-  return { name: username, uid: pw.uid, gid: pw.gid, groups: groups };
+export async function lookupFileUser(username: string): Promise<FileUser | null> {
+  const [pw, groups] = await Promise.all([
+    userDb.lookupUser_p(username),
+    userDb.getGroupIds_p(username),
+  ]);
+  if (!pw || !groups) return null;
+  return { name: username, uid: pw.uid, gid: pw.gid, groups };
 }
 
-/** What rememberFileUser found, and until when to use it. */
 interface Remembered {
-  user?: FileUser;
-  error?: unknown;
+  user: Promise<FileUser>;
+  /** Until when to use it. */
   expires: number;
 }
 
@@ -103,43 +100,40 @@ interface Remembered {
 const remembered = new Map<string, Remembered>();
 
 /**
- * Like lookupFileUser, but throws if there is no such user, and remembers the
- * answer for a minute. For serving files: where users come from LDAP, a lookup
- * is a network call that blocks the whole server.
+ * Like lookupFileUser, but rejects if there is no such user, and remembers the
+ * answer for a minute. For serving files: a lookup starts two commands, and is
+ * a network call where users come from LDAP.
  *
  * So a change to the user's groups takes up to a minute to apply, or until the
  * configuration is loaded. Changes to a file's permissions always apply at once,
  * as the kernel checks them each time. A failure is remembered for a second.
  */
-export function rememberFileUser(username: string): FileUser {
-  let found = remembered.get(username);
-  if (!found || performance.now() >= found.expires) {
-    let user: FileUser | null = null;
-    let error: unknown;
-    try {
-      user = lookupFileUser(username);
-      if (!user) {
-        const missing: NodeJS.ErrnoException = new Error(
-          `No such user: ${username}`
-        );
-        missing.code = "ENOUSER";
-        error = missing;
-      }
-    } catch (err) {
-      error = err;
-    }
-    // The time starts here, as the lookup itself may take longer than a second.
-    const keepFor = user ? 60 * 1000 : 1000;
-    found = { user: user ?? undefined, error, expires: performance.now() + keepFor };
-    remembered.set(username, found);
-  }
-  if (!found.user) throw found.error;
-  return found.user;
+export function rememberFileUser(username: string): Promise<FileUser> {
+  const known = remembered.get(username);
+  if (known && performance.now() < known.expires) return known.user;
+
+  const user = lookupFileUser(username).then((found) => {
+    if (found) return found;
+    const missing: NodeJS.ErrnoException = new Error(
+      `No such user: ${username}`
+    );
+    missing.code = "ENOUSER";
+    throw missing;
+  });
+  const entry = { user, expires: Infinity };
+  remembered.set(username, entry);
+  // The time starts when the lookup is done, as that may take a while.
+  user.then(
+    () => (entry.expires = performance.now() + 60 * 1000),
+    () => (entry.expires = performance.now() + 1000)
+  );
+  return user;
 }
 
 /** Makes rememberFileUser look everyone up again. */
 export function forgetFileUsers(): void {
   remembered.clear();
+  userDb.forget();
 }
 
 /**
@@ -195,7 +189,7 @@ export async function readFileAsUsername(
   username: string,
   filePath: string
 ): Promise<Buffer> {
-  return readFileAsUser(rememberFileUser(username), filePath);
+  return readFileAsUser(await rememberFileUser(username), filePath);
 }
 
 /**

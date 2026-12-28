@@ -33,8 +33,7 @@ Two jobs the addon used to do are now done without native code:
 | `findAsUser` (**Linux only**) | like `openAsUser`, but with `O_PATH`: the user must be able to reach the file, not read it. `stat` as the `run_as` account, for the `python` setting (`statAsUser` in `lib/core/read-as-user.ts`), and checking that the user may enter a folder (`checkDirectoryAsUser`) |
 | `createFileAsUser`, `mkdirAsUser`, `unlinkAsUser` (**Linux only**) | creating and deleting app logs in `~/ShinyApps/log` as the home directory's owner, via `lib/core/user-log.ts` |
 | `readlinkFd` (**Linux only**) | reading a symlink held open, via `lib/core/root-path.ts` |
-| `getpwnam`, `getgrouplist` | the identity those operations act as (`lookupFileUser` in `lib/core/read-as-user.ts`), and the log owner check in `lib/core/fsutil.js`. Everything else uses `user-db.js` |
-| `getpwuid`, `getgrnam`, `acquireRecordLock` and its constants | nothing in `lib/` any more; replaced by `user-db.js` and `pidfile.js` |
+| `getpwnam`, `getpwuid`, `getgrouplist`, `getgrnam`, `acquireRecordLock` and its constants | nothing in `lib/` any more; replaced by `user-db.js` and `pidfile.js` |
 
 See "Reading files in a user's home directory" below for how the `...AsUser`
 functions work and why they need native code.
@@ -286,7 +285,7 @@ A folder's URL needs only permission to enter the folder, so one with mode 711
 serves its `index.html`, but no listing. That goes for home directories too.
 
 `rememberFileUser` keeps a user's uid and groups for a minute, for these files and
-for home directories, because the lookup blocks the server. So a change to the
+for home directories, because the lookup runs two commands. So a change to the
 groups takes that long to apply; a reload or restart applies it at once
 (`createRouter_p` calls `forgetFileUsers`). Launching an app always looks the user
 up again. File permissions are never

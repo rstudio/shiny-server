@@ -188,7 +188,7 @@ async function createHomeLogFile(
   logFilePath: string
 ): Promise<fs.WriteStream> {
   try {
-    const user = lookupFileUser(owner);
+    const user = await lookupFileUser(owner);
     if (!user) throw new Error(`No such user: ${owner}`);
     const mode = parseInt(appSpec.settings.appDefaults.logFileMode, 8);
     const fd = await createUserLog(user, pw.uid, logFilePath, mode);
@@ -674,7 +674,7 @@ async function createPyShinySpawnSpec(
 
   const pythonPath = appSpec.settings.appDefaults.python ?? "python3";
   const username: string | undefined = permissions.readFilesAs(appSpec.runAs);
-  const user = username ? lookupFileUser(username) : undefined;
+  const user = username ? await lookupFileUser(username) : undefined;
   if (user === null) throw new Error(`No such user: ${username}`);
   const pythonResult = await python.resolvePython_p(
     pythonPath,
