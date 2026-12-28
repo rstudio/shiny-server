@@ -91,7 +91,8 @@ xargs npm install < "$TMPDIR/specs.txt"
   argument, and npm writes garbage into `package.json`. If that happens:
   `git checkout -- package.json package-lock.json && npm ci`, then retry.
 - The 7-day `min-release-age` applies automatically. Don't work around it.
-- If `npm install` creates a `package-lock.json`, delete it.
+- Don't bring back `npm-shrinkwrap.json`: npm 11 would read it instead of
+  `package-lock.json`.
 - Pick up in-range fixes for transitive dependencies with plain
   `npm audit fix` (never `--force`).
 
@@ -154,7 +155,7 @@ All of these must hold:
 - `npm audit` reports 0 vulnerabilities.
 - `tools/preflight.sh` passes (license check, then upstream check).
 - A clean `npm ci` works, `npm ls --all` reports no problems, and there is no
-  `package-lock.json`.
+  `npm-shrinkwrap.json`.
 - `npm test` passes and `npm run build` leaves no diff.
 
 **[human] A license not on the allowlist** fails preflight. Don't change
