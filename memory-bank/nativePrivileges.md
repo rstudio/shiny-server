@@ -276,6 +276,24 @@ execute the file is judged from the mode bits of that same `stat`, not with
 `fs.access`, which would answer for root. With an ACL the bits can't rule it out,
 so then the answer is yes, and a mistake shows up when the app starts.
 
+### The helper process (not used yet)
+
+`lib/core/user-files.ts` does the same file operations without the addon, so that
+the addon can go away. It starts one helper, `lib/core/user-file-helper.ts`, which
+switches its *effective* user and groups, does one operation, and switches back.
+Node can only switch the whole process, so the rule there is: everything between
+the two switches is synchronous, and nothing in that file may start an
+asynchronous file operation.
+
+- The helper can't hand over a descriptor, since Node only sends sockets. So it
+  keeps the file, and its contents go through the IPC channel.
+- It does one thing at a time. If a network drive hangs, it is killed after a
+  timeout and replaced, and every file it had open is lost.
+- `openVerified` there is a port of `OpenVerified` in `src/posix.cc`, with the
+  same reason: a process may always use its own `/proc/self`.
+
+Covered by `test/user-files-root.js` (Linux and root) and `test/user-files.js`.
+
 ### App logs in a user's home directory
 
 `lib/core/user-log.ts` creates and deletes logs in `~/ShinyApps/log` as the

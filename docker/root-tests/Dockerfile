@@ -20,4 +20,4 @@ RUN npm_config_nodedir=/usr/local npm ci
 
 COPY . .
 
-CMD ["npx", "mocha", "test/read-as-user-root.js", "test/user-log-root.js", "test/app-log-root.js", "test/root-path-root.js", "test/root-path.js", "test/site-files-root.js"]
+CMD ["npx", "mocha", "test/read-as-user-root.js", "test/user-log-root.js", "test/app-log-root.js", "test/root-path-root.js", "test/root-path.js", "test/site-files-root.js", "test/user-files-root.js"]
