@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 
 // `npm install` runs this. Where a ready-built file in lib/native works, or
-// outside Linux, it does nothing. Elsewhere, such as on other processors or on
-// Alpine Linux, it compiles src/posix.cc for this machine.
+// outside Linux, it does nothing. Elsewhere, such as on other processors, it
+// compiles src/posix.cc for this machine.
 //
 // Uses the compiler in $CXX, or else c++.
 
@@ -47,7 +47,7 @@ function compile() {
   ], {stdio: 'inherit'});
   if (result.error || result.status !== 0)
     fail(result.error ? result.error.message : `${compiler} failed.`,
-      'install a C++ compiler, such as g++, or set CXX to the one to use.');
+      'install a C++ compiler, such as g++, and the Linux headers, or set CXX to the compiler to use.');
   fs.renameSync(unfinished, output);
 }
 

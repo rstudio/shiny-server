@@ -35,9 +35,10 @@ See "Reading files in a user's home directory" below for how they work.
 It is **committed ready-built** in `lib/native`, for x64 and arm64 with glibc. After changing it, run
 `tools/build-native.sh` and commit the result; the `native` CI job builds it again
 and compares. It uses only Node-API, so one file works with every Node version.
-On other Linux machines (other processors, or Alpine), `npm install` runs
+On other Linux machines, such as other processors, `npm install` runs
 `tools/compile-native.js`, which compiles `lib/native/posix-compiled-here.node`.
-That file is used only if no ready-built one loads. On macOS nothing is loaded.
+That file is used only if no ready-built one loads. Alpine still doesn't work:
+`user-db.js` calls `getent` with `--`, which Alpine's doesn't know. On macOS nothing is loaded.
 
 ## Account lookups — `lib/core/user-db.js`
 
