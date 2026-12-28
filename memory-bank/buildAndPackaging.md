@@ -1,6 +1,6 @@
 ---
 title: Build And Packaging
-description: How Shiny Server is vendored and shipped — CMake/CPack orchestration, the vendored Node runtime (ext/node, install-node.sh, bin/node and bin/npm shims, .nvmrc), the vendored pandoc binaries, the launcher script, .deb/.rpm construction with their postinst/posttrans/prerm scripts, the installed /opt/shiny-server layout, systemd/Upstart/SysV service registration, Jenkins CI, developer setup on Linux vs macOS, and the gotchas that break builds.
+description: How Shiny Server is vendored and shipped — CMake/CPack orchestration, the vendored Node runtime (ext/node, install-node.sh, bin/node and bin/npm shims, .nvmrc), the vendored pandoc binaries, the launcher script, .deb/.rpm construction with their postinst/posttrans/prerm scripts, the installed /opt/shiny-server layout, systemd service registration, Jenkins CI, developer setup on Linux vs macOS, and the gotchas that break builds.
 ---
 
 # Build And Packaging
@@ -10,8 +10,8 @@ description: How Shiny Server is vendored and shipped — CMake/CPack orchestrat
 Shiny Server ships as a **self-contained tree under `/opt/shiny-server`** that
 carries its own Node.js runtime, its own pandoc binaries, and a full
 `node_modules`. It deliberately depends on almost nothing from the host distro
-(`CMakeLists.txt:174` lists only `lsb-release` and `libc6 >= 2.7` for Debian;
-`CMakeLists.txt:183` sets *no* RPM requires at all, and
+(`CPACK_DEBIAN_PACKAGE_DEPENDS` lists only `libc6 >= 2.7` for Debian;
+`CMakeLists.txt:184` sets *no* RPM requires at all, and
 `CMakeLists.txt:155` turns off RPM auto-dependency generation entirely).
 
 The reason is the target audience: sysadmins on long-lived, conservative Linux
@@ -154,7 +154,7 @@ Gotchas:
   `bin/deploy-example.in` so the prefix can be substituted).
 - `ext/node/`, `ext/pandoc/` — the vendored runtimes.
 - `lib/`, `node_modules/` — the server itself.
-- `config/` (init scripts + default configs), `samples/`, `R/`, `python/`,
+- `config/` (the systemd unit + default configs), `samples/`, `R/`, `python/`,
   `templates/`, `assets/`, `scripts/`, `tools/`, and also `test/` and
   `manual.test/` — the install list at `CMakeLists.txt:36-50` is broad, and
   dev/test material genuinely ships in the product.
@@ -211,58 +211,45 @@ Also note `CMakeLists.txt:158-159`: `%define ignore #` plus
 `CPACK_RPM_USER_FILELIST "%ignore /opt"` — a workaround so the RPM does not
 claim ownership of `/opt` itself.
 
-`packaging/rpm-script/prerm.sh.in` exists but **is not wired up** — CMake never
-sets `CPACK_RPM_PRE_UNINSTALL_SCRIPT_FILE` and never configures that template
-(only POSTTRANS/POSTINST/POSTRM appear at `CMakeLists.txt:114-116`). It is dead
-code. RPM users differ from Debian users here: `packaging/rpm-script/postinst.sh.in:14-19`
+`packaging/rpm-script/prerm.sh.in` stops the server when the package is removed
+(`$1 = 0`), but not on an upgrade: `%posttrans` restarts it then. RPM users
+differ from Debian users here: `packaging/rpm-script/postinst.sh.in:14-19`
 explicitly `groupadd`s and sets `-s /bin/sh`.
 
 ## Service integration
 
-Three init systems, chosen at install time, and the two package families
-choose *differently*:
+systemd only. The packages used to have Upstart and SysV scripts too, but the
+systems that use those are too old for the bundled Node (glibc 2.28).
 
-| | Debian postinst (`postinst.in:74-112`) | RPM posttrans (`posttrans.sh.in:9-47`) |
-|---|---|---|
-| detection | `cat /proc/1/comm` == `systemd` | `-d /etc/systemd/system` |
-| second choice | Upstart, only if distro is Ubuntu/LinuxMint **and** `/etc/init/` exists | Upstart, if `/etc/init/` exists |
-| fallback | `config/init.d/debian/shiny-server` | `config/init.d/suse/…` if `/etc/SuSE-release`, else `config/init.d/redhat/…` |
-
-Differences that matter:
-
-- **systemd** (`config/systemd/shiny-server.service`) hardcodes
-  `/opt/shiny-server/bin/shiny-server` in `ExecStart`
-  (`config/systemd/shiny-server.service:6`) and redirects stdout/stderr to
-  `/var/log/shiny-server.log` via a `bash -c` wrapper. It uses no pidfile
+- **How systemd is detected:** Debian's `postinst` and `prerm` check that
+  `/proc/1/comm` is `systemd`. RPM's `%posttrans` enables the unit if
+  `/etc/systemd/system` exists, and starts it only if systemd is running
+  (`/run/systemd/system`).
+- **Without systemd**, as in most containers, the packages must install cleanly
+  and must not start the server; they print a note that says so. Many Docker images install the .deb this way and
+  start `shiny-server` themselves.
+- **Old Upstart and SysV files** are removed by `postinst` (Debian) and
+  `%posttrans` (RPM) on every install, so upgrading leaves none behind. RPM also
+  stops a server that was started from one of them, through its pidfile.
+- **The unit** (`config/systemd/shiny-server.service`) hardcodes
+  `/opt/shiny-server/bin/shiny-server` in `ExecStart` and redirects stdout/stderr
+  to `/var/log/shiny-server.log` via a `bash -c` wrapper. It uses no pidfile
   (`Type=simple`, `KillMode=process`). **A non-`/opt` install prefix silently
-  breaks the systemd unit** even though every other path is templated.
-- **Upstart** (`config/upstart/shiny-server.conf`) raises `nofile` to 1,000,000
-  (line 8) — the SysV and systemd paths do not, which is a real behavioral
-  difference under load. It passes `--pidfile=/var/run/shiny-server.pid`.
-- **SysV**: the RedHat and SuSE scripts start the daemon with `--daemon
-  --pidfile=…` and manage the pidfile by hand
-  (`config/init.d/redhat/shiny-server:30`). The Debian SysV script is the least
-  exercised path: it uses `start-stop-daemon --background` with a bare
-  `DAEMON=shiny-server` (no absolute path) and an `[ -x "$DAEMON" ]` guard that
-  tests a *relative* path (`config/init.d/debian/shiny-server:21-25`), and it
-  passes no pidfile.
-- **LANG injection**: both `LANG`-setting branches use line-numbered `sed`
-  inserts — `sed -i "11 a Environment=…"` into the unit file
-  (`postinst.in:82`) and `sed -i "10 a export LANG=…"` into the init script
-  (`postinst.in:105`). Reordering lines in
-  `config/systemd/shiny-server.service` or in the Debian init script will put
-  the injected line in the wrong section. There is also an apparent bug at
-  `packaging/debian-control/postinst.in:103`: the SysV branch greps
-  `/etc/init/shiny-server.conf` (the Upstart path) to decide whether to patch
-  `/etc/init.d/shiny-server`.
+  breaks it** even though every other path is templated.
+- **LANG injection** (Debian only) uses a line-numbered `sed` insert,
+  `sed -i "11 a Environment=…"`. Reordering lines in the unit file will put the
+  injected line in the wrong section.
 - `config/logrotate` rotates `/var/log/shiny-server.log` — the *daemon's own*
   stdout log, not the per-app logs in `/var/log/shiny-server/`, which Shiny
   Server manages itself.
 
-Uninstall: Debian `prerm.in` stops and deregisters the service, `postrm.in`
-removes the symlink, all three init files, and `/var/shiny-server/sockets`.
-RPM `postrm.sh.in` does the file removals only when `$1 = 0` (true uninstall,
-not upgrade).
+Uninstall: Debian `prerm.in` and RPM `prerm.sh.in` stop and disable the service.
+The `postrm` scripts remove the `/usr/bin` symlink, the unit, and
+`/var/shiny-server/sockets`; on RPM only for a true uninstall (`$1 = 0`).
+
+**`tools/test-package.sh <image> <package> [<older package>]`** installs,
+upgrades and removes a package in Docker, with and without systemd. Run it after
+changing any package script. CI runs it for the .deb only.
 
 ## CI
 

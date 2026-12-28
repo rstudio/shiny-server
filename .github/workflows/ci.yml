@@ -113,7 +113,7 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends \
-            ca-certificates cmake curl git lsb-release make wget xz-utils
+            ca-certificates cmake curl git make wget xz-utils
           for tool in cc c++ gcc g++ clang python3; do
             if command -v "$tool"; then
               echo "::error::This job is meant to run without $tool."
@@ -144,6 +144,32 @@ jobs:
           test "$(cat /proc/$server/comm)" = shiny-server
           kill "$server"
           wait "$server" || true
+      - uses: actions/upload-artifact@v7
+        with:
+          name: deb
+          path: packaging/build/shiny-server-*.deb
+          if-no-files-found: error
+
+  # Installs, upgrades and removes the .deb, with and without systemd.
+  package-scripts:
+    name: package scripts (${{ matrix.image }})
+    needs: package
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["ubuntu:20.04", "ubuntu:26.04"]
+    env:
+      # The release to upgrade from.
+      OLD_DEB: shiny-server-1.5.27.1069-amd64.deb
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: deb
+          path: new
+      - run: curl -fsSO "https://s3.amazonaws.com/rstudio-shiny-server-os-build/ubuntu-20.04/x86_64/$OLD_DEB"
+      - run: tools/test-package.sh "${{ matrix.image }}" new/*.deb "$OLD_DEB"
 
   licenses:
     name: license check
