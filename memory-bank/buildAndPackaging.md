@@ -1,6 +1,6 @@
 ---
 title: Build And Packaging
-description: How Shiny Server is vendored and shipped — CMake/CPack orchestration, the vendored Node runtime (ext/node, install-node.sh, bin/node and bin/npm shims, .nvmrc), the vendored pandoc binaries, the launcher script, .deb/.rpm construction with their postinst/posttrans/prerm scripts, the installed /opt/shiny-server layout, systemd service registration, Jenkins CI, developer setup on Linux vs macOS, and the gotchas that break builds.
+description: How Shiny Server is vendored and shipped — CMake/CPack orchestration, the vendored Node runtime (ext/node, install-node.sh, bin/node and bin/npm shims, .nvmrc), the vendored pandoc, the launcher script, .deb/.rpm construction with their postinst/posttrans/prerm scripts, the installed /opt/shiny-server layout, systemd service registration, Jenkins CI, developer setup on Linux vs macOS, and the gotchas that break builds.
 ---
 
 # Build And Packaging
@@ -8,7 +8,7 @@ description: How Shiny Server is vendored and shipped — CMake/CPack orchestrat
 ## The shape of the problem
 
 Shiny Server ships as a **self-contained tree under `/opt/shiny-server`** that
-carries its own Node.js runtime, its own pandoc binaries, and a full
+carries its own Node.js runtime, its own pandoc, and a full
 `node_modules`. It deliberately depends on almost nothing from the host distro
 (`CPACK_DEBIAN_PACKAGE_DEPENDS` lists only `libc6 >= 2.7` for Debian;
 `CMakeLists.txt:184` sets *no* RPM requires at all, and
@@ -118,13 +118,10 @@ bundled npm.
 
 ## Vendored pandoc
 
-`external/pandoc/CMakeLists.txt` downloads `pandoc` and `pandoc-citeproc`
-(version pinned at the top of that file) from an RStudio S3 build
-bucket, verifies SHA1 against hashes hardcoded at
-`external/pandoc/CMakeLists.txt:11-12`, gunzips them, and copies them into
-`ext/pandoc/` with 0755 (`external/pandoc/CMakeLists.txt:69-72`). Cached
-downloads are re-verified and discarded on mismatch
-(`external/pandoc/CMakeLists.txt:33-54`).
+`external/pandoc/CMakeLists.txt` downloads pandoc's own release from GitHub, for
+x64 or arm64 to match the machine, checks it against a SHA256 written in that
+file, and puts the `pandoc` binary in `ext/pandoc/` with 0755. A download that is
+already there and has the right hash is used again.
 
 Why it's here: R Markdown documents rendered by Shiny Server need pandoc, and
 the host may not have one. `lib/worker/app-worker.ts:574` passes
@@ -134,18 +131,18 @@ the host may not have one. `lib/worker/app-worker.ts:574` passes
 
 Gotchas:
 
-- The download URL is **hardcoded to `linux-64`**
-  (`external/pandoc/CMakeLists.txt:49`). On macOS or ARM64 the configure step
-  still "succeeds" and drops Linux x86-64 ELF binaries into `ext/pandoc/`.
-  They are inert unless something tries to render an Rmd.
-- These are ~60 MB static binaries each. They are the reason
-  `CPACK_RPM_SPEC_INSTALL_POST` is neutered to `/bin/true`
-  (`CMakeLists.txt:152-153`) — rpmbuild's default post-install brp scripts
-  strip binaries and would corrupt them.
-- The pandoc version is ancient and pinned. Bumping it means updating both the
-  version and both SHA1s; the comment at
-  `external/pandoc/CMakeLists.txt:6-10` explains the "run it and read the
-  error" trick for obtaining new hashes.
+- It always gets the Linux binary, so on macOS it is there but doesn't run.
+- It is one static binary of about 170 MB. That is why
+  `CPACK_RPM_SPEC_INSTALL_POST` is neutered to `/bin/true` in `CMakeLists.txt`:
+  rpmbuild's default post-install scripts strip binaries and would corrupt it.
+- **`rmarkdown` raises the pandoc version it needs from time to time**, and then
+  every R Markdown document fails on a machine without a newer pandoc of its own.
+  Version 2.32 did that to pandoc 1.19.2.1, by asking for 2.8. `rmarkdown` uses
+  the newest one it finds, so a machine that has another pandoc hides this.
+- `pandoc-citeproc` is gone: since 2.11 pandoc does that itself. `rmarkdown` 2.1
+  and older ask for it by name, so their documents with a bibliography fail;
+  2.6 is fine (versions between those weren't tried). Documents without one were
+  tried with 1.10 to 2.33.
 
 ## What lands on disk
 
@@ -340,7 +337,7 @@ is a *development* platform only; releases are Linux-only.
   commit *both*. CI enforces this.
 - The **install prefix is only half-parameterized** — the systemd unit hardcodes
   `/opt/shiny-server`.
-- `external/pandoc` runs at *configure* time, so a network outage or an S3
+- `external/pandoc` runs at *configure* time, so a network outage or a GitHub
   change breaks `cmake`, not `make`.
 - Platform assumptions baked in throughout: Linux, root, `/proc` available
   (`lib/core/` and the postinst init-system detection read it), glibc,

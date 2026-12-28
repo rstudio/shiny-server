@@ -56,6 +56,12 @@ shiny-server 1.5.28
   after upgrading, create that user's folder yourself, with the user as its
   owner.
 
+* Upgrade to pandoc 3.14. Current versions of the `rmarkdown` package need at
+  least pandoc 2.8, so R Markdown documents didn't open unless the system had a
+  newer pandoc than the one that comes with Shiny Server. Documents may look
+  slightly different. If a document with a bibliography stops working after
+  upgrading, update the `rmarkdown` package.
+
 shiny-server 1.5.27
 --------------------------------------------------------------------------------
 

@@ -1,74 +1,51 @@
 project(pandoc NONE)
 
-set(PANDOC_VERSION 1.19.2.1)
+# Current versions of the rmarkdown R package need at least 2.8. When changing
+# the version, take the new SHA256 values from the "digest" of the release's
+# files: gh api repos/jgm/pandoc/releases/tags/<version>
+set(PANDOC_VERSION 3.14)
+set(PANDOC_SHA256_amd64 c5f4720cdefb3f7bdc5d07202ef579feef0d1370773c873804dd8fdaa8c4f1b8)
+set(PANDOC_SHA256_arm64 c692f3d78a415741bbbac4cdbbbe26fa7edca1f43d2301b982fbf4009cc8cf7f)
 
-set(PANDOC_DOWNLOADS
-    # Format: filename (minus .gz), then colon, then SHA1 hash.
-    # Modify the hash values whenever PANDOC_VERSION changes.
-    # You can get the new hash values by not updating the values
-    # and running the make-package.sh script; the error logs will
-    # tell you what the actual hash values were.
-    "pandoc:159438262cd1c0d5a6d5d50db53251d209aa5018"
-    "pandoc-citeproc:50dd59d4eb1770bb2a17c0e1a0b16cce9f3edfd8")
+if (CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$")
+    set(PANDOC_ARCH arm64)
+elseif (CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64)$")
+    set(PANDOC_ARCH amd64)
+else()
+    message(WARNING "There is no pandoc to bundle for ${CMAKE_HOST_SYSTEM_PROCESSOR}. R Markdown documents will need one on the system.")
+    return()
+endif()
 
-# PANDOC_PREFIX is the final location that the extracted pandoc
-# binaries will be placed: [basedir]/ext/pandoc/
-get_filename_component(PANDOC_PREFIX 
+# PANDOC_PREFIX is the final location that the pandoc binary will be placed:
+# [basedir]/ext/pandoc/
+get_filename_component(PANDOC_PREFIX
     "${CMAKE_CURRENT_SOURCE_DIR}/../../ext/pandoc"
     REALPATH)
-file(MAKE_DIRECTORY ${PANDOC_PREFIX})
 
-foreach(DOWNLOAD_INFO ${PANDOC_DOWNLOADS})
-    # CMake "lists" are simply semicolon-delimited strings. Convert
-    # our colon-delimited strings to a CMake list.
-    string(REPLACE ":" ";" DL ${DOWNLOAD_INFO})
-    # Extract the first and second elements into CURRENT_FILENAME and
-    # CURRENT_SHA CMake variables.
-    list(GET DL 0 CURRENT_FILENAME)
-    list(GET DL 1 CURRENT_SHA)
+set(PANDOC_NAME "pandoc-${PANDOC_VERSION}-linux-${PANDOC_ARCH}.tar.gz")
+set(PANDOC_ARCHIVE "${CMAKE_CURRENT_BINARY_DIR}/${PANDOC_NAME}")
 
-    set(DOWNLOAD_DEST "${CMAKE_CURRENT_BINARY_DIR}/${CURRENT_FILENAME}.gz")
-    set(GUNZIP_DEST "${CMAKE_CURRENT_BINARY_DIR}/${CURRENT_FILENAME}")
+# This doesn't download again if the file is there and has the right hash.
+message(STATUS "Getting ${PANDOC_NAME}")
+file(DOWNLOAD
+    "https://github.com/jgm/pandoc/releases/download/${PANDOC_VERSION}/${PANDOC_NAME}"
+    "${PANDOC_ARCHIVE}"
+    EXPECTED_HASH "SHA256=${PANDOC_SHA256_${PANDOC_ARCH}}"
+)
 
-    if (EXISTS "${DOWNLOAD_DEST}")
-        # If the file was downloaded in the past, check if it's the
-        # right file by verifying the SHA1 hash. If it's not the right
-        # file then warn and delete it, then continue (it will download).
-        file(SHA1 "${DOWNLOAD_DEST}" PANDOC_SHA1_ACTUAL)
-        if (NOT "${CURRENT_SHA}" STREQUAL "${PANDOC_SHA1_ACTUAL}")
-            message(WARNING "${CURRENT_FILENAME}.gz hash mismatch: expected ${CURRENT_SHA}, actual ${PANDOC_SHA1_ACTUAL}")
-            file(REMOVE "${DOWNLOAD_DEST}")
-        endif()
-    endif()
+execute_process(
+    COMMAND "${CMAKE_COMMAND}" -E tar xzf "${PANDOC_ARCHIVE}"
+    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+    RESULT_VARIABLE UNPACK_RESULT
+)
+if (NOT ${UNPACK_RESULT} EQUAL 0)
+    message(FATAL_ERROR "Failed to unpack ${PANDOC_ARCHIVE}")
+endif()
 
-    if (NOT EXISTS "${DOWNLOAD_DEST}")
-        # If the file doesn't exist (or it did exist but had the wrong
-        # SHA1 sum, so we deleted it) then download and verify it.
-        message(STATUS "Downloading ${CURRENT_FILENAME}")
-        file(DOWNLOAD
-            "http://s3.amazonaws.com/rstudio-buildtools/pandoc/${PANDOC_VERSION}/linux-64/${CURRENT_FILENAME}.gz"
-            "${DOWNLOAD_DEST}"
-            SHOW_PROGRESS
-            EXPECTED_HASH SHA1=${CURRENT_SHA}
-        )
-    endif()
-
-    # gunzip the downloaded (or cached) file. If the output file
-    # already exists, get rid of it first so gunzip doesn't prompt.
-    file(REMOVE "${GUNZIP_DEST}")
-    message(STATUS "gunzip ${DOWNLOAD_DEST}")
-    execute_process(COMMAND gunzip -c "${DOWNLOAD_DEST}"
-        RESULT_VARIABLE UNZIP_RESULT
-        OUTPUT_FILE "${GUNZIP_DEST}"
-    )
-    if (NOT ${UNZIP_RESULT} EQUAL 0)
-        message(FATAL_ERROR "Failed to gunzip ${DOWNLOAD_DEST}")
-    endif()
-
-    # Copy and chmod the downloaded file
-    file(COPY "${GUNZIP_DEST}"
-        DESTINATION "${PANDOC_PREFIX}"
-        FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE
-    )
-
-endforeach(DOWNLOAD_INFO)
+# Start with an empty folder: earlier versions also had pandoc-citeproc, which
+# is now part of pandoc.
+file(REMOVE_RECURSE "${PANDOC_PREFIX}")
+file(COPY "${CMAKE_CURRENT_BINARY_DIR}/pandoc-${PANDOC_VERSION}/bin/pandoc"
+    DESTINATION "${PANDOC_PREFIX}"
+    FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE
+)
