@@ -12,13 +12,19 @@ Shiny Server is a server program that makes [Shiny](https://rstudio.com/shiny) a
 
 ## Installing
 
-At this time, Shiny Server can be run on Linux servers with explicit support for Ubuntu 14.04 or greater (64 bit) and CentOS/RHEL 6 (64 bit) or greater. If you are using one of these distributions, please download the pre-packaged installers from RStudio:
+Shiny Server runs on Linux. There are installers for these systems, all 64-bit Intel/AMD (x86-64):
 
-> [Download Shiny Server Installers](https://www.rstudio.com/products/shiny/shiny-server/). 
+* Red Hat Enterprise Linux 8 and higher
+* Ubuntu 22.04 and higher (LTS releases only)
+* SUSE Linux Enterprise Server 15 SP7
+
+The admin guide has the downloads and the steps for each system:
+
+> [Install Shiny Server](https://docs.posit.co/shiny-server/#installation)
 
 These installers will provide a majority of the prerequisite software and will provision all the necessary directories for you.
 
-If you are not using one of the explicitly supported distributions, you can still use Shiny Server by building it from source, see the [instructions for building from source](https://github.com/rstudio/shiny-server/wiki/Building-Shiny-Server-from-Source).
+If you are not using one of these systems, you can still use Shiny Server by building it from source, see the [instructions for building from source](https://github.com/rstudio/shiny-server/wiki/Building-Shiny-Server-from-Source).
 
 ## Configuration
 
