@@ -12,8 +12,8 @@
  */
 
 /**
- * Opening log folders and the access log as root, when an app may be able to
- * change part of the path.
+ * Opening log folders, bookmark folders and the access log as root, when an app
+ * may be able to change part of the path.
  *
  * The admin chooses these paths, but they are often inside a folder that the
  * apps' account can write to, such as /var/log/shiny-server. There, an app can
@@ -140,14 +140,16 @@ export class Folder {
 
 /**
  * Opens the folder `dir`. If it doesn't exist, but its parent does, creates it
- * and gives it to `owner`. The caller must close it.
+ * with the permissions `mode`, and gives it to `owner`, if there is one. The
+ * caller must close it.
  *
  * Synchronous, so that another app launching at the same time can't put its
  * log in a new folder before giveFolder has checked that it is empty.
  */
 export function openOrCreateFolder(
   dir: string,
-  owner: { uid: number; gid: number }
+  owner: { uid: number; gid: number } | null,
+  mode = 0o755
 ): Folder {
   const found = walk(dir);
   if ("entry" in found) {
@@ -159,13 +161,14 @@ export function openOrCreateFolder(
   }
 
   try {
-    found.folder.at(found.missing, (p) => fs.mkdirSync(p, 0o755));
+    found.folder.at(found.missing, (p) => fs.mkdirSync(p, mode));
     const entry = openEntry(found.folder, found.missing);
     if (!entry.stat.isDirectory()) {
       entry.close();
       throw systemError("ENOTDIR", `${dir} was replaced while it was created`);
     }
-    giveFolder(entry, owner);
+    logger.info(`Created folder ${dir}`);
+    if (owner) giveFolder(entry, owner);
     return new Folder(entry);
   } finally {
     found.folder.close();
@@ -186,7 +189,7 @@ function giveFolder(folder: Entry, owner: { uid: number; gid: number }): void {
     fs.chownSync(folder.fixedPath, owner.uid, owner.gid);
   } catch (err) {
     logger.error(
-      `Error attempting to change ownership of log directory ${folder.path}: ` +
+      `Error attempting to change ownership of folder ${folder.path}: ` +
         (err as Error).message
     );
   }

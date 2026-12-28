@@ -334,47 +334,24 @@ async function createBookmarkStateDirectory(
     return;
   }
 
-  async function createDir(
-    dir: string,
-    mode: string,
-    username?: string,
-    label?: string
-  ): Promise<void> {
-    if (label) {
-      label = label + " ";
-    } else {
-      label = "";
-    }
-
+  // Not by path: in a folder that apps can write to, an app could put a symlink
+  // in place of the new folder, and root would give away what it leads to. See
+  // lib/core/root-path.ts.
+  function createDir(dir: string, mode: number, owner: Passwd | null): void {
     try {
-      await fs_promises.mkdir(dir, mode);
-      logger.info(`created ${label}bookmark state directory: ${dir}`);
-
-      if (typeof username === "string") {
-        var pw = posix.getpwnam(username);
-        await fs_promises.chown(dir, pw.uid, pw.gid);
-      }
-    } catch (ex) {
-      try {
-        const stat = await fs_promises.stat(dir);
-        if (!stat.isDirectory()) {
-          logger.error(
-            `${label}bookmark state directory existed, was a file: ${dir}`
-          );
-        }
-        // We couldn't create it because it already existed--that's fine.
-        return;
-      } catch {}
-
-      logger.error(`Failed to create ${label}bookmark state directory: ${dir}`);
+      openOrCreateFolder(dir, owner, mode).close();
+    } catch (ex: any) {
+      logger.error(
+        `Failed to create bookmark state directory ${dir}: ${ex.message}`
+      );
       throw ex;
     }
   }
 
   var userBookmarkStateDir = path.join(bookmarkStateDir, username);
 
-  await createDir(bookmarkStateDir, "711");
-  await createDir(userBookmarkStateDir, "700", username, "user");
+  createDir(bookmarkStateDir, 0o711, null);
+  createDir(userBookmarkStateDir, 0o700, posix.getpwnam(username));
 }
 
 async function createAppWorker(
@@ -692,7 +669,14 @@ async function createPyShinySpawnSpec(
     "\n";
 
   const pythonPath = appSpec.settings.appDefaults.python ?? "python3";
-  const pythonResult = await python.resolvePython_p(pythonPath, appSpec.appDir);
+  const username: string | undefined = permissions.readFilesAs(appSpec.runAs);
+  const user = username ? lookupFileUser(username) : undefined;
+  if (user === null) throw new Error(`No such user: ${username}`);
+  const pythonResult = await python.resolvePython_p(
+    pythonPath,
+    appSpec.appDir,
+    user
+  );
 
   const env = map.compact(
     Object.assign(

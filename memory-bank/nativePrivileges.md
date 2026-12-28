@@ -1,6 +1,6 @@
 ---
 title: Native Components And The Privilege Model
-description: What the two C++ pieces of shiny-server actually do — the `posix` node-gyp addon (src/posix.cc: getpwnam/getpwuid/getgrouplist/getgrnam/acquireRecordLock lookups, plus openAsUser/createFileAsUser/mkdirAsUser/unlinkAsUser, which do one file operation with a user's permissions on a private thread for user_dirs/user_apps) and the `shiny-server` launcher binary (src/launcher.cc: a non-setuid exec trampoline built by CMake, NOT a privilege helper, despite CLAUDE.md) — plus the real privilege model: server stays root, workers drop to `run_as` by shelling out to `su`, supplementary groups, root-vs-non-root config validation, macOS/dev vs Linux, and the node-gyp-vs-CMake build split. Read before touching user switching, `run_as`, log-file ownership, `members_of`, the pidfile lock, reading files in users' home directories, or anything under src/.
+description: What the two C++ pieces of shiny-server actually do — the `posix` node-gyp addon (src/posix.cc: getpwnam/getpwuid/getgrouplist/getgrnam/acquireRecordLock lookups, plus openAsUser/findAsUser/createFileAsUser/mkdirAsUser/unlinkAsUser, which do one file operation with a user's permissions on a private thread, for home directories, site_dir and app_dir) and the `shiny-server` launcher binary (src/launcher.cc: a non-setuid exec trampoline built by CMake, NOT a privilege helper, despite CLAUDE.md) — plus the real privilege model: server stays root, workers drop to `run_as` by shelling out to `su`, supplementary groups, root-vs-non-root config validation, macOS/dev vs Linux, and the node-gyp-vs-CMake build split. Read before touching user switching, `run_as`, log-file ownership, `members_of`, the pidfile lock, reading files in users' home directories, site_dir or app_dir, or anything under src/.
 ---
 
 # Native Components And The Privilege Model
@@ -56,7 +56,8 @@ locks, and Node has no way to open a file with another user's permissions.
 | `acquireRecordLock(fd, type, whence, start, len)` | `fcntl(F_SETLK)` (`src/posix.cc:247`) | non-blocking exclusive lock on the pidfile (`lib/core/fsutil.js:144`) |
 | `createFileAsUser(path, uid, gid, groups, mode, cb)`, `mkdirAsUser` and `unlinkAsUser` `(path, uid, gid, groups, cb)` | the same private-pthread mechanism as `openAsUser`. **Linux only** | creating and deleting app logs in `~/ShinyApps/log` as the home directory's owner, via `lib/core/user-log.ts` |
 | `readlinkFd(fd)` | `readlinkat(fd, "")`. **Linux only** | reading a symlink held open, via `lib/core/root-path.ts` |
-| `openAsUser(path, uid, gid, groups, directory, cb)` | raw `setgroups`/`setfsgid`/`setfsuid` syscalls + `open` on a private pthread. **Linux only**; not exported elsewhere | opening files in a `user_dirs`/`user_apps` home directory with that user's permissions, via `lib/core/read-as-user.ts`. See below |
+| `openAsUser(path, uid, gid, groups, directory, cb)` | raw `setgroups`/`setfsgid`/`setfsuid` syscalls + `open` on a private pthread. **Linux only**; not exported elsewhere | opening files in a `user_dirs`/`user_apps` home directory with that user's permissions, and in a `site_dir`/`app_dir` with the `run_as` account's, via `lib/core/read-as-user.ts`. See below |
+| `findAsUser(path, uid, gid, groups, cb)` | the same as `openAsUser`, but with `O_PATH`: the user must be able to reach the file, not read it. **Linux only** | `stat` as the `run_as` account, for the `python` setting (`statAsUser` in `lib/core/read-as-user.ts`), and checking that the user may enter a folder (`checkDirectoryAsUser`) |
 
 Notes and portability details worth knowing:
 
@@ -223,8 +224,8 @@ a symlink between check and read.
   afterwards, leaving a narrow race that can leak only names.
 - Only regular files and directories are accepted, even if the user could
   open a FIFO or device.
-- Covered by `test/read-as-user-root.js`, which needs Linux and root; CI runs
-  it as root.
+- Covered by `test/read-as-user-root.js` and `test/site-files-root.js`, which
+  need Linux and root; CI runs them as root.
 
 Callers: static files (`directory-router.js` overrides `send`'s private
 `send()`/`stream()` per request so headers come from the descriptor's
@@ -233,9 +234,47 @@ Callers: static files (`directory-router.js` overrides `send`'s private
 tail (`fsutil.safeTail_p`). They know an app is in a home directory from
 `settings.readFilesAs` (the username), which `UserDirsRouter` sets.
 
-Still read as root, deliberately: the `readdir` that detects whether a
-directory is an app (reveals only whether `app.R` and the like exist; the app
-itself runs as the `run_as` account, never as root), and the `restart.txt` stat (only an mtime).
+Still read as root, deliberately: the `restart.txt` stat (only an mtime), and
+the `readdir` that detects whether a directory is an app. In a home directory,
+`DirectoryRouter.$mayRevealApp_p` hides the answer if a symlink led to a folder
+the user can't enter. Nothing in a hidden app's folder is served as a static file
+either, since that could be the app's source. Without a symlink it skips the user lookup, which would
+otherwise hold up every request to an app.
+
+### Reading files in site_dir and app_dir
+
+The same module serves these, as the **`run_as` account**
+(`permissions.readFilesAs`). Whoever can write there, a publisher or an app, can
+already run code as that account, so what it can read is the right limit: links
+between users' folders keep working, whoever made them, and hard links need no
+rule of their own. This covers static files, listings, the Rmd `index.html` and
+`.shiny_app.conf`. `settings.readFilesAs` stays unset, because it also means
+"this app is in a home directory" (logs, for example). App detection still reads
+as root here, so a publisher can learn whether a root-only folder holds an app.
+
+A folder's URL needs only permission to enter the folder, so one with mode 711
+serves its `index.html`, but no listing. That goes for home directories too.
+
+`rememberFileUser` keeps a user's uid and groups for a minute, for these files and
+for home directories, because the lookup blocks the server. So a change to the
+groups takes that long to apply; a reload or restart applies it at once
+(`createRouter_p` calls `forgetFileUsers`). Launching an app always looks the user
+up again. File permissions are never
+remembered: the kernel checks them on every open. Apps that are already running
+keep their old groups until they exit, whatever the server does.
+
+It applies only as root on Linux. Otherwise the server reads files itself.
+
+If `run_as` holds only `:HOME_USER:`, there is no account to read as, so nothing
+is served. `pickFileReader` in `config-router.js` warns about it at startup; it
+isn't an error, because the `user_dirs` locations still work.
+
+`resolvePython_p` also looks at the `python` path as the `run_as` account, with
+`posix.findAsUser` (`O_PATH`: the account must reach the file, not read it).
+The app can choose that path, and visitors see the error. Whether the account may
+execute the file is judged from the mode bits of that same `stat`, not with
+`fs.access`, which would answer for root. With an ACL the bits can't rule it out,
+so then the answer is yes, and a mistake shows up when the app starts.
 
 ### App logs in a user's home directory
 
@@ -312,8 +351,9 @@ can mount a FUSE file system that claims its symlinks belong to root.
 
 Still by path: deleting an app's log when the app exits. An app that swaps the
 folder could redirect that, but only to a file with the log's own unique name.
-`createBookmarkStateDirectory` also works by path, so `bookmark_state_dir`
-shouldn't be inside a folder an app can write to.
+
+`createBookmarkStateDirectory` uses `openOrCreateFolder` too, so the same rules
+hold for `bookmark_state_dir`.
 
 Covered by `test/root-path-root.js` (Linux and root), `test/root-path.js` and
 `test/integration/access-log.js`.

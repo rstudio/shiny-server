@@ -444,6 +444,24 @@ describe("app-worker", () => {
     }
   });
 
+  it("rejects a bookmark state dir that is a file, or below one", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "app-worker-test-"));
+    try {
+      const file = path.join(dir, "file");
+      await fs.writeFile(file, "");
+      // The folder for the account can be a file, too.
+      await fs.writeFile(path.join(dir, os.userInfo().username), "");
+      const create = app_worker.__get__("createBookmarkStateDirectory");
+      for (const bookmarks of [file, path.join(file, "below"), dir]) {
+        await assert.rejects(create(bookmarks, os.userInfo().username), {
+          code: "ENOTDIR",
+        });
+      }
+    } finally {
+      await fs.rm(dir, { recursive: true });
+    }
+  });
+
   it("fails to launch when bookmark state dir is invalid", async () => {
     const { appSpec, pw, endpoint, logFilePath, workerId } =
       await createBaselineInput();
