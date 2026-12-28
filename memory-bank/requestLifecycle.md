@@ -265,7 +265,7 @@ After routing (`lib/proxy/sockjs.js:100-251`):
 - **`/ping`** → `200 OK` (`lib/server-init.js`). It is joined *after*
   `indirectRouter` in the composite (`lib/server-init.js`), so a config location
   mapped to `/ping` wins over the health check.
-- **`*/__assets__/*`** → `shiny-server.css` from `assets/`,
+- **`*/__assets__/*`** → `shiny-server.css` and `fonts/` from `assets/`,
   `shiny-server-client[.min].js` from `node_modules/shiny-server-client/dist/`,
   `sockjs[.min].js[.map]` from `node_modules/sockjs-client/dist/`. One-day
   `maxAge`. Misses render a 404 page, never fall through to the proxy.

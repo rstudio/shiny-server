@@ -270,6 +270,11 @@ Other invariants worth knowing:
   It iterates `apps`, `dirs`, `files`, but **`apps` is never populated** by any
   caller; `lib/router/directory-router.js:255-262` passes only `files` and
   `dirs`. Vestigial.
+- Both get their fonts from `__assets__/fonts/fonts.css`, by a relative URL, so
+  they work without internet access and behind a proxy with a sub-path. The
+  files in `assets/fonts` are cut-down copies of Adobe's Source Sans Pro and
+  Source Code Pro, made by `tools/build-fonts.py`. **They must not be named
+  "Source"**: the font license reserves that name (`test/fonts.js` checks this).
 - `templates/config.html` — **not a runtime template.** It is consumed at build
   time by `tools/makedocs.js:129-131` to generate the admin-guide directive
   reference from `config/shiny-server-rules.config`. It never passes through
