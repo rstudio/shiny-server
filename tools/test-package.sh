@@ -88,6 +88,20 @@ check_installed () {
   fi
 }
 
+# The command that sets up an example configuration, and restarts the server.
+check_deploy_example () {
+  local old_pid; old_pid="$(server_pid)"
+  echo y | /opt/shiny-server/bin/deploy-example default > deploy.log 2>&1 ||
+    fail "deploy-example: $(cat deploy.log)"
+  if [ "$INIT" = systemd ]; then
+    get_page
+    [ "$(server_pid)" != "$old_pid" ] || fail "deploy-example didn't restart the server"
+  else
+    grep -q "was not restarted" deploy.log ||
+      fail "deploy-example doesn't say that the server was not restarted"
+  fi
+}
+
 run_inside () {
   INIT="$1"; local steps="$2" new="$3" old="$4" old_pid=
   cd /tmp
@@ -107,6 +121,7 @@ run_inside () {
   if [ -n "$old_pid" ] && [ "$(server_pid)" = "$old_pid" ]; then
     fail "the old server is still running"
   fi
+  check_deploy_example
 
   remove_package "$new"
   [ -z "$(server_pid)" ] || fail "the server is still running after removal"

@@ -29,23 +29,15 @@ SSCONF="/etc/shiny-server/shiny-server.conf"
 
 # Restart
 restart_shiny () {
-  echo "Restarting Shiny Server..."
   INIT_SYSTEM=`cat /proc/1/comm`
-  if test $INIT_SYSTEM = "systemd"
+  if test "$INIT_SYSTEM" = "systemd"
   then
+    echo "Restarting Shiny Server..."
     systemctl stop shiny-server.service 2>/dev/null
     echo "Waiting..."
     systemctl start shiny-server.service
-  elif test -d /etc/init/
-  then
-    initctl stop shiny-server 2>/dev/null
-    echo "Waiting..."
-    initctl start shiny-server
   else
-    /sbin/service shiny-server stop 2>/dev/null
-    echo "Waiting..."
-    sleep 5
-    /sbin/service shiny-server start
+    echo "systemd is not running, so Shiny Server was not restarted. To use the new configuration, restart it yourself."
   fi
   echo
   echo "The $CONF config is all setup now. Enjoy!"
