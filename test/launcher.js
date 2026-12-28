@@ -67,6 +67,32 @@ describe('bin/shiny-server', function() {
   });
 });
 
+describe('the process name', function() {
+  it('is shiny-server, and the command line stays the same', function() {
+    if (process.platform !== 'linux') this.skip();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'process-name-'));
+    try {
+      const hook = path.join(dir, 'hook.js');
+      const out = path.join(dir, 'out.json');
+      fs.writeFileSync(hook, `process.on('exit', () => {
+        const read = f => require('fs').readFileSync('/proc/self/' + f, 'utf8');
+        require('fs').writeFileSync(${JSON.stringify(out)},
+          JSON.stringify({name: read('comm'), commandLine: read('cmdline')}));
+      });`);
+      // The missing config makes the server stop by itself.
+      const args = ['--require', hook, path.join(project, 'lib/main.js'),
+        path.join(dir, 'missing.conf')];
+      child_process.spawnSync(process.execPath, args);
+      const got = JSON.parse(fs.readFileSync(out, 'utf8'));
+      assert.strictEqual(got.name, 'shiny-server\n');
+      assert.deepStrictEqual(got.commandLine.split('\0').slice(0, -1),
+        [process.execPath].concat(args));
+    } finally {
+      fs.rmSync(dir, {recursive: true});
+    }
+  });
+});
+
 describe('installing the dependencies', function() {
   it('compiles no dependency', function() {
     // npm builds a package that has a binding.gyp, even without a script.
