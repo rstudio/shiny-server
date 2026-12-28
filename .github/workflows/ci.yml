@@ -167,3 +167,22 @@ jobs:
             echo "::error::The real-R tier skipped itself; R or the shiny package is missing."
             exit 1
           fi
+
+  # The one check that `master` requires, so auto-merge waits for all of the
+  # jobs above. Add any new job to `needs`. always() is needed because GitHub
+  # counts a skipped check as passed, and this job would be skipped if one of
+  # the others failed.
+  pr-done:
+    if: always()
+    needs: [test, test-root, licenses, test-r]
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Check that every job passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          for result in $RESULTS; do
+            [ "$result" = success ] || exit 1
+          done

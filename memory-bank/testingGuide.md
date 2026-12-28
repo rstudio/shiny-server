@@ -29,6 +29,11 @@ test directory that isn't added in both places silently doesn't run. (Note
 `Jenkinsfile.internal:138` still runs `mocha test` only, so the internal build skips
 the integration tier.)
 
+**`pr-done` is the one check meant to be required on `master`,** so that GitHub's
+auto-merge waits for every job in `ci.yml`. A job that isn't in its `needs` list
+can fail without blocking a merge, so add new jobs there. Jenkins isn't part of
+it, because Jenkins doesn't report on pull requests.
+
 **The real-R tier runs on GitHub Actions only.** The Jenkins images deliberately do not
 install the `shiny` R package: Jenkins runs `mocha test test/integration`, never
 `npm run test:r`, so provisioning R packages there would build a toolchain nothing
