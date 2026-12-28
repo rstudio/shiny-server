@@ -299,7 +299,7 @@ worth:
   `router.js` (`CompositeRouter`, `PrefixFilterRouter`, `RestartRouter`,
   `RedirectRouter`) — covered end-to-end by `test/integration/`, but not unit-tested;
   they are pure-ish functions that would be easy to test directly.
-- `lib/transport/tcp.js`, `unix-socket.js`; `lib/worker/app-worker-handle.js`, `run-as.js`.
+- `lib/transport/tcp.js`, `unix-socket.js`; `lib/worker/app-worker-handle.js`.
 - `lib/main.js` (the CLI wrapper), `lib/core/permissions.js`, `fsutil.js`,
   `connect-util.js`, `url-util.js`, `shutdown.js`.
 - `src/launcher.cc`, `src/posix.cc` — the native code is exercised only incidentally.

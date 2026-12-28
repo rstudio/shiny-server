@@ -461,6 +461,35 @@ describe('user-db', function() {
       assert.strictEqual(await userDb.lookupUser_p('nobody'), null);
       assert.strictEqual(userDb.__get__('runningCommands'), 0);
     });
+
+    it('gives up on a lookup that waits too long, and then goes on', async function() {
+      var finish = [];
+      userDb.__set__('COMMAND_TIMEOUT_MS', 20);
+      userDb.__set__('child_process', {
+        execFile: function(command, args, options, callback) {
+          finish.push(function() {
+            var err = new Error('failed');
+            err.code = 2;
+            callback(err, '', '');
+          });
+        }
+      });
+      var running = Array.from({length: 16}, function(_, i) {
+        return userDb.lookupUser_p('slow' + i);
+      });
+      await assert.rejects(userDb.lookupUser_p('late'),
+        /look up user "late": it did not start within 20ms/);
+      assert.strictEqual(finish.length, 16);
+
+      finish.forEach(function(f) { f(); });
+      await Promise.all(running);
+      // The one that gave up must not have kept a turn.
+      assert.strictEqual(userDb.__get__('runningCommands'), 0);
+      var next = userDb.lookupUser_p('next');
+      await sleep(0);
+      finish[16]();
+      assert.strictEqual(await next, null);
+    });
   });
 
   // Live smoke tests against the real account commands for this platform.

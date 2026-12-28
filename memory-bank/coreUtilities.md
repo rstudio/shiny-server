@@ -120,8 +120,7 @@ attacker sense:
   `lib/scheduler/scheduler.js:41` (`$workers`), `lib/config/app-config.js:25`
   (`$cache`), `lib/config/schema.js:21,112`, `lib/core/render.js:20,145`
   (template cache), `lib/server/server.js:48-49`,
-  `lib/router/config-router.js:191,495`, `lib/router/config-router-util.js:51`,
-  `lib/worker/run-as.js:38` (child env).
+  `lib/router/config-router.js:191,495`, `lib/router/config-router-util.js:51`.
 - **`compact(x)`** (`map.js:28`) — underscore-based copy with `null`/`undefined`
   own properties removed. Used only to build child-process environments:
   `lib/worker/app-worker.ts:598` and `:623`. This is how "don't set `LANG` if the

@@ -132,7 +132,7 @@ Log level comes from `SHINY_LOG_LEVEL` (`lib/core/log.js:29`), defaulting to
 
 `lib/core/map.js` provides the codebase's dictionary type, and it is used
 wherever keys come from user input or the filesystem: the config schema, the
-scheduler registry, `run-as.js`, `app-config.js`, `render.js`, `server.js`,
+scheduler registry, `app-config.js`, `render.js`, `server.js`,
 `app-worker.ts`. Reach for it instead of `{}` when the keys are not
 hardcoded — that is the whole point of it. `coreUtilities.md` covers the
 details.
