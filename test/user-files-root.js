@@ -120,9 +120,16 @@ describe('user-files (Linux, as root)', function() {
     const p = make('closed/open', 0o644, 0, 0);
     fs.chmodSync(path.dirname(p), 0o700);
     const { file } = await files.open({uid: 0, gid: 0, groups: [0]}, p);
-    // One of these is that file. The others are no file, or not one with a path.
-    for (let fd = 0; fd < 64; fd++)
-      await assert.rejects(read(`/proc/self/fd/${fd}`), /EACCES|ENOENT|ENXIO/, 'fd ' + fd);
+    // Whether one of the helper's descriptors gives `user` that file.
+    async function finds(user) {
+      for (let fd = 0; fd < 64; fd++) {
+        const text = await read(`/proc/self/fd/${fd}`, user).catch(() => null);
+        if (text === 'content') return true;
+      }
+      return false;
+    }
+    assert.strictEqual(await finds({uid: 0, gid: 0, groups: [0]}), true);
+    assert.strictEqual(await finds(nobody), false);
     await refuses('/proc/self/maps');
     await files.close(file);
   });
