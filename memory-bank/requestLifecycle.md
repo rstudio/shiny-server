@@ -37,8 +37,8 @@ In order:
    global is populated whether or not the CLI ran. (It has to be a global
    because `lib/worker/app-worker.ts:571` reads it that way when launching a
    worker.)
-2. **Pidfile** (`lib/main.js`), via a POSIX record lock (`fcntl`) in
-   `lib/core/fsutil.js:141-155`. Failure to lock exits 1.
+2. **Pidfile** (`lib/main.js`), via a BSD `flock`-style lock in
+   `lib/core/pidfile.js` (see `nativePrivileges.md`). Failure to lock exits 1.
 3. **Config path** resolution (`lib/main.js`), defaulting to
    `/etc/shiny-server/shiny-server.conf`. Note the config is *not* read yet.
 4. **`createServer_p`** is called, and everything from here down happens inside

@@ -117,6 +117,29 @@ describe('Scheduler', function(){
         Object.keys(scheduler.$workers).should.be.empty;
       });
     }),
+    it('cleans up when the user lookup fails.', async function() {
+      var eventBus = new SimpleEventBus();
+      var vacant = sinon.spy();
+      eventBus.on('vacantSched', vacant);
+      var free = sinon.spy();
+      var sched = new Scheduler(eventBus, appSpec);
+      sched.setTransport({alloc_p: function() {
+        return Q({
+          getLogFileSuffix: function() { return ""; },
+          ToString: function() { return ""; },
+          free: free
+        });
+      }});
+      lookupUserStub.rejects(new Error("getent failed"));
+      await sched.spawnWorker(appSpec, {}).getAppWorkerHandle_p()
+        .then(function() {
+          throw new Error("expected the launch to fail");
+        }, function(err) {
+          err.message.should.equal("getent failed");
+        });
+      vacant.calledOnceWithExactly(appSpec.getKey()).should.be.true();
+      free.calledOnce.should.be.true();
+    }),
     it('properly handles acquire and release.', function() {
       //request a worker
       let workerEntry = scheduler.spawnWorker(appSpec, {});
