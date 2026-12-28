@@ -13,7 +13,7 @@ description: |
 
 # Update npm dependencies
 
-Before starting, read `memory-bank/techContext.md` (the forks, the shrinkwrap,
+Before starting, read `memory-bank/techContext.md` (the forks, the lockfile,
 the license gate, the `.npmrc` release age, npm traps) and `OVERRIDES.md` at
 the repo root (each override, when it can be removed, and the rules for adding
 one). This skill is the procedure; those docs are the background.
@@ -42,14 +42,14 @@ an older npm silently ignores. And `bin/npm` alone runs scripts (mocha)
 under whatever `node` is on `PATH`.
 
 Don't take a dependency that compiles something (`hasInstallScript` in
-`npm-shrinkwrap.json`): the package is built without a compiler, and
+`package-lock.json`): the package is built without a compiler, and
 `test/launcher.js` checks for it.
 
 ## 1. Branch and baseline
 
 - Working tree clean, then `git fetch origin`.
 - `git switch -c update-deps-YYYY-MM-DD origin/master` (today's date).
-- `npm ci`, so `node_modules` exactly matches the shrinkwrap. Otherwise
+- `npm ci`, so `node_modules` exactly matches the lockfile. Otherwise
   `npm outdated`'s "Current" column can't be trusted.
 
 ## 2. Survey
@@ -89,9 +89,10 @@ xargs npm install < "$TMPDIR/specs.txt"
   the existing `^` range and never crosses a major.
 - **Use `xargs` (or an array).** In zsh an unquoted `$SPECS` is passed as one
   argument, and npm writes garbage into `package.json`. If that happens:
-  `git checkout -- package.json npm-shrinkwrap.json && npm ci`, then retry.
+  `git checkout -- package.json package-lock.json && npm ci`, then retry.
 - The 7-day `min-release-age` applies automatically. Don't work around it.
-- If `npm install` creates a `package-lock.json`, delete it.
+- Don't bring back `npm-shrinkwrap.json`: npm 11 would read it instead of
+  `package-lock.json`.
 - Pick up in-range fixes for transitive dependencies with plain
   `npm audit fix` (never `--force`).
 
@@ -137,8 +138,8 @@ old, `npm ls` afterwards to catch stale lock entries). In practice:
   starts, restarts when a watched file changes, and honors `--ignore`.
 - Edit `package.json` with a short `node` script
   (`JSON.stringify(p, null, 2) + "\n"`) so only the intended lines change.
-- Deleting a stale entry from `npm-shrinkwrap.json` is the only allowed hand
-  edit of the shrinkwrap. The same trick fixes an in-range fix that
+- Deleting a stale entry from `package-lock.json` is the only allowed hand
+  edit of the lockfile. The same trick fixes an in-range fix that
   `npm audit fix` won't apply.
 - Update `OVERRIDES.md` in the same commit: add or remove rows, each with
   "Why" and "Remove when".
@@ -154,7 +155,7 @@ All of these must hold:
 - `npm audit` reports 0 vulnerabilities.
 - `tools/preflight.sh` passes (license check, then upstream check).
 - A clean `npm ci` works, `npm ls --all` reports no problems, and there is no
-  `package-lock.json`.
+  `npm-shrinkwrap.json`.
 - `npm test` passes and `npm run build` leaves no diff.
 
 **[human] A license not on the allowlist** fails preflight. Don't change
@@ -192,14 +193,14 @@ runtime ones. Example from a past run:
 - the frontmatter `description`, if the topics changed.
 
 **Don't record versions, dates, test counts or a diary of this run.** Write
-what stays true and why. Versions live in `package.json` and the shrinkwrap,
+what stays true and why. Versions live in `package.json` and the lockfile,
 history in NEWS and git.
 
 ## 9. Commit, push, PR
 
 - If tests needed fixing, commit the test change first, on its own. It should
   pass both before and after the dependency changes.
-- Then one commit with `package.json`, `npm-shrinkwrap.json`, any regenerated
+- Then one commit with `package.json`, `package-lock.json`, any regenerated
   `lib/*.js`, `OVERRIDES.md`, NEWS and the memory bank. Subject like
   `Upgrade npm dependencies and clear all advisories`. The body lists the
   majors that moved, the advisories cleared by severity (runtime vs dev), and

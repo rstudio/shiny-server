@@ -97,7 +97,7 @@ describe('installing the dependencies', function() {
   it('compiles no dependency', function() {
     // npm builds a package that has a binding.gyp, even without a script.
     assert.ok(!fs.existsSync(path.join(project, 'binding.gyp')));
-    const packages = require('../npm-shrinkwrap.json').packages;
+    const packages = require('../package-lock.json').packages;
     // Shiny Server's own, tools/compile-native.js. Without this line in the file,
     // `npm install` adds it, and Jenkins refuses to build with a changed file.
     assert.strictEqual(packages[''].hasInstallScript, true);
@@ -106,5 +106,18 @@ describe('installing the dependencies', function() {
     // Only for development on macOS, and package.json tells npm to skip its script.
     assert.deepStrictEqual(withScripts, ['node_modules/fsevents']);
     assert.strictEqual(require('../package.json').allowScripts.fsevents, false);
+  });
+
+  it('works with npm 12, which reads one lockfile and refuses git', function() {
+    // npm 11 prefers this file, and npm 12 ignores it.
+    assert.ok(!fs.existsSync(path.join(project, 'npm-shrinkwrap.json')));
+    // Allows the git dependencies in our package.json, but no others.
+    assert.match(fs.readFileSync(path.join(project, '.npmrc'), 'utf8'), /^allow-git=root$/m);
+    const packages = require('../package-lock.json').packages;
+    const fromGit = Object.keys(packages)
+      .filter(p => /^git/.test(packages[p].resolved || ''))
+      .map(p => p.replace(/^node_modules\//, ''));
+    const ours = Object.keys(packages[''].dependencies);
+    assert.deepStrictEqual(fromGit.filter(p => !ours.includes(p)), []);
   });
 });

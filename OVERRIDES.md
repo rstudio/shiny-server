@@ -50,6 +50,6 @@ shows a fixed version.
   a major. Prefer a test that exercises it; otherwise do a smoke test by hand.
 - **Run `npm ls` afterwards.** A lock entry that the new override makes
   "invalid" is kept, not re-resolved. Delete that one entry (e.g.
-  `node_modules/nodemon/node_modules/minimatch`) from `npm-shrinkwrap.json` and
+  `node_modules/nodemon/node_modules/minimatch`) from `package-lock.json` and
   run `npm install` again, which re-resolves just that node.
 - **Add a row to the table above**, with "Why" and "Remove when".

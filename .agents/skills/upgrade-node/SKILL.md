@@ -98,7 +98,7 @@ source ~/.nvm/nvm.sh >/dev/null && nvm use >/dev/null && npm install
 
 This step is required, not optional: a fresh worktree has no `node_modules`.
 
-- `npm-shrinkwrap.json` should be unchanged. If it changes, stop and show
+- `package-lock.json` should be unchanged. If it changes, stop and show
   the user the diff before going on.
 - `npm audit` findings are out of scope for this skill. Report the count in
   the PR, but don't fix them here; that's the `update-deps` skill.
@@ -142,7 +142,7 @@ notes or other detail; those belong in the commit message and PR.
 ## 8. Guard: nothing else should name the version
 
 ```bash
-git grep -nF 'OLD_VERSION_WITHOUT_v' -- . ':!NEWS' ':!npm-shrinkwrap.json'   # e.g. 24.3.0
+git grep -nF 'OLD_VERSION_WITHOUT_v' -- . ':!NEWS' ':!package-lock.json'   # e.g. 24.3.0
 ```
 
 Expect no output. If a doc (CLAUDE.md, `memory-bank/`, etc.) has started
