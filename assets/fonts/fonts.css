@@ -1,0 +1,41 @@
+/*
+ * The fonts of Shiny Server's own pages: the directory listing and the error
+ * pages. They are served from here, so the pages need no internet access.
+ *
+ * tools/build-fonts.py makes the font files. See LICENSE.txt for their license.
+ */
+
+@font-face {
+  font-family: 'Shiny Server Text';
+  font-style: normal;
+  font-weight: 400;
+  src: url('shiny-server-text-regular.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Shiny Server Text';
+  font-style: italic;
+  font-weight: 400;
+  src: url('shiny-server-text-italic.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Shiny Server Text';
+  font-style: normal;
+  font-weight: 700;
+  src: url('shiny-server-text-bold.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Shiny Server Text';
+  font-style: italic;
+  font-weight: 700;
+  src: url('shiny-server-text-bold-italic.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Shiny Server Code';
+  font-style: normal;
+  font-weight: 400;
+  src: url('shiny-server-code-regular.woff2') format('woff2');
+}

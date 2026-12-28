@@ -1,6 +1,13 @@
 shiny-server 1.5.28
 --------------------------------------------------------------------------------
 
+* The directory listing and error pages no longer load fonts from Google, so they
+  need no internet access. The fonts now come with Shiny Server. They have the
+  characters of Western European languages; others, such as Cyrillic, now use a
+  font from the reader's computer. If you use `template_dir` with copies of the
+  old templates, copy `directoryIndex.html` and `error.html` again, or remove the
+  links to `fonts.googleapis.com` from your copies. (#587)
+
 * Installing or building Shiny Server from source no longer needs a C++ compiler
   or Python on 64-bit Intel (x64) and ARM (arm64) Linux with glibc: the one
   native part comes ready-built. On other Linux systems, `npm install` still

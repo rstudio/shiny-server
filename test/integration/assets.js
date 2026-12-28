@@ -32,6 +32,7 @@ describe('__assets__', function() {
     return testServer.start_p(testConfig.siteDirConfig(), {
       files: {
         'site/index.html': '<h1>site root</h1>',
+        'site/files/notes.txt': 'notes',
         'site/myapp/server.R': '# not actually run\n'
       }
     })
@@ -123,6 +124,42 @@ describe('__assets__', function() {
     // and the access log depend on that; see the access-log test.
     return server.get_p('/myapp/__assets__/no-such-file.js').then(function(r) {
       assert.strictEqual(r.status, 404);
+    });
+  });
+
+  // The pages that Shiny Server makes must work without internet access, and
+  // behind a proxy that puts the server under a sub-path. So they may only
+  // link to files by a relative URL.
+  ['/files/', '/no-such-page', '/files/deep/er/no-such-page'].forEach(function(page) {
+    it('has everything that ' + page + ' links to', function() {
+      function links(text, regex) {
+        return Array.from(text.matchAll(regex), function(m) { return m[1]; });
+      }
+      function get_p(url, from) {
+        assert.ok(!/^([a-z]+:|\/)/i.test(url), 'not a relative URL: ' + url);
+        var resolved = new URL(url, 'http://localhost' + from).pathname;
+        return server.get_p(resolved).then(function(r) {
+          assert.strictEqual(r.status, 200, resolved);
+          return {path: resolved, body: r.body, type: r.headers.get('content-type')};
+        });
+      }
+
+      return server.get_p(page).then(function(r) {
+        assert.match(r.body, /<h1>(Index of|Page not found)/);
+        assert.doesNotMatch(r.body, /https?:/);
+        var css = links(r.body, /<link[^>]*href=["']([^"']+)/g);
+        assert.strictEqual(css.length, 1);
+        return get_p(css[0], page);
+      })
+      .then(function(css) {
+        assert.match(css.type, /^text\/css/);
+        var fonts = links(css.body, /url\(["']?([^"')]+)/g);
+        assert.strictEqual(fonts.length, 5);
+        return Promise.all(fonts.map(function(url) { return get_p(url, css.path); }));
+      })
+      .then(function(fonts) {
+        fonts.forEach(function(font) { assert.strictEqual(font.type, 'font/woff2'); });
+      });
     });
   });
 });
