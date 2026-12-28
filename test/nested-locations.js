@@ -187,11 +187,12 @@ describe('Nested locations', function() {
       try {
         await start_p(`location /users { redirect "/people/" 302 true; }
           location /users { user_dirs; } location / { site_dir $DIR/site; }`,
-          {'site/people/index.html': 'page', 'ShinyApps/a.txt': 'a'});
+          {'site/people/index.html': 'page', 'ShinyApps/app/app.R': ''});
         for (const url of ['/users', '/users/'])
           assert.strictEqual((await get_p(url)).headers.location, '/people/', url);
         assert.strictEqual((await get_p('/people/')).body, 'page');
-        assert.strictEqual((await get_p(`/users/${testConfig.processUser}/a.txt`)).body, 'a');
+        // An app, because reading a file here needs root on Linux.
+        assert.ok(await connect_p(`/users/${testConfig.processUser}/app/`));
       } finally {
         getpwnam.restore();
       }
