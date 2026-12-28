@@ -12,8 +12,8 @@ then
    /usr/bin/env sleep 5
 fi
 rm -f /etc/init/shiny-server.conf /etc/init.d/shiny-server
-# The links that start and stop it, on Red Hat and on SUSE.
-rm -f /etc/rc.d/rc?.d/[SK]??shiny-server /etc/init.d/rc?.d/[SK]??shiny-server
+# The links that start and stop it. SUSE has them in /etc/init.d.
+rm -f /etc/rc?.d/[SK]??shiny-server /etc/rc.d/rc?.d/[SK]??shiny-server /etc/init.d/rc?.d/[SK]??shiny-server
 
 # Set up the systemd service.
 if [ -d /etc/systemd/system ]

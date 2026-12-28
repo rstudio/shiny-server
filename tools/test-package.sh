@@ -47,13 +47,10 @@ get_page () {
   fail "no page from the server"
 }
 
-LEFTOVERS=(/etc/init/shiny-server.conf /etc/init.d/shiny-server)
-if [ -d /etc/rc.d ]; then
-  LEFTOVERS+=(/etc/rc.d/rc3.d/S80shiny-server)
-elif [ -d /etc/init.d/rc3.d ]; then
-  LEFTOVERS+=(/etc/init.d/rc3.d/S80shiny-server)
-else
-  LEFTOVERS+=(/etc/rc3.d/S01shiny-server)
+LEFTOVERS=(/etc/init/shiny-server.conf /etc/init.d/shiny-server /etc/rc3.d/S80shiny-server)
+if command -v rpm >/dev/null; then
+  # Where Red Hat and SUSE have them.
+  LEFTOVERS+=(/etc/rc.d/rc3.d/S80shiny-server /etc/init.d/rc3.d/S80shiny-server)
 fi
 
 # What earlier versions could leave behind.
