@@ -110,6 +110,7 @@ set(DEBIAN_POSTRM postrm.in)
 # rpm scripts
 set(RPM_POSTTRANS posttrans.sh.in)
 set(RPM_POSTINST postinst.sh.in)
+set(RPM_PRERM prerm.sh.in)
 set(RPM_POSTRM postrm.sh.in)
 
 # debian dependencies -- to install the .deb from the command line with
@@ -143,6 +144,8 @@ configure_file(${CMAKE_CURRENT_SOURCE_DIR}/packaging/rpm-script/${RPM_POSTTRANS}
 file(READ ${CMAKE_CURRENT_BINARY_DIR}/packaging/rpm-script/posttrans.sh RPM_POSTTRANS_SCRIPT)
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/packaging/rpm-script/${RPM_POSTINST}
                ${CMAKE_CURRENT_BINARY_DIR}/packaging/rpm-script/postinst.sh)
+configure_file(${CMAKE_CURRENT_SOURCE_DIR}/packaging/rpm-script/${RPM_PRERM}
+               ${CMAKE_CURRENT_BINARY_DIR}/packaging/rpm-script/prerm.sh)
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/packaging/rpm-script/${RPM_POSTRM}
                ${CMAKE_CURRENT_BINARY_DIR}/packaging/rpm-script/postrm.sh)
 
@@ -156,6 +159,7 @@ set(CPACK_RPM_SPEC_MORE_DEFINE "%define ignore \#")
 set(CPACK_RPM_USER_FILELIST    "%ignore /opt")
 
 set(CPACK_RPM_POST_INSTALL_SCRIPT_FILE "${CMAKE_CURRENT_BINARY_DIR}/packaging/rpm-script/postinst.sh")
+set(CPACK_RPM_PRE_UNINSTALL_SCRIPT_FILE "${CMAKE_CURRENT_BINARY_DIR}/packaging/rpm-script/prerm.sh")
 set(CPACK_RPM_POST_UNINSTALL_SCRIPT_FILE "${CMAKE_CURRENT_BINARY_DIR}/packaging/rpm-script/postrm.sh")
 
 # package file name
@@ -168,7 +172,7 @@ set(PACKAGE_LONG_DESCRIPTION "Shiny Server is a server program from RStudio, Inc
 # debian-specific
 set(CPACK_DEBIAN_PACKAGE_DESCRIPTION "${CPACK_PACKAGE_DESCRIPTION}\n ${PACKAGE_LONG_DESCRIPTION}")
 set(CPACK_DEBIAN_PACKAGE_ARCHITECTURE "${PACKAGE_ARCHITECTURE}")
-set(CPACK_DEBIAN_PACKAGE_DEPENDS "lsb-release, libc6 (>= 2.7)")
+set(CPACK_DEBIAN_PACKAGE_DEPENDS "libc6 (>= 2.7)")
 set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "r-base (>= 2.15.1)")
 
 # rpm-specific

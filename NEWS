@@ -18,6 +18,15 @@ shiny-server 1.5.28
   `pgrep shiny-server` finds it. Previously it was `MainThread`, the name that
   Node.js 24 gives it.
 
+* The .deb and .rpm now set up the server only with systemd. They no longer
+  include Upstart and SysV scripts, and upgrading removes any that an earlier
+  version set up. The systems that used them are too old for the Node.js that
+  comes with Shiny Server. Without systemd, as in most containers, the packages
+  install as before and don't start the server. The .deb no longer needs
+  `lsb-release`.
+
+* Removing the .rpm now stops the server. Previously it kept running.
+
 * User and group lookups, and group-membership checks for
   `members_of`, are now performed with platform account utilities, which remain
   aware of NSS/Directory Service (LDAP, SSSD, etc.), and the `--pidfile` lock is

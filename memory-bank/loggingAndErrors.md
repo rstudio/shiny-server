@@ -29,8 +29,8 @@ importing it. `test/.mocharc.json` also requires it for the same reason.
 - **One appender only**: `stdout` (`lib/core/log.js:18-21`). There is **no file
   appender**. The familiar `/var/log/shiny-server.log` is produced by the
   service definition redirecting stdout+stderr:
-  `config/systemd/shiny-server.service:6` and
-  `config/upstart/shiny-server.conf:22` both do `>> /var/log/shiny-server.log 2>&1`.
+  `config/systemd/shiny-server.service:6` does
+  `>> /var/log/shiny-server.log 2>&1`.
   Consequence: the server log path is **not** configurable from
   `shiny-server.conf`, and Shiny Server never opens, rotates, or reopens that
   file itself.

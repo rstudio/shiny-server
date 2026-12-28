@@ -25,8 +25,7 @@ and reaping them when idle.
 ## Who runs it and how
 
 The assumed deployment is a **single Linux server, Shiny Server started as
-root by an init system** (systemd on modern distros; SysV init and Upstart
-scripts are still shipped for older ones). Root is required so that each app
+root by systemd**. Root is required so that each app
 can be launched as a *different* Unix user — this is the core isolation
 mechanism.
 
