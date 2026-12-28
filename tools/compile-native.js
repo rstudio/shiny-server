@@ -5,6 +5,10 @@
 // compiles src/posix.cc for this machine.
 //
 // Uses the compiler in $CXX, or else c++.
+//
+// Why not node-gyp: src/posix.cc is one file, only for Linux, with no other
+// libraries, so one compiler command is enough. node-gyp would need that same
+// compiler, and also Python, make and a binding.gyp.
 
 const child_process = require('child_process');
 const fs = require('fs');

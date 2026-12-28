@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
 
-# Builds src/posix.cc for every platform that Shiny Server runs on, into
-# lib/native. Commit the result: nobody who installs Shiny Server needs a
-# compiler. Works on Linux and macOS, and needs `npm install` first.
+# Builds src/posix.cc for Linux on x64 and arm64, into lib/native. Commit the
+# result, so that installing Shiny Server there needs no compiler. Works on Linux
+# and macOS, and needs `npm install` first.
+#
+# These two are where Node.js has full (Tier 1) support on Linux. Other Linux
+# machines compile it themselves (tools/compile-native.js). There is none for
+# macOS, because it has no permissions per thread: lib/core/posix.ts loads nothing
+# there, and its callers have a fallback for development.
 #
 # It uses Zig's C++ compiler, which can build for other platforms and for an
 # older glibc. The same source gives the same files on any machine, and CI checks
