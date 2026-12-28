@@ -420,6 +420,49 @@ describe('user-db', function() {
     });
   });
 
+  describe('many lookups at once', function() {
+    var userDb, running, most;
+
+    beforeEach(function() {
+      userDb = freshUserDb();
+      running = most = 0;
+      userDb.__set__('resolveCommand', function(config, spec) {
+        return '/stubbed/' + spec.command;
+      });
+      userDb.__set__('child_process', {
+        execFile: function(command, args, options, callback) {
+          var name = args[args.length - 1];
+          if (name === 'bad\0name')
+            throw new TypeError('no null bytes'); // As the real one does.
+          most = Math.max(most, ++running);
+          setImmediate(function() {
+            running--;
+            var err = new Error('failed');
+            err.code = name.startsWith('broken') ? 99 : 2;
+            callback(err, '', '');
+          });
+        }
+      });
+      userDb.__set__('platform', 'linux');
+    });
+
+    it('runs at most 16 commands, and answers every lookup', async function() {
+      var names = Array.from({length: 100}, function(_, i) { return 'nobody' + i; });
+      var users = await Promise.all(names.map(userDb.lookupUser_p));
+      assert.deepStrictEqual(users, names.map(function() { return null; }));
+      assert.strictEqual(most, 16);
+    });
+
+    it('goes on after commands that fail or do not start', async function() {
+      var names = Array.from({length: 40}, function(_, i) { return 'broken' + i; });
+      names.push('bad\0name');
+      var results = await Promise.allSettled(names.map(userDb.lookupUser_p));
+      assert.ok(results.every(function(r) { return r.status === 'rejected'; }));
+      assert.strictEqual(await userDb.lookupUser_p('nobody'), null);
+      assert.strictEqual(userDb.__get__('runningCommands'), 0);
+    });
+  });
+
   // Live smoke tests against the real account commands for this platform.
   // Linux CI covers the Linux table; macOS developers cover the Darwin one.
   describe('live platform smoke tests', function() {

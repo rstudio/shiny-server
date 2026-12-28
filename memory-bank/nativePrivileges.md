@@ -81,6 +81,8 @@ Contract details worth knowing:
   cached for 5s and negative ones for 1s (bounded, oldest-evicted, concurrent
   lookups coalesced). The positive TTL bounds the access-control revocation
   delay, comparable to what NSS/Directory Service cache anyway.
+- At most 16 async lookup commands run at once; later ones wait their turn.
+  With `user_dirs`, anyone can ask for any number of different names.
 - `lookupGroup` is synchronous because config construction is synchronous; it
   runs only for configured `members_of` groups at startup/reload.
 

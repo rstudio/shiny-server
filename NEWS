@@ -12,6 +12,12 @@ shiny-server 1.5.28
   the same time is unsupported (package upgrades, which stop the old service
   first, are unaffected).
 
+* If Shiny Server can't make a new folder in `bookmark_state_dir` belong to the
+  user that the app runs as, the app now doesn't start, and the server log says
+  why. Previously the app started, but couldn't save bookmarks. If you see this
+  after upgrading, create that user's folder yourself, with the user as its
+  owner.
+
 shiny-server 1.5.27
 --------------------------------------------------------------------------------
 
