@@ -235,6 +235,8 @@ describe('paths that go through an app-writable folder (Linux, as root)', functi
       let swaps = 0;
       rootPath.__set__('fs', Object.assign({}, fs, {
         readlinkSync: function(p) {
+          // /dev/stderr is a symlink too.
+          if (path.basename(p) !== path.basename(link)) return fs.readlinkSync(p);
           swaps++;
           swap(before);
           const text = fs.readlinkSync(p);
