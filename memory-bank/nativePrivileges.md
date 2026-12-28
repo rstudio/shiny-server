@@ -38,7 +38,8 @@ and compares. It uses only Node-API, so one file works with every Node version.
 On other Linux machines, such as other processors, `npm install` runs
 `tools/compile-native.js`, which compiles `lib/native/posix-compiled-here.node`.
 That file is used only if no ready-built one loads. Alpine still doesn't work:
-`user-db.js` calls `getent` with `--`, which Alpine's doesn't know. On macOS nothing is loaded.
+`user-db.js` calls `getent` with `--`, and `pidfile.js` calls `flock` with `-E`,
+which Alpine's own versions don't know. On macOS nothing is loaded.
 
 ## Account lookups — `lib/core/user-db.js`
 

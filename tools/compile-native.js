@@ -45,8 +45,9 @@ function compile() {
   // To another name first, so that a failure doesn't leave half a file.
   const unfinished = output + '.tmp';
   const result = child_process.spawnSync(compiler, [
-    '-std=c++17', '-O2', '-DNAPI_VERSION=8', '-fPIC', '-fvisibility=hidden',
-    '-shared', '-pthread', '-I', headers, '-o', unfinished,
+    '-std=c++17', '-O2', '-DNAPI_VERSION=8',
+    '-D_FILE_OFFSET_BITS=64', // For files over 2 GB on 32-bit machines.
+    '-fPIC', '-fvisibility=hidden', '-shared', '-pthread', '-I', headers, '-o', unfinished,
     path.join(root, 'src/posix.cc')
   ], {stdio: 'inherit'});
   if (result.error || result.status !== 0)
