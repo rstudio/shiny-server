@@ -140,9 +140,12 @@ bit, and the systemd unit runs as root by omission (no `User=`).
   `$MAINPID` and the pidfile must agree.
 - `ext/node/bin/shiny-server` is a copy of `node`, made by
   `external/node/install-node.sh`, so that the command line in `ps` shows `shiny-server`. The
-  short process name (`/proc/<pid>/comm`) is `MainThread`: Node 24 sets it. So
-  `pgrep shiny-server` (Upstart) and `start-stop-daemon --name shiny-server`
-  (Debian SysV) in the old init scripts don't match it. systemd doesn't need it.
+  short process name (`/proc/<pid>/comm`), which `pgrep` and `top` use, is set by
+  `lib/main.js`, because Node 24 changes it to `MainThread`. systemd doesn't need it.
+- The old Debian SysV script (`config/init.d/debian/shiny-server`) does nothing:
+  `[ -x "$DAEMON" ]` tests the relative path `shiny-server`. Before fixing that,
+  note that `postinst` uses this script in containers, so installing the .deb
+  there would then start the server.
 
 Covered by `test/launcher.js`.
 
