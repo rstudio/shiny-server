@@ -133,7 +133,7 @@ jobs:
           done
           grep -i "shiny server" page.html || (cat server.log; exit 1)
           # The process we started is now the bundled Node.js itself.
-          test "$(readlink /proc/$server/exe)" = /opt/shiny-server/ext/node/bin/shiny-server
+          test "$(tr '\0' '\n' < /proc/$server/cmdline | head -n 1)" = /opt/shiny-server/ext/node/bin/shiny-server
           kill "$server"
           wait "$server" || true
 
