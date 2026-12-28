@@ -51,9 +51,11 @@ function switchTo(to: Identity): void {
   process.seteuid!(to.uid);
 }
 
-function sameGroups(a: Iterable<number>, b: Iterable<number>): boolean {
-  const [x, y] = [new Set(a), new Set(b)];
-  return x.size === y.size && [...x].every((gid) => y.has(gid));
+// Node adds the effective group to what getgroups returns.
+function hasGroupsOf(user: Identity): boolean {
+  const wanted = new Set([...user.groups, user.gid]);
+  const actual = new Set(process.getgroups!());
+  return actual.size === wanted.size && [...actual].every((g) => wanted.has(g));
 }
 
 // Fails unless the kernel now checks permissions as for `user`.
@@ -64,7 +66,7 @@ function checkSwitched(user: Identity): void {
   if (
     process.geteuid!() !== user.uid ||
     process.getegid!() !== user.gid ||
-    !sameGroups(process.getgroups!(), user.groups) ||
+    !hasGroupsOf(user) ||
     (user.uid !== 0 &&
       !powers.test(fs.readFileSync("/proc/self/status", "latin1")))
   ) {

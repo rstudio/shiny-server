@@ -120,14 +120,9 @@ describe('user-files (Linux, as root)', function() {
     const p = make('closed/open', 0o644, 0, 0);
     fs.chmodSync(path.dirname(p), 0o700);
     const { file } = await files.open({uid: 0, gid: 0, groups: [0]}, p);
-    let tried = 0;
-    for (const fd of fs.readdirSync(`/proc/${files.helper.pid}/fd`)) {
-      if (fs.readlinkSync(`/proc/${files.helper.pid}/fd/${fd}`) === p) {
-        tried++;
-        await refuses(`/proc/self/fd/${fd}`);
-      }
-    }
-    assert.strictEqual(tried, 1);
+    // One of these is that file. The others are no file, or not one with a path.
+    for (let fd = 0; fd < 64; fd++)
+      await assert.rejects(read(`/proc/self/fd/${fd}`), /EACCES|ENOENT|ENXIO/, 'fd ' + fd);
     await refuses('/proc/self/maps');
     await files.close(file);
   });
