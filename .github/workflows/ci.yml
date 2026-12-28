@@ -128,6 +128,8 @@ jobs:
       # as npm-shrinkwrap.json.
       - run: git diff --exit-code
       - run: apt-get install -y --no-install-recommends ./packaging/build/shiny-server-*.deb
+      # An installed server that can't load lib/native says to compile this.
+      - run: test -f /opt/shiny-server/src/posix.cc
       - name: Get a page from the installed server
         run: |
           shiny-server > server.log 2>&1 &

@@ -43,6 +43,7 @@ install(DIRECTORY assets
                   python
                   R
                   scripts
+                  src
                   templates
                   test
                   tools
