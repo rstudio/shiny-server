@@ -32,6 +32,7 @@ const readAsUser = require('../lib/core/read-as-user');
 const DirectoryRouter = require('../lib/router/directory-router');
 const serverInit = require('../lib/server-init');
 const realPosix = require('../build/Release/posix');
+const userDb = require('../lib/core/user-db');
 const support = require('./support/read-as-user');
 
 describe('files served by a server running as root (Linux, as root)', function() {
@@ -360,8 +361,8 @@ describe('files served by a server running as root (Linux, as root)', function()
     fs.symlinkSync(path.join(dir, 'public'), path.join(apps, 'linked'));
 
     const UserDirsRouter = rewire('../lib/router/user-dirs-router');
-    UserDirsRouter.__set__('posix', Object.assign({}, realPosix, {
-      getpwnam: () => Object.assign({}, nobody, {home: home})
+    UserDirsRouter.__set__('userDb', Object.assign({}, userDb, {
+      lookupUser_p: async () => Object.assign({}, nobody, {home: home})
     }));
     const server = await support.startRouterServer_p(
       new UserDirsRouter('/u', [], {}, ['daemon'], true));

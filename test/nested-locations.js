@@ -20,7 +20,7 @@ var rewire = require("rewire");
 var Q = require('q');
 var sinon = require('sinon');
 var paths = require('../lib/core/paths');
-var posix = require('../build/Release/posix');
+var userDb = require('../lib/core/user-db');
 var support = require('./support/read-as-user');
 var testConfig = require('./support/config');
 
@@ -154,8 +154,8 @@ describe('Nested locations', function() {
     });
 
     it('does not ask user_dirs about a site_dir in a home directory', async function() {
-      const getpwnam = sinon.stub(posix, 'getpwnam').callsFake(name =>
-        Object.assign({}, getpwnam.wrappedMethod(name), {home: cfg.dir}));
+      const lookupUser_p = sinon.stub(userDb, 'lookupUser_p').callsFake(async name =>
+        Object.assign({}, await lookupUser_p.wrappedMethod(name), {home: cfg.dir}));
       try {
         await start_p(`location /u { user_dirs; directory_index on;
           location /$USER { site_dir $DIR/ShinyApps; directory_index off; } }`,
@@ -164,7 +164,7 @@ describe('Nested locations', function() {
         assert.strictEqual((await get_p(home + '/folder/a.txt')).body, 'a');
         assert.strictEqual((await get_p(home + '/folder/')).status, 404);
       } finally {
-        getpwnam.restore();
+        lookupUser_p.restore();
       }
     });
 
@@ -182,8 +182,8 @@ describe('Nested locations', function() {
     });
 
     it('can redirect the URL of a user_dirs location to a page elsewhere', async function() {
-      const getpwnam = sinon.stub(posix, 'getpwnam').callsFake(name =>
-        Object.assign({}, getpwnam.wrappedMethod(name), {home: cfg.dir}));
+      const lookupUser_p = sinon.stub(userDb, 'lookupUser_p').callsFake(async name =>
+        Object.assign({}, await lookupUser_p.wrappedMethod(name), {home: cfg.dir}));
       try {
         await start_p(`location /users { redirect "/people/" 302 true; }
           location /users { user_dirs; } location / { site_dir $DIR/site; }`,
@@ -194,16 +194,16 @@ describe('Nested locations', function() {
         // An app, because reading a file here needs root on Linux.
         assert.ok(await connect_p(`/users/${testConfig.processUser}/app/`));
       } finally {
-        getpwnam.restore();
+        lookupUser_p.restore();
       }
     });
 
     it('does not lift the members_of of a location inside user_dirs', async function() {
       const stubs = [
-        sinon.stub(posix, 'getpwnam').callsFake(name =>
-          Object.assign({}, stubs[0].wrappedMethod(testConfig.processUser),
+        sinon.stub(userDb, 'lookupUser_p').callsFake(async name =>
+          Object.assign({}, await stubs[0].wrappedMethod(testConfig.processUser),
             {name: name, home: cfg.dir})),
-        sinon.stub(posix, 'getgrnam').returns({gid: 987654})
+        sinon.stub(userDb, 'lookupGroup').returns({gid: 987654})
       ];
       try {
         await start_p(`location /u { user_dirs;

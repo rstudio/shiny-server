@@ -326,7 +326,7 @@ describe('paths that go through an app-writable folder (Linux, as root)', functi
     function createBookmarks() {
       const appWorker = rewire('../lib/worker/app-worker');
       appWorker.__set__('root_path_1', rootPath);
-      return appWorker.__get__('createBookmarkStateDirectory')(bookmarks, 'daemon');
+      return appWorker.__get__('createBookmarkStateDirectory')(bookmarks, 'daemon', app);
     }
 
     function describeFolder(p) {

@@ -29,7 +29,6 @@ import split = require("split");
 var map = require("../core/map");
 var paths = require("../core/paths");
 var permissions = require("../core/permissions");
-var posix = require("../../build/Release/posix");
 import { lookupFileUser } from "../core/read-as-user";
 import { createUserLog } from "../core/user-log";
 import { openOrCreateFolder } from "../core/root-path";
@@ -112,7 +111,7 @@ async function exists(path: string): Promise<boolean> {
  *
  * @param {AppSpec} appSpec - Contains the basic details about the app to
  *   launch
- * @param pw - the user info, a result of `posix.getpwnam()`
+ * @param pw - the user info, a result of `userDb.lookupUser_p()`
  * @param {Endpoint} endpoint - The endpoint that the Shiny app should
  *   listen on.
  * @param {String} logFilePath - The file path to write stderr to.
@@ -167,7 +166,7 @@ export function launchWorker_p(
       endpoint,
       logStream,
       workerId,
-      pw.home!
+      pw
     );
 
     return worker;
@@ -324,11 +323,12 @@ function warnOnWriteError(writeStream: fs.WriteStream): fs.WriteStream {
 
 /**
  * Creates the top-level (system) bookmark state directory, then the user's
- * bookmark state directory, and then the app's bookmark state directory.
+ * bookmark state directory, owned by `pw`.
  */
 async function createBookmarkStateDirectory(
   bookmarkStateDir: string,
-  username: string
+  username: string,
+  pw: Passwd
 ): Promise<void> {
   if (bookmarkStateDir === null || bookmarkStateDir === "") {
     return;
@@ -337,9 +337,11 @@ async function createBookmarkStateDirectory(
   // Not by path: in a folder that apps can write to, an app could put a symlink
   // in place of the new folder, and root would give away what it leads to. See
   // lib/core/root-path.ts.
+  // If the folder can't be given to its owner, the launch fails, and the next
+  // one tries again.
   function createDir(dir: string, mode: number, owner: Passwd | null): void {
     try {
-      openOrCreateFolder(dir, owner, mode).close();
+      openOrCreateFolder(dir, owner, mode, true).close();
     } catch (ex: any) {
       logger.error(
         `Failed to create bookmark state directory ${dir}: ${ex.message}`
@@ -351,7 +353,7 @@ async function createBookmarkStateDirectory(
   var userBookmarkStateDir = path.join(bookmarkStateDir, username);
 
   createDir(bookmarkStateDir, 0o711, null);
-  createDir(userBookmarkStateDir, 0o700, posix.getpwnam(username));
+  createDir(userBookmarkStateDir, 0o700, pw);
 }
 
 async function createAppWorker(
@@ -359,8 +361,9 @@ async function createAppWorker(
   endpoint: Endpoint,
   logStream: fs.WriteStream | string,
   workerId: string,
-  home: string
+  pw: Passwd
 ): Promise<AppWorker> {
+  const home = pw.home!;
   // Spawn worker process via su, to ensure proper setgid, initgroups, setuid,
   // etc. are called correctly.
   //
@@ -436,7 +439,8 @@ async function createAppWorker(
 
     await createBookmarkStateDirectory(
       appSpec.settings.appDefaults.bookmarkStateDir,
-      appSpec.runAs as string
+      appSpec.runAs as string,
+      pw
     );
 
     const proc = child_process.spawn(spawnSpec.command, spawnSpec.args, {
