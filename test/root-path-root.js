@@ -314,4 +314,74 @@ describe('paths that go through an app-writable folder (Linux, as root)', functi
       assert.strictEqual(fs.statSync(logDir).uid, 0);
     });
   });
+
+  describe('bookmark_state_dir', function() {
+    let bookmarks, userFolder;
+
+    beforeEach(function() {
+      bookmarks = path.join(shared, 'bookmarks');
+      userFolder = path.join(bookmarks, 'daemon');
+    });
+
+    function createBookmarks() {
+      const appWorker = rewire('../lib/worker/app-worker');
+      appWorker.__set__('root_path_1', rootPath);
+      return appWorker.__get__('createBookmarkStateDirectory')(bookmarks, 'daemon', app);
+    }
+
+    function describeFolder(p) {
+      const stat = fs.lstatSync(p);
+      return [stat.isDirectory(), stat.uid, stat.gid, stat.mode & 0o777];
+    }
+
+    it('is created, with a private folder for the account', async function() {
+      await createBookmarks();
+      await createBookmarks();  // Already there: nothing to do.
+      assert.deepStrictEqual(describeFolder(bookmarks), [true, 0, 0, 0o711]);
+      assert.deepStrictEqual(describeFolder(userFolder), [true, app.uid, app.gid, 0o700]);
+    });
+
+    it("does not give away a folder of root's, linked in place of the new one", async function() {
+      const target = path.join(dir, 'root-folder');
+      fs.mkdirSync(target);
+      fs.mkdirSync(bookmarks);
+      fs.chownSync(bookmarks, app.uid, app.gid);
+      // Swap as soon as the new folder is there, whichever call makes it.
+      const swap = function() {
+        asApp(`const [target, p] = process.argv.slice(1);
+          fs.rmdirSync(p); fs.symlinkSync(target, p);`, target, userFolder);
+      };
+      const realFs = rootPath.__get__('fs');
+      rootPath.__set__('fs', Object.assign({}, realFs, {
+        mkdirSync: function(p, mode) {
+          realFs.mkdirSync(p, mode);
+          swap();
+        }
+      }));
+      const realMkdir = fs.promises.mkdir;
+      fs.promises.mkdir = async function(p, mode) {
+        await realMkdir(p, mode);
+        swap();
+      };
+      let err;
+      try {
+        err = await errorOf_p(createBookmarks());
+      } finally {
+        fs.promises.mkdir = realMkdir;
+      }
+      assert.strictEqual(fs.statSync(target).uid, 0);
+      assert.ok(fs.lstatSync(userFolder).isSymbolicLink(), 'the swap happened');
+      // The app didn't get a bookmark folder, or was refused.
+      if (err) assert.match(err.message, /replaced|Refused/);
+    });
+
+    it('is not created where a symlink made by an app leads', async function() {
+      const target = path.join(dir, 'root-folder');
+      fs.mkdirSync(target);
+      plantSymlink(target, bookmarks);
+      const err = await errorOf_p(createBookmarks());
+      assert.deepStrictEqual(fs.readdirSync(target), []);
+      assert.strictEqual(err && err.code, 'EACCES');
+    });
+  });
 });

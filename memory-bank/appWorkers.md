@@ -308,20 +308,21 @@ user, since the server may not be able to unlink it otherwise. Logs in
 
 ## Bookmark state directories
 
-Before spawning, `createBookmarkStateDirectory`
-(`lib/worker/app-worker.ts:255`) creates `<bookmarkStateDir>` with mode `711` and
+Before spawning, `createBookmarkStateDirectory` (`lib/worker/app-worker.ts:328`)
+creates `<bookmarkStateDir>` with mode `711` and
 `<bookmarkStateDir>/<username>` with mode `700`, chowned to the user. It chowns
 with the `pw` that `launchWorker_p` was handed rather than looking the account
-up again, and only `EEXIST` from `mkdir` counts as "already there". If the
-`chown` fails, the freshly made user directory is removed and the launch
-rejects: leaving it root-owned would be permanent, because later launches see
-`EEXIST` and never retry the `chown` (`test/app-worker.js:520`). The
+up again. If the `chown` fails, the new user directory is removed and the launch
+rejects: leaving it root-owned would be permanent, because later launches would
+find it and never retry the `chown`. The
 per-app subdirectory (`<basename>-<md5 of appDir>`) is created lazily by R inside
 the `save.interface` callback (`R/SockJSAdapter.R:55-72`). Default is
 `/var/lib/shiny-server/bookmarks` (`lib/router/config-router-util.js:61`).
-If the directory can't be created the whole launch rejects — `test/app-worker.js:446`
-covers this, and the resulting error is an `EACCES`/`EROFS` from `mkdir`, which
-is not a very self-explanatory message for an admin. Python receives
+Both go through `openOrCreateFolder`, which refuses a symlink an app could have
+put on the path; see "Paths root opens through a folder an app can write to" in
+`nativePrivileges.md`. If a folder can't be created, or such a symlink is refused
+(`EACCES`), the whole launch rejects, and the server's log names the folder.
+Python receives
 `bookmarkStateDir` in the JSON but ignores it.
 
 ## Death and cleanup

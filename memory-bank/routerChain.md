@@ -120,33 +120,50 @@ holder; that dual role is why reload has to touch several subsystems at once.
 
 ### Server selection is scored, not first-match
 
-`ServerRouter.getScore` (`lib/router/config-router.js:292`) mimics nginx's
+`ServerRouter.getScore` (`lib/router/config-router.js`) is close to nginx's
 virtual-host resolution: port must match exactly (else fail), wildcard host = 1
-point, exact host = 2, matching `server_name` = 3, no `server_name` = 0, mismatched
-`server_name` = fail. Higher scores are supposed to be tried first.
-
-> **Known bug.** The sort at `lib/router/config-router.js:158-160` uses
-> `return a.score < b.score` — a *boolean*. Native `Array.prototype.sort` coerces
-> `true`→1 and `false`→0 and never sees a negative, so the sort is a complete
-> no-op; servers are tried in config-file order regardless of score. This
-> regressed in commit `49ce8ac` ("Remove stable package in favor of native stable
-> sort"): the old `stable` package tested `comp(a,b) <= 0`, for which a boolean
-> predicate happened to work. Verified empirically. The scoring/filtering
-> (`score > 0` = eligible) still works; only the *priority ordering* is lost.
+point, exact host = 2, matching `server_name` = 3 more, mismatched `server_name` =
+fail. Only the server with the highest score is asked (the first one, if they tie).
+If it has no answer, the request gets a 404; it doesn't go to the next server,
+which may have another `run_as`.
 
 `ServerRouter.getAppSpec_p` mutates the request: `req.templateDir = this.$templateDir`
-(`lib/router/config-router.js:339`). This is the only way `lib/proxy/http.js:113`
+(`lib/router/config-router.js`). This is the only way `lib/proxy/http.js:113`
 can render a branded 404 page when there is *no* `AppSpec` to read
 `settings.templateDir` from.
 
 ### Locations: post-order traversal and inheritance
 
 Locations are collected with `serverNode.search('location', false, true)` —
-**post-order** (`lib/router/config-router.js:223`), so nested `location` blocks land
-earlier in the array and therefore win over their parents. This is the entire
-mechanism for nested-location precedence; there is no path-specificity sort.
+**post-order** (`createServers`), so nested `location` blocks land
+earlier in the array. That only matters if they have the same path.
 
-`deriveLocationPath` (`lib/router/config-router.js:351`) walks up the `location`
+**One location answers each request**, as in nginx: the one with the longest path
+that matches (`ServerRouter.getAppSpec_p`). It never falls back to an outer one,
+because `null` from a router means "not found" as well as "not allowed". The outer
+one would then serve what the inner one refused, with its own `run_as`,
+`members_of` or `directory_index`. Up to 1.5.26 it did fall back. Comparing the
+folders of the two isn't enough to tell when that is safe: links and home
+directories can lead to the same files.
+
+- **An exact `redirect`** (the default) is only in the way of its own URL, not of
+  what is below it (`$isExactRedirect`).
+- **Another spelling of a location is redirected** (`/%74eam`, `//team`; a SockJS
+  connection is refused). The routers compare the URL as sent, so it would miss the
+  inner location, and the outer one would serve the same files. It isn't routed
+  from there, for the reason under "Routers must parse URLs literally" below, and
+  because the prefix is part of `AppSpec.getKey()`: each spelling would get its own
+  process.
+  `deriveLocationPath` puts the configured path in the form that browsers send, so
+  the redirect leads to a URL that matches it. Known limit: a proxy in front that
+  escapes `[`, `]`, `|` or `'`, or unescapes them, can make it send the same redirect
+  over and over, if the path of the location has one of these.
+
+Known limit: where account names ignore case (some Active Directory setups),
+`/users/ALICE` reaches the same home directory as `/users/alice`, but not a nested
+`location /alice`. The outer location answers.
+
+`deriveLocationPath` (`lib/router/config-router.js`) walks up the `location`
 ancestor chain joining path segments, so `location /a { location /b { } }` yields
 `/a/b`.
 
@@ -244,6 +261,14 @@ directory that looks like an app: `server.R`/`app.R` → `shiny`, `*.Rmd`/`*.qmd
 terminates early if a candidate doesn't exist. So `/foo/bar/baz` where `/foo` is an
 app resolves to `/foo` with `/bar/baz` handed to the app.
 
+If a directory can't be listed, it may still hold an app, and serving its files as
+static ones would hand out the app's source. If listing isn't allowed (NFS with
+`root_squash`, or a server that isn't root), `$findNames_p` looks for the usual
+file names (`APP_FILES`) and for the file that the URL names, as the user from
+`$readFilesAs` if there is one. So `/foo/report.Rmd` makes `/foo` an app, but
+`/foo/data.csv` beside an `.Rmd` with an unusual name is still served. After any
+other error, such as `EMFILE`, the answer is a 404 (`isHidden`).
+
 Three outcomes:
 
 1. App found, but the URL stopped exactly at the app dir with no trailing slash →
@@ -253,9 +278,9 @@ Three outcomes:
    JSON round-trip (`lib/router/directory-router.js:127`).
 3. No app → `$staticServe_p`, which uses `send` to serve files, 301s directories
    missing a trailing slash, serves `index.html` if present, and otherwise either
-   renders the auto-index (if `directory_index on`) or resolves `null` so the
-   next router gets a shot. A 404 from `send` resolves `null`, not `true` — that's
-   deliberate, it lets a later location handle the URL.
+   renders the auto-index (if `directory_index on`) or resolves `null`. A 404 from
+   `send` also resolves `null`, so that `ShinyProxy` renders the 404 page. No other
+   location is asked (see "Locations" above).
 
 ### `UserDirsRouter` (`lib/router/user-dirs-router.js`) — `user_apps` / `user_dirs`
 
@@ -281,8 +306,8 @@ runs as the URL's user; `user_dirs` passes the configured `run_as` list, in whic
 may only read from it what the user could.** `UserDirsRouter` passes the
 username to the `DirectoryRouter` as `readFilesAs`, which routes every file
 read, listing and static response through `lib/core/read-as-user.ts`. The
-`FileUser` (uid, gid, groups) is looked up lazily by `$fileUser_p`, only when
-something is about to be read: `getgrouplist` is synchronous and, with LDAP,
+`FileUser` (uid, gid, groups) is looked up lazily by `$fileUser_p`, and kept for a
+minute by `rememberFileUser`, only when something is about to be read: `getgrouplist` is synchronous and, with LDAP,
 a network call, so app and websocket traffic must not wait on it or fail with
 it. It also marks the per-request settings clone with
 `settings.readFilesAs = username`, so code that only sees the `AppSpec` acts as
@@ -298,12 +323,14 @@ log is where the reason shows: `logUserReadFailure` sends "missing" and "not
 allowed" (`ENOENT`, `ENOTDIR`, `EACCES`, `ELOOP`, `ENAMETOOLONG`) to debug, and
 anything else (`EPERM` from a failed credential switch, `EMFILE`, a failed user
 lookup) to error, since then every user file is a silent 404. It also
-lists symlinks as files rather than following them. Whether a folder has an
+follows symlinks in a listing as the user: one they can't follow is listed as a
+file, and a broken one is left out. Whether a folder has an
 `index.html` is also asked as the user (`$indexHtmlState_p`): only "not there"
-falls back to the listing, and a refusal is a 404. Asking root (`fs.exists`, as
-`site_dir` still does) would let a symlinked `index.html` reveal whether any
-path on the system exists. `site_dir` is unaffected:
-the admin controls it, so it still follows symlinks anywhere.
+falls back to the listing, and a refusal is a 404. Asking root (`fs.exists`) would let a symlinked `index.html` reveal whether any
+path on the system exists. `site_dir`
+works the same way, as the `run_as` account, when the server is root on Linux
+(`createSiteDir`; see "Reading files in site_dir and app_dir" in
+`nativePrivileges.md`).
 
 One dead spot here: the module imports `app-spec` without destructuring
 (`lib/router/user-dirs-router.js:17`) and never uses it.

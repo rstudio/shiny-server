@@ -306,6 +306,9 @@ void AcquireRecordLock(const Nan::FunctionCallbackInfo<v8::Value>& info) {
 // ---------------------------------------------------------------------------
 // openAsUser(path, uid, gid, groups, directory, callback)
 //   Opens `path` read-only. Calls back with (err, fd).
+// findAsUser(path, uid, gid, groups, callback)
+//   The same, but the descriptor is only good for fstat (O_PATH), and the user
+//   needn't be able to read the file, only to reach it.
 // createFileAsUser(path, uid, gid, groups, mode, callback)
 //   Creates the file `path` with exactly the permissions `mode`, ignoring
 //   umask, and opens it for appending. Calls back with (err, fd). Fails with
@@ -321,7 +324,8 @@ void AcquireRecordLock(const Nan::FunctionCallbackInfo<v8::Value>& info) {
 //
 // Shiny Server runs as root, and root may read any file. When it reads files
 // out of a user's home directory on that user's behalf (user_dirs/user_apps),
-// it must not hand over anything the user could not have read themselves.
+// it must not hand over anything the user could not have read themselves. The
+// same goes for a site_dir or app_dir, on behalf of the run_as account.
 // Asking the kernel is the only check that gets groups, ACLs and the search
 // permission of every directory on the way exactly right. The same goes for
 // the app logs it creates and deletes there. JS side:
@@ -379,7 +383,7 @@ void AcquireRecordLock(const Nan::FunctionCallbackInfo<v8::Value>& info) {
 
 namespace {
 
-  enum class UserFileOp { kOpen, kCreateFile, kMkdir, kUnlink };
+  enum class UserFileOp { kOpen, kFind, kCreateFile, kMkdir, kUnlink };
 
   struct AsUserRequest {
     // Inputs
@@ -392,7 +396,7 @@ namespace {
     mode_t mode = 0;         // kCreateFile only
 
     // Outputs: error is 0 on success and an errno value on failure. fd is set
-    // by a successful kOpen or kCreateFile.
+    // by a successful kOpen, kFind or kCreateFile.
     int fd = -1;
     int error = 0;
   };
@@ -512,8 +516,11 @@ namespace {
     // O_NOCTTY: never make a terminal our controlling terminal.
     int flags = O_CLOEXEC | O_NONBLOCK | O_NOCTTY;
 
-    if (req->op == UserFileOp::kOpen) {
-      flags |= O_RDONLY | (req->directory ? O_DIRECTORY : 0);
+    if (req->op == UserFileOp::kOpen || req->op == UserFileOp::kFind) {
+      if (req->op == UserFileOp::kFind)
+        flags = O_CLOEXEC | O_PATH;
+      else
+        flags |= O_RDONLY | (req->directory ? O_DIRECTORY : 0);
       req->fd = OpenVerified(req->path.c_str(), flags);
       if (req->fd == -1)
         req->error = errno;
@@ -539,6 +546,7 @@ namespace {
     int result = -1;
     switch (req->op) {
       case UserFileOp::kOpen:
+      case UserFileOp::kFind:
         break;  // Handled above.
       case UserFileOp::kCreateFile:
         // O_EXCL: the file is certain to be new and the user's own, so root
@@ -571,6 +579,7 @@ namespace {
   const char* UserFileOpName(UserFileOp op) {
     switch (op) {
       case UserFileOp::kOpen: return "openAsUser";
+      case UserFileOp::kFind: return "findAsUser";
       case UserFileOp::kCreateFile: return "createFileAsUser";
       case UserFileOp::kMkdir: return "mkdirAsUser";
       case UserFileOp::kUnlink: return "unlinkAsUser";
@@ -731,6 +740,7 @@ NAN_MODULE_INIT(Initialize) {
   // Only Linux has per-thread credentials. Elsewhere the JS side falls back
   // to a stricter owner-only check; see lib/core/read-as-user.ts.
   Nan::Export(target, "openAsUser", AsUser<UserFileOp::kOpen>);
+  Nan::Export(target, "findAsUser", AsUser<UserFileOp::kFind>);
   Nan::Export(target, "createFileAsUser", AsUser<UserFileOp::kCreateFile>);
   Nan::Export(target, "mkdirAsUser", AsUser<UserFileOp::kMkdir>);
   Nan::Export(target, "unlinkAsUser", AsUser<UserFileOp::kUnlink>);

@@ -123,8 +123,8 @@ describe('DirectoryRouter in a user\'s directory', function() {
     tracking.readFileAsUser = function(user, p) {
       return failure(failures, p) || ownerOnly.readFileAsUser(user, p);
     };
-    tracking.openDirectoryAsUser = function(user, p) {
-      return failure(failures, p) || ownerOnly.openDirectoryAsUser(user, p);
+    tracking.checkDirectoryAsUser = function(user, p) {
+      return failure(failures, p) || ownerOnly.checkDirectoryAsUser(user, p);
     };
     tracking.listDirectoryAsUser = function(user, p) {
       return failure(listFailures, p) || ownerOnly.listDirectoryAsUser(user, p);
@@ -191,12 +191,12 @@ describe('DirectoryRouter in a user\'s directory', function() {
       });
     });
 
-    it('a directory listing, with symlinks listed as files', function() {
+    it('a directory listing, with a symlink the user cannot follow listed as a file', function() {
       return get_p('/u/sub/').then(function(r) {
         assert.strictEqual(r.status, 200);
         assert.ok(r.body.indexOf('>a.txt<') >= 0, r.body);
-        // Listed, but as a file ("etc-link", not "etc-link/"): following it
-        // to find out it's a directory would be a read as root.
+        // Listed, but as a file ("etc-link", not "etc-link/"): that it
+        // is a directory is not for this user to know.
         assert.ok(r.body.indexOf('>etc-link<') >= 0, r.body);
         assert.ok(r.body.indexOf('.hidden') < 0, r.body);
       });
@@ -350,7 +350,7 @@ describe('DirectoryRouter in a user\'s directory', function() {
   });
 });
 
-describe('DirectoryRouter in a directory the admin controls', function() {
+describe('DirectoryRouter without a user to read files as', function() {
   var dir;
   var server;
 
@@ -373,7 +373,7 @@ describe('DirectoryRouter in a directory the admin controls', function() {
     support.removeFixture(dir);
   });
 
-  it('still follows symlinks anywhere (site_dir is trusted)', function() {
+  it('reads files as the server itself, wherever symlinks lead', function() {
     return support.request_p(server.address().port, 'GET', '/s/link-to-root-file')
     .then(function(r) {
       assert.strictEqual(r.status, 200);

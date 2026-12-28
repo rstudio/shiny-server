@@ -169,13 +169,13 @@ works in `lib/server-init.js`.
    `lib/router/router.js:44-58`) has three outcomes: an `AppSpec` (proxy it),
    `true` (already fully responded — redirect, static file, 403, directory
    index), or falsy (not mine → 404).
-   - `ConfigRouter.getAppSpec_p` (`lib/router/config-router.js:143-173`) scores
+   - `ConfigRouter.getAppSpec_p` (`lib/router/config-router.js`) scores
      every `server` block against the request (port, local IP, `server_name`;
-     scoring rules documented at `:272-291`), discards non-matches, sorts by
-     score, and tries them in order.
-   - `ServerRouter.getAppSpec_p` (`:334-344`) stamps `req.templateDir` onto the
-     request *before* trying locations, so that a 404 or 500 produced without an
-     `AppSpec` can still use the right custom template directory.
+     scoring rules documented at `getScore`), and asks only the best match.
+   - `ServerRouter.getAppSpec_p` stamps `req.templateDir` onto the request
+     *before* asking the one location that the URL is in, so that a 404 or 500
+     produced without an `AppSpec` can still use the right custom template
+     directory.
 3. `?w=` selects a specific worker (`lib/proxy/http.js:117`). `SimpleScheduler`
    ignores it; it exists for the scheduler implementations in the Pro product.
 4. **Prefix stripping** (`:123-131`). The router is *required* to return an

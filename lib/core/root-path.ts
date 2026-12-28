@@ -12,8 +12,8 @@
  */
 
 /**
- * Opening log folders and the access log as root, when an app may be able to
- * change part of the path.
+ * Opening log folders, bookmark folders and the access log as root, when an app
+ * may be able to change part of the path.
  *
  * The admin chooses these paths, but they are often inside a folder that the
  * apps' account can write to, such as /var/log/shiny-server. There, an app can
@@ -140,14 +140,21 @@ export class Folder {
 
 /**
  * Opens the folder `dir`. If it doesn't exist, but its parent does, creates it
- * and gives it to `owner`. The caller must close it.
+ * with the permissions `mode`, and gives it to `owner`, if there is one. The
+ * caller must close it.
+ *
+ * If it can't be given to `owner`, that is only logged, unless `mustGive` is
+ * set. Then the new folder is removed again, and this throws. Otherwise the next
+ * call would find a folder that `owner` can't use, and leave it that way.
  *
  * Synchronous, so that another app launching at the same time can't put its
  * log in a new folder before giveFolder has checked that it is empty.
  */
 export function openOrCreateFolder(
   dir: string,
-  owner: { uid: number; gid: number }
+  owner: { uid: number; gid: number } | null,
+  mode = 0o755,
+  mustGive = false
 ): Folder {
   const found = walk(dir);
   if ("entry" in found) {
@@ -159,13 +166,29 @@ export function openOrCreateFolder(
   }
 
   try {
-    found.folder.at(found.missing, (p) => fs.mkdirSync(p, 0o755));
+    found.folder.at(found.missing, (p) => fs.mkdirSync(p, mode));
     const entry = openEntry(found.folder, found.missing);
     if (!entry.stat.isDirectory()) {
       entry.close();
       throw systemError("ENOTDIR", `${dir} was replaced while it was created`);
     }
-    giveFolder(entry, owner);
+    logger.info(`Created folder ${dir}`);
+    try {
+      if (owner) giveFolder(entry, owner);
+    } catch (err) {
+      logger.error(
+        `Error attempting to change ownership of folder ${dir}: ` +
+          (err as Error).message
+      );
+      if (mustGive) {
+        entry.close();
+        try {
+          // Only removes an empty folder, and never follows a symlink.
+          found.folder.at(found.missing, (p) => fs.rmdirSync(p));
+        } catch {}
+        throw err;
+      }
+    }
     return new Folder(entry);
   } finally {
     found.folder.close();
@@ -174,22 +197,15 @@ export function openOrCreateFolder(
 
 // Gives the folder we just made to `owner`.
 function giveFolder(folder: Entry, owner: { uid: number; gid: number }): void {
-  try {
-    // Someone who can write to the parent could have moved another folder of
-    // root's here in the meantime. An empty one is no loss.
-    if (
-      folder.stat.uid !== process.geteuid!() ||
-      fs.readdirSync(folder.fixedPath).length > 0
-    ) {
-      throw new Error("it is not the folder that was just created");
-    }
-    fs.chownSync(folder.fixedPath, owner.uid, owner.gid);
-  } catch (err) {
-    logger.error(
-      `Error attempting to change ownership of log directory ${folder.path}: ` +
-        (err as Error).message
-    );
+  // Someone who can write to the parent could have moved another folder of
+  // root's here in the meantime. An empty one is no loss.
+  if (
+    folder.stat.uid !== process.geteuid!() ||
+    fs.readdirSync(folder.fixedPath).length > 0
+  ) {
+    throw new Error("it is not the folder that was just created");
   }
+  fs.chownSync(folder.fixedPath, owner.uid, owner.gid);
 }
 
 /**

@@ -16,6 +16,7 @@ var child_process = require('child_process');
 var url = require('url');
 var parseRequestUrl = require('../lib/core/url-util').parseRequestUrl;
 var decodePath = require('../lib/core/url-util').decodePath;
+var matchLocation = require('../lib/core/url-util').matchLocation;
 
 /** Runs `code` in a fresh Node process and returns its stderr. */
 function stderrOf(code) {
@@ -75,6 +76,21 @@ describe('url-util', function() {
       assert.strictEqual(decodePath('/caf%E9'), '/caf\u00e9');
       assert.strictEqual(decodePath('/%u6570%u636E'), '/数据');
       assert.strictEqual(decodePath('/%'), '/%');
+    });
+  });
+
+  describe('#matchLocation', function() {
+    it('returns how a path spells a location, or null if it is elsewhere', function() {
+      [
+        ['/team/x', '/team', '/team'], ['/team', '/team', '/team'],
+        ['/%74eam/x', '/team', '/%74eam'], ['//team//x', '/team', '//team'],
+        ['/a//%62/c', '/a/b', '/a//%62'], ['/b%20c/', '/b c', '/b%20c'],
+        ['/caf%c3%a9/', '/caf%C3%A9', '/caf%c3%a9'], ['/x', '', ''], ['', '', ''],
+        ['/teams', '/team', null], ['/x/team', '/team', null], ['/a', '/a/b', null],
+        ['/a%2Fb/', '/a/b', null], ['/./team/', '/team', null], ['*', '/team', null]
+      ].forEach(function([pathname, locPath, expected]) {
+        assert.strictEqual(matchLocation(pathname, locPath), expected, pathname);
+      });
     });
   });
 });

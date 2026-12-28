@@ -1,4 +1,4 @@
-shiny-server 1.5.27
+shiny-server 1.5.28
 --------------------------------------------------------------------------------
 
 * Most user and group lookups, and all group-membership checks for
@@ -11,6 +11,70 @@ shiny-server 1.5.27
   before: manually running an old and a new server against the same pidfile at
   the same time is unsupported (package upgrades, which stop the old service
   first, are unaffected).
+
+shiny-server 1.5.27
+--------------------------------------------------------------------------------
+
+* When running as root, Shiny Server now reads the files it serves from
+  `site_dir` and `app_dir`, and an app's `.shiny_app.conf`, with the permissions
+  of the `run_as` account. If a file in a `site_dir` gets a 404 after upgrading,
+  check that this account can read the file and enter its folder. If it can't
+  read a `.shiny_app.conf`, the app runs without those settings, and the server
+  log has a warning. (GHSA-jqhf-mcc4-g636)
+
+  If `run_as` holds only `:HOME_USER:`, which is for `user_dirs`, add an account
+  for the files in a `site_dir`, as in `run_as :HOME_USER: shiny;`. Without one
+  they get a 404, and Shiny Server logs a warning when it starts.
+
+* A change to a user's groups can now take up to a minute to apply to the files
+  that Shiny Server serves with that user's permissions. To apply it at once,
+  reload or restart Shiny Server.
+
+* Shiny Server is now stricter about symlinks on the path of
+  `bookmark_state_dir`, as it is for `log_dir`. Links made by root still work.
+  If another account made a link in a folder that others can change, use the
+  path it leads to instead. (GHSA-jqhf-mcc4-g636)
+
+* Each request is now answered by only one `location`: the one with the longest
+  path that matches. Its settings, such as `run_as`, `members_of` and
+  `directory_index`, always apply, and a file that it can't serve gets a 404.
+  Previously, a `location` with a shorter path could answer instead. If two have
+  the same path, only the first one in the configuration file answers.
+
+  If a file or page gets a 404 after upgrading, move it to the folder that its
+  `location` serves, or give it a `location` of its own, and check that the
+  `run_as` account can read it. This can also affect a page at the path of a
+  `user_dirs` location, such as `/users/`. Move that page to another path; to
+  keep the old URL working, add a `location` with the same path and a `redirect`
+  before the one with `user_dirs`. (GHSA-jqhf-mcc4-g636)
+
+* If a request matches more than one `server`, only the best match now answers
+  it: one with a matching `server_name`, then one that listens on that specific
+  IP address, then any other. If a page gets a 404 after upgrading, add its
+  `location` to that `server`. (GHSA-jqhf-mcc4-g636)
+
+* A URL with extra slashes or needless escapes in the path of a `location` is
+  now redirected to the usual form of that path.
+
+* The path of a `location` can now have spaces and letters such as `é`.
+  Previously they had to be written as in a URL, such as `%20`.
+
+* With `user_dirs` or `user_apps`, an app that is reached through a link now
+  needs a folder that the user can enter. If the app gets a 404 after upgrading,
+  check the permissions of that folder.
+
+* With `site_dir`, `user_dirs` or `user_apps`, Shiny Server can now run an app
+  even if it isn't allowed to see which files are in the app's folder, as on some
+  network drives. It tries the usual names instead, such as `app.R`, `server.R`,
+  `app.py` and `index.Rmd`. If it can't check a folder for some other reason, the
+  response is a 404.
+
+* The program in the `python` setting must now be one that the `run_as` account
+  can run. If an app reports an error about it after upgrading, check the
+  permissions of the program.
+
+* In directory listings for `user_dirs` and `user_apps`, a link to a folder is
+  now shown as a folder, and a broken link is left out.
 
 shiny-server 1.5.26
 --------------------------------------------------------------------------------

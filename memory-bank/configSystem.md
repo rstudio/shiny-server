@@ -198,8 +198,9 @@ Some rules that inheritance alone can't express are hand-coded in the router:
   model directive — `lib/router/config-router.js:490`. Fixture:
   `test/configs/bad2.config`.
 - Nested `location` prefixes are concatenated by `deriveLocationPath`
-  (`lib/router/config-router.js:351`), and locations are collected in **post-order**
-  so children out-rank parents when matching (`lib/router/config-router.js:223`).
+  (`lib/router/config-router.js`). The location with the longest path that matches
+  answers a request; see `routerChain.md`. They are collected in **post-order**,
+  which only matters if two have the same path.
 
 ## 5. Per-app overlays: `.shiny_app.conf`
 

@@ -188,7 +188,7 @@ describe('AppConfig', function(){
       getAppSpec_p: function() {
         return Q({
           appDir: dir,
-          runAs: 'user',
+          runAs: os.userInfo().username,
           getKey: function() { return 'key'; },
           settings: {appDefaults: {idleTimeout: 5, bookmarkStateDir: '/server/bookmarks'}}
         });
@@ -229,6 +229,7 @@ describe('AppConfig', function(){
       var spec = {
         appDir: dir,
         settings: settings || {},
+        runAs: os.userInfo().username,
         getKey: function() { return 'key'; }
       };
       return appConfig.readConfig_p(spec).then(function() {

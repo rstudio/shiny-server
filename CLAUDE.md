@@ -61,8 +61,9 @@ npx mocha test/scheduler.js
 
 **Run the tests that need Linux and root (in Docker, so any machine works):**
 ```bash
-npm run test:root    # user_dirs file reading, app logs and the access log; run after touching
-                     # src/posix.cc, root-path.ts, createLogFile (app-worker.ts) or
+npm run test:root    # file reading as another user, bookmark folders, app logs and the access
+                     # log; run after touching src/posix.cc, read-as-user.ts,
+                     # root-path.ts, createLogFile (app-worker.ts) or
                      # safeTail_p (fsutil.js)
 ```
 
@@ -119,7 +120,7 @@ npm run dev          # nodemon against dev/shiny-server.conf, port 3838
 
 6. **Workers (`lib/worker/`)** — `AppWorker` (TypeScript) launches Shiny app processes as the configured `run_as` user by shelling out to `su`, and captures stderr to log files. Supports R Shiny, Python Shiny (`shiny-python` mode), and R Markdown (`rmd` mode).
 
-7. **Native code (`src/`)** — Two separate artifacts with two separate build systems. `posix.cc` is the only node-gyp target (`binding.gyp`); on Linux only, it exports `openAsUser`, `createFileAsUser`, `mkdirAsUser` and `unlinkAsUser`, which do one file operation with another user's permissions by switching the credentials of a private, short-lived thread. That is the only privilege switching in the server process; it exists so `user_dirs`/`user_apps` serve only what each user could read (`lib/core/read-as-user.ts`) and create app logs there as that user (`lib/core/user-log.ts`; see `memory-bank/nativePrivileges.md`). Most account lookups are command-backed (`lib/core/user-db.js`), and the `--pidfile` lock is taken by a short-lived `flock`/`lockf` helper (`lib/core/pidfile.js`). `launcher.cc` is built by CMake (`src/CMakeLists.txt`) into the standalone `shiny-server` binary, a path-discovery trampoline that `execv`s the bundled Node; it is not setuid and does no user switching.
+7. **Native code (`src/`)** — Two separate artifacts with two separate build systems. `posix.cc` is the only node-gyp target (`binding.gyp`); on Linux only, it exports `openAsUser`, `findAsUser`, `createFileAsUser`, `mkdirAsUser` and `unlinkAsUser`, which do one file operation with another user's permissions by switching the credentials of a private, short-lived thread. That is the only privilege switching in the server process; it exists so `user_dirs`/`user_apps` serve only what each user could read, and `site_dir`/`app_dir` only what the `run_as` account could (`lib/core/read-as-user.ts`), and so app logs in home directories are created as that user (`lib/core/user-log.ts`; see `memory-bank/nativePrivileges.md`). Most account lookups are command-backed (`lib/core/user-db.js`), and the `--pidfile` lock is taken by a short-lived `flock`/`lockf` helper (`lib/core/pidfile.js`). `launcher.cc` is built by CMake (`src/CMakeLists.txt`) into the standalone `shiny-server` binary, a path-discovery trampoline that `execv`s the bundled Node; it is not setuid and does no user switching.
 
 ### Key Data Types
 

@@ -334,58 +334,26 @@ async function createBookmarkStateDirectory(
     return;
   }
 
-  async function createDir(
-    dir: string,
-    mode: string,
-    owner?: Passwd,
-    label?: string
-  ): Promise<void> {
-    if (label) {
-      label = label + " ";
-    } else {
-      label = "";
-    }
-
+  // Not by path: in a folder that apps can write to, an app could put a symlink
+  // in place of the new folder, and root would give away what it leads to. See
+  // lib/core/root-path.ts.
+  // If the folder can't be given to its owner, the launch fails, and the next
+  // one tries again.
+  function createDir(dir: string, mode: number, owner: Passwd | null): void {
     try {
-      await fs_promises.mkdir(dir, mode);
+      openOrCreateFolder(dir, owner, mode, true).close();
     } catch (ex: any) {
-      if (ex.code === "EEXIST") {
-        // We couldn't create it because it already existed--that's fine.
-        try {
-          const stat = await fs_promises.stat(dir);
-          if (!stat.isDirectory()) {
-            logger.error(
-              `${label}bookmark state directory existed, was a file: ${dir}`
-            );
-          }
-        } catch {}
-        return;
-      }
-      logger.error(`Failed to create ${label}bookmark state directory: ${dir}`);
+      logger.error(
+        `Failed to create bookmark state directory ${dir}: ${ex.message}`
+      );
       throw ex;
-    }
-    logger.info(`created ${label}bookmark state directory: ${dir}`);
-
-    if (owner) {
-      try {
-        await fs_promises.chown(dir, owner.uid, owner.gid);
-      } catch (ex) {
-        logger.error(
-          `Failed to set owner of ${label}bookmark state directory: ${dir}`
-        );
-        // Don't leave the directory behind with the wrong owner: later
-        // launches would see EEXIST and never retry the chown, leaving it
-        // permanently inaccessible to the user.
-        await fs_promises.rmdir(dir).catch(() => {});
-        throw ex;
-      }
     }
   }
 
   var userBookmarkStateDir = path.join(bookmarkStateDir, username);
 
-  await createDir(bookmarkStateDir, "711");
-  await createDir(userBookmarkStateDir, "700", pw, "user");
+  createDir(bookmarkStateDir, 0o711, null);
+  createDir(userBookmarkStateDir, 0o700, pw);
 }
 
 async function createAppWorker(
@@ -705,7 +673,14 @@ async function createPyShinySpawnSpec(
     "\n";
 
   const pythonPath = appSpec.settings.appDefaults.python ?? "python3";
-  const pythonResult = await python.resolvePython_p(pythonPath, appSpec.appDir);
+  const username: string | undefined = permissions.readFilesAs(appSpec.runAs);
+  const user = username ? lookupFileUser(username) : undefined;
+  if (user === null) throw new Error(`No such user: ${username}`);
+  const pythonResult = await python.resolvePython_p(
+    pythonPath,
+    appSpec.appDir,
+    user
+  );
 
   const env = map.compact(
     Object.assign(

@@ -12,7 +12,8 @@
  */
 
 /**
- * Opening files in a user's home directory on that user's behalf.
+ * Opening files on a user's behalf: in their home directory, or in a site_dir
+ * or app_dir where apps run as them (see readFilesAs in permissions.js).
  *
  * Shiny Server runs as root when it serves home directories (`user_dirs` and
  * `user_apps`). Each user controls everything under their own ~/ShinyApps,
@@ -91,6 +92,56 @@ export function lookupFileUser(username: string): FileUser | null {
   return { name: username, uid: pw.uid, gid: pw.gid, groups: groups };
 }
 
+/** What rememberFileUser found, and until when to use it. */
+interface Remembered {
+  user?: FileUser;
+  error?: unknown;
+  expires: number;
+}
+
+// By username. Only accounts that exist, or that run_as names, get in here.
+const remembered = new Map<string, Remembered>();
+
+/**
+ * Like lookupFileUser, but throws if there is no such user, and remembers the
+ * answer for a minute. For serving files: where users come from LDAP, a lookup
+ * is a network call that blocks the whole server.
+ *
+ * So a change to the user's groups takes up to a minute to apply, or until the
+ * configuration is loaded. Changes to a file's permissions always apply at once,
+ * as the kernel checks them each time. A failure is remembered for a second.
+ */
+export function rememberFileUser(username: string): FileUser {
+  let found = remembered.get(username);
+  if (!found || performance.now() >= found.expires) {
+    let user: FileUser | null = null;
+    let error: unknown;
+    try {
+      user = lookupFileUser(username);
+      if (!user) {
+        const missing: NodeJS.ErrnoException = new Error(
+          `No such user: ${username}`
+        );
+        missing.code = "ENOUSER";
+        error = missing;
+      }
+    } catch (err) {
+      error = err;
+    }
+    // The time starts here, as the lookup itself may take longer than a second.
+    const keepFor = user ? 60 * 1000 : 1000;
+    found = { user: user ?? undefined, error, expires: performance.now() + keepFor };
+    remembered.set(username, found);
+  }
+  if (!found.user) throw found.error;
+  return found.user;
+}
+
+/** Makes rememberFileUser look everyone up again. */
+export function forgetFileUsers(): void {
+  remembered.clear();
+}
+
 /**
  * True when the kernel makes the decision (Linux), false when the owner-only
  * fallback does. Checked on every call, rather than once at load, so tests
@@ -136,6 +187,47 @@ export async function readFileAsUser(
     return await fsReadFile(opened.fd);
   } finally {
     await closeQuietly(opened.fd);
+  }
+}
+
+/** The same for a username. Rejects if there is no such user. */
+export async function readFileAsUsername(
+  username: string,
+  filePath: string
+): Promise<Buffer> {
+  return readFileAsUser(rememberFileUser(username), filePath);
+}
+
+/**
+ * Like fs.stat, but with `user`'s permissions. As with fs.stat, they need not
+ * be able to read the file itself. Only for Linux (see kernelCheckAvailable).
+ */
+export async function statAsUser(
+  user: FileUser,
+  targetPath: string
+): Promise<fs.Stats> {
+  const fd = await callAsUser("findAsUser", user, targetPath);
+  try {
+    return await fsFstat(fd);
+  } finally {
+    await closeQuietly(fd);
+  }
+}
+
+/**
+ * Rejects unless `dirPath` is a directory that `user` may enter. They need not
+ * be able to list it: with mode 711, they can still open files they know of.
+ */
+export async function checkDirectoryAsUser(
+  user: FileUser,
+  dirPath: string
+): Promise<void> {
+  if (kernelCheckAvailable()) {
+    // Finding a directory takes no permission on the directory itself, but
+    // going on to "." inside it does. It fails with ENOTDIR for a file.
+    await statAsUser(user, `${dirPath}/.`);
+  } else {
+    await closeQuietly((await openDirectoryAsUser(user, dirPath)).fd);
   }
 }
 
@@ -187,7 +279,7 @@ async function openAsUser(
 ): Promise<OpenedFile> {
   const useKernel = kernelCheckAvailable();
   const fd = useKernel
-    ? await openWithKernelCheck(user, targetPath, kind === "directory")
+    ? await callAsUser("openAsUser", user, targetPath, kind === "directory")
     : await openAsRoot(targetPath, kind === "directory");
 
   // From here on, the descriptor must be closed on every path that doesn't
@@ -215,18 +307,20 @@ async function openAsUser(
   }
 }
 
-function openWithKernelCheck(
+// Calls a function of src/posix.cc that opens a file as `user`.
+function callAsUser(
+  operation: "openAsUser" | "findAsUser",
   user: FileUser,
   targetPath: string,
-  directory: boolean
+  ...options: boolean[]
 ): Promise<number> {
   return new Promise((resolve, reject) => {
-    posix.openAsUser(
+    posix[operation](
       targetPath,
       user.uid,
       user.gid,
       Array.from(user.groups),
-      directory,
+      ...options,
       (err: Error | null, fd?: number) => {
         if (err) {
           reject(err);

@@ -81,6 +81,15 @@ async function rmIfExists(path, isDir) {
   }
 }
 
+// Makes the bookmark folders with `chown` instead of fs.chownSync, and the real
+// filesystem otherwise. Returns a function that undoes it.
+function stubBookmarkChown(chown) {
+  const rootPath = rewire("../lib/core/root-path");
+  rootPath.__set__("fs",
+    Object.assign({}, rootPath.__get__("fs"), { chownSync: chown }));
+  return app_worker.__set__("root_path_1", rootPath);
+}
+
 // Returns a promise that resolves when `fn()` returns truthy.
 // It will try calling fn() every `interval` milliseconds.
 async function poll(fn, interval = 10) {
@@ -389,19 +398,14 @@ describe("app-worker", () => {
     };
 
     // Chowning the user's bookmark dir to someone else needs root; stub it.
-    const chown = sinon.stub().resolves();
-    const restore = app_worker.__set__(
-      "fs_promises",
-      Object.assign(Object.create(null), app_worker.__get__("fs_promises"), {
-        chown,
-      })
-    );
+    const chown = sinon.stub();
+    const restore = stubBookmarkChown(chown);
     try {
       await testLaunchWorker_p(appSpec, logFilePath, pw, endpoint, workerId);
     } finally {
       restore();
     }
-    assert(chown.calledWith(sinon.match(/someone_else$/), 1111, 1112));
+    assert(chown.calledOnceWith(sinon.match.string, 1111, 1112));
   });
 
   it("fails to launch when user is missing", async () => {
@@ -456,6 +460,24 @@ describe("app-worker", () => {
     }
   });
 
+  it("rejects a bookmark state dir that is a file, or below one", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "app-worker-test-"));
+    try {
+      const file = path.join(dir, "file");
+      await fs.writeFile(file, "");
+      // The folder for the account can be a file, too.
+      await fs.writeFile(path.join(dir, os.userInfo().username), "");
+      const create = app_worker.__get__("createBookmarkStateDirectory");
+      for (const bookmarks of [file, path.join(file, "below"), dir]) {
+        await assert.rejects(create(bookmarks, os.userInfo().username, os.userInfo()), {
+          code: "ENOTDIR",
+        });
+      }
+    } finally {
+      await fs.rm(dir, { recursive: true });
+    }
+  });
+
   it("fails to launch when bookmark state dir is invalid", async () => {
     const { appSpec, pw, endpoint, logFilePath, workerId } =
       await createBaselineInput();
@@ -488,16 +510,12 @@ describe("app-worker", () => {
   describe("user bookmark state dir ownership", () => {
     // chown can't succeed for another user when testing as non-root, so stub
     // it; everything else uses the real filesystem.
-    const realFsPromises = app_worker.__get__("fs_promises");
     let chown;
     let restore;
 
     beforeEach(() => {
-      chown = sinon.stub().resolves();
-      restore = app_worker.__set__(
-        "fs_promises",
-        Object.assign(Object.create(null), realFsPromises, { chown })
-      );
+      chown = sinon.stub();
+      restore = stubBookmarkChown(chown);
     });
 
     afterEach(() => {
@@ -507,15 +525,13 @@ describe("app-worker", () => {
     it("chowns it to the already-resolved user", async () => {
       const { appSpec, pw, endpoint, logFilePath, workerId } =
         await createBaselineInput();
-      const userDir = path.join(
-        appSpec.settings.appDefaults.bookmarkStateDir,
-        appSpec.runAs
-      );
 
       await testLaunchWorker_p(appSpec, logFilePath, pw, endpoint, workerId);
 
+      // On Linux the path is that of a descriptor. test/root-path-root.js checks
+      // which folder gets the owner.
       assert(chown.calledOnce, "expected exactly one chown");
-      assert.deepStrictEqual(chown.firstCall.args, [userDir, pw.uid, pw.gid]);
+      assert.deepStrictEqual(chown.firstCall.args.slice(1), [pw.uid, pw.gid]);
     });
 
     it("removes it and fails the launch if chown fails, so a later launch retries", async () => {
@@ -527,7 +543,7 @@ describe("app-worker", () => {
       );
       const err = Object.assign(new Error("EPERM: operation not permitted"),
         { code: "EPERM" });
-      chown.rejects(err);
+      chown.throws(err);
 
       await assert.rejects(
         testLaunchWorker_p(appSpec, logFilePath, pw, endpoint, workerId, false),
@@ -538,9 +554,8 @@ describe("app-worker", () => {
 
       // Once chown works again, the next launch creates and chowns the dir.
       chown.reset();
-      chown.resolves();
       await testLaunchWorker_p(appSpec, logFilePath, pw, endpoint, workerId);
-      assert.deepStrictEqual(chown.firstCall.args, [userDir, pw.uid, pw.gid]);
+      assert.deepStrictEqual(chown.firstCall.args.slice(1), [pw.uid, pw.gid]);
     });
   });
 });
