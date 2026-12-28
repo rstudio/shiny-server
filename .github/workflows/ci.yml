@@ -6,6 +6,10 @@ on:
   pull_request:
   workflow_dispatch:
 
+env:
+  # The release that the package checks upgrade from.
+  OLD_VERSION: 1.5.27.1069
+
 jobs:
   test:
     name: test (${{ matrix.os }})
@@ -191,18 +195,58 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ["ubuntu:20.04", "ubuntu:26.04"]
-    env:
-      # The release to upgrade from.
-      OLD_DEB: shiny-server-1.5.27.1069-amd64.deb
+        image: ["ubuntu:20.04", "ubuntu:22.04", "ubuntu:24.04", "ubuntu:26.04"]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           name: deb
           path: new
-      - run: curl -fsSO "https://s3.amazonaws.com/rstudio-shiny-server-os-build/ubuntu-20.04/x86_64/$OLD_DEB"
-      - run: tools/test-package.sh "${{ matrix.image }}" new/*.deb "$OLD_DEB"
+      - run: |
+          curl -fsS --retry 3 -o old.deb \
+            "https://download3.rstudio.org/ubuntu-20.04/x86_64/shiny-server-$OLD_VERSION-amd64.deb"
+          tools/test-package.sh "${{ matrix.image }}" new/*.deb old.deb
+
+  # Installs that .deb and uses it like a server: real apps in real R, home
+  # directories, groups, bookmarks, R Markdown, and an upgrade.
+  test-package:
+    name: installed .deb (ubuntu-${{ matrix.version }})
+    needs: package
+    runs-on: ${{ matrix.container && 'ubuntu-latest' || format('ubuntu-{0}', matrix.version) }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The versions we support. The admin guide lists them.
+          - version: "22.04"
+          - version: "24.04"
+          - version: "26.04"
+          # The oldest one we build on. GitHub has no machines with it, and a
+          # container has no systemd, so this leaves out what the service does.
+          - version: "20.04"
+            container: ubuntu:20.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: deb
+          path: package
+      - name: Prefer Ubuntu archive mirrors
+        run: tools/prefer-ubuntu-archive.sh
+      - name: Check the package
+        if: ${{ !matrix.container }}
+        run: |
+          curl -fsS --retry 3 -o old.deb \
+            "https://download3.rstudio.org/ubuntu-20.04/x86_64/shiny-server-$OLD_VERSION-amd64.deb"
+          sudo test/package/install-r.sh
+          sudo test/package/check.sh --upgrade-from old.deb package/*.deb
+      - name: Check the package in a container
+        if: ${{ matrix.container }}
+        run: |
+          docker run --rm -v "$PWD:/src:ro" -w /src ${{ matrix.container }} sh -c '
+            test/package/install-r.sh &&
+            test/package/check.sh --no-systemd package/*.deb'
 
   licenses:
     name: license check
@@ -239,22 +283,8 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
 
-      # Some runners download from the Azure mirror at about 100 kB/s, which made
-      # setup-r take minutes. apt only moves to the next mirror when a download
-      # stalls, not when it is slow, so put the Ubuntu archive first and keep
-      # Azure as the last fallback. Copied from setup-r-package in
-      # rstudio/shiny-workflows; see
-      # https://github.com/rstudio/shiny-workflows/issues/75
       - name: Prefer Ubuntu archive mirrors
-        run: |
-          if [ -f /etc/apt/apt-mirrors.txt ]; then
-            sudo sed -i \
-              -e '\|^http://azure\.archive\.ubuntu\.com/ubuntu/[[:space:]]|s/priority:1$/priority:3/' \
-              -e '\|^https://archive\.ubuntu\.com/ubuntu/[[:space:]]|s/priority:2$/priority:1/' \
-              -e '\|^https://security\.ubuntu\.com/ubuntu/[[:space:]]|s/priority:3$/priority:2/' \
-              /etc/apt/apt-mirrors.txt
-            cat /etc/apt/apt-mirrors.txt
-          fi
+        run: tools/prefer-ubuntu-archive.sh
 
       - uses: r-lib/actions/setup-r@v2
         with:
