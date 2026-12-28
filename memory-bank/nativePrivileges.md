@@ -32,8 +32,8 @@ Two jobs the addon used to do are now done without native code:
 | `openAsUser` (**Linux only**) | opening files in a `user_dirs`/`user_apps` home directory with that user's permissions, and in a `site_dir`/`app_dir` with the `run_as` account's, via `lib/core/read-as-user.ts` |
 | `findAsUser` (**Linux only**) | like `openAsUser`, but with `O_PATH`: the user must be able to reach the file, not read it. `stat` as the `run_as` account, for the `python` setting (`statAsUser` in `lib/core/read-as-user.ts`), and checking that the user may enter a folder (`checkDirectoryAsUser`) |
 | `createFileAsUser`, `mkdirAsUser`, `unlinkAsUser` (**Linux only**) | creating and deleting app logs in `~/ShinyApps/log` as the home directory's owner, via `lib/core/user-log.ts` |
-| `readlinkFd` (**Linux only**) | reading a symlink held open, via `lib/core/root-path.ts` |
 | `getpwnam`, `getpwuid`, `getgrouplist`, `getgrnam`, `acquireRecordLock` and its constants | nothing in `lib/` any more; replaced by `user-db.js` and `pidfile.js` |
+| `readlinkFd` | nothing any more; see "Paths root opens through a folder an app can write to" |
 
 See "Reading files in a user's home directory" below for how the `...AsUser`
 functions work and why they need native code.
@@ -357,26 +357,22 @@ Covered by `test/app-log-root.js` (Linux and root), `test/app-worker.js` and
 `lib/core/root-path.ts` opens the `access_log` file and `log_dir`. Both are
 often in or below `/var/log/shiny-server`, where an app can replace a file or a
 folder with a symlink. It walks the path one name at a time, holding each step
-open with `O_PATH`, and follows a symlink only if
+open with `O_PATH`, and follows a symlink only if only root can change the folder
+that holds it. In any other folder it refuses even root's own symlinks: Node can
+only read one by name, and by then it could be another one. (The C++ addon could
+read the one it checked, so until 1.5.27 root's symlinks worked there.) The error
+says what to do after `Fix:`. It doesn't name where the link leads, because an app
+may have chosen that.
 
-- only root can change the folder that holds it, or
-- the symlink belongs to root and has no other hard link.
+The exception is a link to the server's own stdout or stderr, whoever owns it. An
+admin's `access.log -> /dev/stdout` is common in a Dockerfile. The text that was
+read is the text that is followed, so a swap gains nothing.
 
-The second rule is there for symlinks an admin made in the app's folder, such as
-`access.log -> /dev/stdout` in a Dockerfile. A link to the server's own stdout or
-stderr is followed whoever owns it, because a `chown -R` in a Dockerfile changes
-that. A server that isn't root skips these rules: its apps run as its own
-account. An access log that is a hard link, or another account's
-FIFO, is refused too, unless only root can change its folder. Links in `/proc`,
-which is where `/dev/stdout` leads, are followed by the kernel, because what they
-say isn't always a path.
-
-`posix.readlinkFd` reads the symlink that was checked; Node can only read one by
-path, and by then it could be another. On macOS all this is done by path, so
-someone could win a race there.
-
-Known limit: with `user_allow_other` in `/etc/fuse.conf` (off by default), an app
-can mount a FUSE file system that claims its symlinks belong to root.
+A server that isn't root skips these rules: its apps run as its own account. An
+access log that is a hard link, or another account's FIFO, is refused too, unless
+only root can change its folder. Links in `/proc`, which is where `/dev/stdout`
+leads, are followed by the kernel, because what they say isn't always a path. On
+macOS all this is done by path, so someone could win a race there.
 
 Still by path: deleting an app's log when the app exits. An app that swaps the
 folder could redirect that, but only to a file with the log's own unique name.

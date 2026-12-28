@@ -36,7 +36,7 @@
         </li>
         <li>
           <h3 class="code"><a name="access_log"></a>access_log</h3>
-          <p class="desc">The file path of the HTTP access log. For safety, Shiny Server doesn't follow a symbolic link that an application could have created, and refuses to load the configuration if there is one on this path. Links created by root are followed.</p>
+          <p class="desc">The file path of the HTTP access log. For safety, Shiny Server doesn't follow a symbolic link in a folder that accounts other than root can change, and refuses to load the configuration if there is one on this path. Use the path that the link leads to instead. Links to <code>/dev/stdout</code> or <code>/dev/stderr</code> are always followed.</p>
             <table class="params">
               <colgroup>
                 <col style="width: 105px"></col>
@@ -396,7 +396,7 @@
         </li>
         <li>
           <h3 class="code"><a name="log_dir"></a>log_dir</h3>
-          <p class="desc">Directs the application to write error logs to the specified directory. Only applies to location scopes that are configured with <a class="code" href="#app_dir">app_dir</a> or <a class="code" href="#site_dir">site_dir</a>, as <a class="code" href="#user_apps">user_apps</a> (autouser) always writes error logs to <code>~/ShinyApps/log</code>. In addition, starting in v1.5.13 you can set the environment variable <code>SHINY_LOG_STDERR</code> to any non-empty value to instruct Shiny Server to emit stderr output from Shiny apps to the main process's own stderr. For safety, Shiny Server doesn't follow a symbolic link on this path that an application could have created, and applications that log there fail to start (unless <a class="code" href="#log_as_user">log_as_user</a> is enabled). Links created by root are followed.</p>
+          <p class="desc">Directs the application to write error logs to the specified directory. Only applies to location scopes that are configured with <a class="code" href="#app_dir">app_dir</a> or <a class="code" href="#site_dir">site_dir</a>, as <a class="code" href="#user_apps">user_apps</a> (autouser) always writes error logs to <code>~/ShinyApps/log</code>. In addition, starting in v1.5.13 you can set the environment variable <code>SHINY_LOG_STDERR</code> to any non-empty value to instruct Shiny Server to emit stderr output from Shiny apps to the main process's own stderr. For safety, Shiny Server doesn't follow a symbolic link on this path if accounts other than root can change the folder that holds the link, and applications that log there fail to start (unless <a class="code" href="#log_as_user">log_as_user</a> is enabled). Use the path that the link leads to instead.</p>
             <table class="params">
               <colgroup>
                 <col style="width: 105px"></col>
@@ -909,7 +909,7 @@
         </li>
         <li>
           <h3 class="code"><a name="bookmark_state_dir"></a>bookmark_state_dir</h3>
-          <p class="desc">A directory for storing persisted application state. If Shiny Server is running without root privileges, then the <a class="code" href="#run_as">run_as</a> account must have read/write access to this directory. If no <a class="code" href="#bookmark_state_dir">bookmark_state_dir</a> directive is provided, <code>/var/lib/shiny-server/bookmarks</code> will be used. This directive is ignored in an application's own <code>.shiny_app.conf</code> file, even if <a class="code" href="#allow_app_override">allow_app_override</a> is enabled. For safety, Shiny Server doesn't follow a symbolic link on this path that an application could have created, and applications fail to start if there is one. Links created by root are followed.</p>
+          <p class="desc">A directory for storing persisted application state. If Shiny Server is running without root privileges, then the <a class="code" href="#run_as">run_as</a> account must have read/write access to this directory. If no <a class="code" href="#bookmark_state_dir">bookmark_state_dir</a> directive is provided, <code>/var/lib/shiny-server/bookmarks</code> will be used. This directive is ignored in an application's own <code>.shiny_app.conf</code> file, even if <a class="code" href="#allow_app_override">allow_app_override</a> is enabled. For safety, Shiny Server doesn't follow a symbolic link on this path if accounts other than root can change the folder that holds the link, and applications fail to start if there is one. Use the path that the link leads to instead.</p>
             <table class="params">
               <colgroup>
                 <col style="width: 105px"></col>

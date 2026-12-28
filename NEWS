@@ -1,6 +1,14 @@
 shiny-server 1.5.28
 --------------------------------------------------------------------------------
 
+* Shiny Server is stricter about symlinks on the paths of `access_log`, `log_dir`
+  and `bookmark_state_dir` when it runs as root. It no longer follows a symlink
+  in a folder that accounts other than root can change, such as
+  `/var/log/shiny-server`, even if root made the link. If Shiny Server or an app
+  doesn't start after upgrading, and the server log says "Refused to follow the
+  symlink", use the path that the link leads to in the configuration file
+  instead. Links to `/dev/stdout` and `/dev/stderr` still work.
+
 * User and group lookups, and group-membership checks for
   `members_of`, are now performed with platform account utilities, which remain
   aware of NSS/Directory Service (LDAP, SSSD, etc.), and the `--pidfile` lock is
