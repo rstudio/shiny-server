@@ -1,0 +1,26 @@
+# The one check to require on `master`, so that auto-merge waits for everything.
+#
+# It waits for every other check on the PR's latest commit, and passes only if
+# they all passed or were skipped. That includes Jenkins, which reports on only
+# some PRs, so it can't be a required check itself.
+#
+# Copied from posit-dev/shinyreact.
+name: pr-done
+
+on: pull_request
+
+permissions:
+  checks: read
+
+jobs:
+  pr-done:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: poseidon/wait-for-status-checks@e7e24423722c5b8e97a6dd5848827d2a412f812d # v0.7.0
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          # Other checks can show up some seconds after this one starts. Jenkins
+          # has taken up to 20.
+          delay: 30s
+          interval: 30s
+          timeout: 3600s
