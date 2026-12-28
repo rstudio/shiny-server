@@ -30,10 +30,11 @@ test directory that isn't added in both places silently doesn't run. (Note
 the integration tier.)
 
 **`pr-done` is the one check meant to be required on `master`,** so that GitHub's
-auto-merge waits for every job in `ci.yml`. A job that isn't in its `needs` list
-can fail without blocking a merge, so add new jobs there. Jenkins isn't part of
-it, because Jenkins reports on only some pull requests. In December 2026 those were
-the ones whose branch name starts with `ci-`; the setting is in Jenkins, not here.
+auto-merge waits for everything. It waits for every other check on the pull request,
+so new jobs need no change there. Don't require Jenkins itself: it reports on only
+some pull requests (in December 2026, those whose branch name starts with `ci-`), and
+a required check that never reports blocks the merge. After re-running a failed job,
+re-run `pr-done` too.
 
 **The real-R tier runs on GitHub Actions only.** The Jenkins images deliberately do not
 install the `shiny` R package: Jenkins runs `mocha test test/integration`, never
