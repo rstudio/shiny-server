@@ -79,14 +79,6 @@ second once R is warm.
 The macOS-only `test/app-worker.js` failure (the `/blah` mkdir case returns `EROFS`
 rather than `EACCES` on darwin) is fixed — the assertion now accepts either errno.
 
-- **Node ABI trap (the first thing that bites).** `lib/core/fsutil.js` and three
-  other `lib/core/` modules require `../../build/Release/posix.node`. If your shell's `node` is not ABI-compatible with whatever built
-  `build/Release/`, mocha dies before running a single test with
-  `ERR_DLOPEN_FAILED ... NODE_MODULE_VERSION`. Run tests with a Node matching
-  `.nvmrc`, or `npm rebuild` against the Node you're using.
-  `nan` and `.nvmrc` move together for this reason: `nan` 2.20 does not compile
-  against Node 24's V8 headers, so bumping one without the other fails in
-  node-gyp before a single test runs.
 - The `app-worker` block prints four log4js lines mid-spec about bookmark state
   directories under `$TMPDIR/app-worker-test-bookmarks`. Expected, not a failure.
 
@@ -269,8 +261,10 @@ message with a regex (`test/nested-locations.js:27-43`); the newer style uses
 | `lib/router/config-router.js` | **Narrow.** Only `createRouter_p` against 3 fixtures, with permission checks rewired out. |
 | `lib/router/squash-run-as-router.js` | **Complete** (it's tiny). |
 | App logs in `log_dir` (`createLogFile`, the owner check in `safeTail_p`) | **Good.** `test/app-log-root.js` (planted symlinks and hard links, as root in a folder the app's account owns; **Linux and root only**), `test/app-worker.js`, `test/integration/app-log-excerpt.js` (the excerpt over HTTP and SockJS). |
+| `lib/core/user-files.ts` and `user-file-helper.ts` (the helper process) | **Good.** `test/user-files-root.js` (what each user may do, and that the helper switches back; **Linux and root only**) and `test/user-files.js` (several helpers, hung and dead ones) |
+| `bin/shiny-server` | **Good.** `test/launcher.js`, and the `package` CI job starts the installed one. |
 | `lib/core/root-path.ts` (opening `access_log` and `log_dir`) | **Good.** `test/root-path-root.js` (planted symlinks, hard links, FIFOs and swaps, as root) and `test/root-path.js` |
-| `lib/core/read-as-user.ts`, `posix.openAsUser`, and their callers (home-directory reads for `user_dirs`/`user_apps`) | **Good.** `test/read-as-user.js` (owner-only fallback anywhere; on Linux non-root, that the kernel check refuses rather than reading as root, and the native argument checks), `test/read-as-user-root.js` (the kernel check: groups, ACLs, directory search permission, hard links, FIFOs, `O_CLOEXEC`, and that no other thread's credentials ever change; **Linux and root only**, run in Docker by the `test-root` CI job, which fails on skips), `test/directory-router-user.js` (static files over HTTP: GET/HEAD/304/ranges/listings/index.html all 404 for what the user can't read; no descriptor leaks), `test/user-dirs-files.js` (`.shiny_app.conf`, log tail, the setting `UserDirsRouter` sets), `test/site-files-root.js` (`site_dir`, `app_dir`, `.shiny_app.conf` and `python` as the `run_as` account; **Linux and root only**), `test/user-log-root.js` (logs in home directories, end to end through a real `su`; **Linux and root only**) and `test/user-log.js` (development fallback, log deletion). Checked by mutation, including swapping the raw `setgroups` syscall for glibc's. `test/support/read-as-user.js` has the owner-only rewire and fixtures. |
+| `lib/core/read-as-user.ts` and its callers (home-directory reads for `user_dirs`/`user_apps`) | **Good.** `test/read-as-user.js` (owner-only fallback anywhere; on Linux non-root, that the kernel check refuses rather than reading as root), `test/read-as-user-root.js` (the kernel check: groups, ACLs, directory search permission, hard links, FIFOs; **Linux and root only**, run in Docker by the `test-root` CI job, which fails on skips), `test/directory-router-user.js` (static files over HTTP: GET/HEAD/304/ranges/listings/index.html all 404 for what the user can't read; no descriptor leaks), `test/user-dirs-files.js` (`.shiny_app.conf`, log tail, the setting `UserDirsRouter` sets), `test/site-files-root.js` (`site_dir`, `app_dir`, `.shiny_app.conf` and `python` as the `run_as` account; **Linux and root only**), `test/user-log-root.js` (logs in home directories, end to end through a real `su`; **Linux and root only**) and `test/user-log.js` (development fallback, log deletion). `test/support/read-as-user.js` has the owner-only rewire and fixtures. |
 | `lib/proxy/http.js` | **Moderate.** `test/proxy-http.js` pins `httpListener`'s dispatch contract against a doubled router/registry: the strict `appSpec === true` check, the 404/500/503 paths, and the acquire/release accounting. `test/integration/proxy.js` covers the same ground against a live server. `test/proxy-events.js` separately greps `node_modules/http-proxy` for `.emit(` calls and diffs them against `knownEvents` (`lib/proxy/http.js:61`) — a canary for upstream event churn, not a behavior test. |
 | `lib/config/lexer.js`, `parser.js`, `config.js`, `schema.js` | **Good.** `test/config-lexer.js` (33), `test/config-parser.js` (32, incl. `ConfigNode` inheritance and `search` ordering), `test/config-schema.js` (46, incl. the real `shiny-server-rules.config`). Ported and expanded from the `manual.test/` scripts. |
 | `lib/core/python.ts` | **Narrow.** `test/python.js`, 5 tests on `resolvePython_p` only: the venv-directory contract, the two rejection messages, and a bare name deferred to `PATH`. `test/site-files-root.js` checks the path as the `run_as` account, through `createPyShinySpawnSpec` (**Linux and root only**). Nothing launches a real `shiny-python` app. |
@@ -302,7 +296,6 @@ worth:
 - `lib/transport/tcp.js`, `unix-socket.js`; `lib/worker/app-worker-handle.js`, `run-as.js`.
 - `lib/main.js` (the CLI wrapper), `lib/core/permissions.js`, `fsutil.js`,
   `connect-util.js`, `url-util.js`, `shutdown.js`.
-- `src/launcher.cc`, `src/posix.cc` — the native code is exercised only incidentally.
 
 ## Fixtures
 

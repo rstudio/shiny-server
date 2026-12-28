@@ -147,8 +147,7 @@ paths from `process.cwd()`.
 
 ## `lib/core/fsutil.js` (+ `fsutil.d.ts`)
 
-Uses `graceful-fs` (retries on EMFILE) rather than `fs`, and the native
-`posix` addon to check who owns a log.
+Uses `graceful-fs` (retries on EMFILE) rather than `fs`.
 
 - `directoryExistsSync(path)` (`:22`) — true/false; rethrows non-`ENOENT`.
   Consumer: `lib/transport/unix-socket.js:39`.

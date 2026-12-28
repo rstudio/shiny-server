@@ -149,12 +149,7 @@ custom `PATH` entries. `-m` asks `su` to preserve the environment that Node
 passed in the `spawn` `env` option. It is left out on Linux, where util-linux `su`
 ignores it alongside `--login` and prints a warning into the app's log.
 
-**The C++ code in `src/` is not involved in worker launching.** Despite the name,
-`src/launcher.cc` is the `shiny-server` front-end binary: it locates its own
-install directory via `/proc/self/exe` (Linux) or `_NSGetExecutablePath` (macOS)
-and `execv`s `ext/node/bin/shiny-server lib/main.js` (`src/launcher.cc:38-66`).
-It has no setuid logic. No native module is involved in worker launching at
-all: user records come from `lib/core/user-db.js` (command-backed lookups).
+User records come from `lib/core/user-db.js` (command-backed lookups).
 
 **`lib/worker/run-as.js` is gone.** It was a standalone script that dropped
 privileges via `setgid`/`initgroups`/`setuid` and re-spawned, using the old

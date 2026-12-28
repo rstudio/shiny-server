@@ -18,9 +18,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # .nvmrc is the version the native addon (build/Release/posix.node) is
-      # expected to compile against; using anything else here tends to fail in
-      # node-gyp rather than anywhere informative.
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
@@ -36,7 +33,6 @@ jobs:
             command -v id dscacheutil lockf
           fi
 
-      # Also rebuilds src/posix.cc via node-gyp.
       - name: Install dependencies
         run: npm ci
 
@@ -79,6 +75,41 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: tools/test-root.sh
+
+  # Builds the .deb where there is no compiler, installs it, and gets a page
+  # from it.
+  package:
+    runs-on: ubuntu-latest
+    container: ubuntu:24.04
+    steps:
+      # git first: without it, checkout has no .git folder for `git describe`.
+      - name: Install the build tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates cmake curl git lsb-release make wget xz-utils
+          for tool in cc c++ gcc g++ clang python3; do
+            if command -v "$tool"; then
+              echo "::error::This job is meant to run without $tool."
+              exit 1
+            fi
+          done
+      - uses: actions/checkout@v7
+      - run: packaging/make-package.sh DEB
+      - run: apt-get install -y --no-install-recommends ./packaging/build/shiny-server-*.deb
+      - name: Get a page from the installed server
+        run: |
+          shiny-server > server.log 2>&1 &
+          server=$!
+          for attempt in $(seq 20); do
+            if curl -fsS -o page.html http://127.0.0.1:3838/; then break; fi
+            sleep 0.5
+          done
+          grep -i "shiny server" page.html || (cat server.log; exit 1)
+          # Its name in `ps`, which the init scripts look for.
+          test "$(cat /proc/$server/comm)" = shiny-server
+          kill "$server"
+          wait "$server" || true
 
   licenses:
     name: license check

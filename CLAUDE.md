@@ -22,7 +22,7 @@ The `memory-bank/` directory contains architectural documentation, with YAML fro
 - `schedulerSystem.md` — Worker pooling, `WorkerEntry` reference counting, idle reaping, capacity limits.
 - `appWorkers.md` — How an R/Python app process is actually launched, the stdin handshake, per-worker logging, teardown.
 - `transportLayer.md` — TCP vs. Unix socket endpoints, the per-worker shared secret.
-- `nativePrivileges.md` — The `posix` addon, the launcher binary, command-backed account lookups, the pidfile lock, and the root/`run_as` privilege model.
+- `nativePrivileges.md` — The root/`run_as` privilege model, the helper process that reads files as another user, command-backed account lookups, the pidfile lock, and the launcher script.
 - `coreUtilities.md` — The `lib/core/` helper inventory and the Q promise idioms.
 - `loggingAndErrors.md` — The three log streams, error-to-HTTP-response path, `sanitize_errors`, template cascade.
 - `testingGuide.md` — Test runner setup, Rewire/Sinon patterns, the honest coverage map, traps.
@@ -62,7 +62,7 @@ npx mocha test/scheduler.js
 **Run the tests that need Linux and root (in Docker, so any machine works):**
 ```bash
 npm run test:root    # file reading as another user, bookmark folders, app logs and the access
-                     # log; run after touching src/posix.cc, read-as-user.ts,
+                     # log; run after touching user-file-helper.ts, read-as-user.ts,
                      # root-path.ts, createLogFile (app-worker.ts) or
                      # safeTail_p (fsutil.js)
 ```
@@ -97,7 +97,7 @@ npm run dev          # nodemon against dev/shiny-server.conf, port 3838
 > put network access and package installation into a running server's request
 > path, as the `run_as` user. Provisioning stays the operator's job.
 
-> **Node ABI gotcha.** `build/Release/posix.node` is a native addon compiled against the Node version in `.nvmrc`. If your ambient `node` is a different major version, *everything* fails immediately with `ERR_DLOPEN_FAILED` / `NODE_MODULE_VERSION` mismatch — including `npm test`. Either `nvm use`, or prefix with the vendored runtime: `PATH="$PWD/ext/node/bin:$PATH" npm test`.
+> **Use the Node in `.nvmrc`** (`nvm use`, or `PATH="$PWD/ext/node/bin:$PATH"`). Some tests depend on the Node version.
 
 ## Architecture
 
@@ -120,7 +120,7 @@ npm run dev          # nodemon against dev/shiny-server.conf, port 3838
 
 6. **Workers (`lib/worker/`)** — `AppWorker` (TypeScript) launches Shiny app processes as the configured `run_as` user by shelling out to `su`, and captures stderr to log files. Supports R Shiny, Python Shiny (`shiny-python` mode), and R Markdown (`rmd` mode).
 
-7. **Native code (`src/`)** — Two separate artifacts with two separate build systems. `posix.cc` is the only node-gyp target (`binding.gyp`); on Linux only, it exports `openAsUser`, `findAsUser`, `createFileAsUser`, `mkdirAsUser` and `unlinkAsUser`, which do one file operation with another user's permissions by switching the credentials of a private, short-lived thread. That is the only privilege switching in the server process; it exists so `user_dirs`/`user_apps` serve only what each user could read, and `site_dir`/`app_dir` only what the `run_as` account could (`lib/core/read-as-user.ts`), and so app logs in home directories are created as that user (`lib/core/user-log.ts`; see `memory-bank/nativePrivileges.md`). Most account lookups are command-backed (`lib/core/user-db.js`), and the `--pidfile` lock is taken by a short-lived `flock`/`lockf` helper (`lib/core/pidfile.js`). `launcher.cc` is built by CMake (`src/CMakeLists.txt`) into the standalone `shiny-server` binary, a path-discovery trampoline that `execv`s the bundled Node; it is not setuid and does no user switching.
+7. **No compiled code** — `npm install` and the package build need no compiler; keep it that way. What Node can't do itself runs in another process: `lib/core/user-files.ts` keeps a few helpers (`user-file-helper.ts`) that switch user, do one file operation, and switch back. That is the only privilege switching; it exists so `user_dirs`/`user_apps` serve only what each user could read, and `site_dir`/`app_dir` only what the `run_as` account could (`lib/core/read-as-user.ts`), and so app logs in home directories are created as that user (`lib/core/user-log.ts`; see `memory-bank/nativePrivileges.md`). Account lookups are command-backed (`lib/core/user-db.js`), and the `--pidfile` lock is taken by a short-lived `flock`/`lockf` helper (`lib/core/pidfile.js`). `bin/shiny-server` is a shell script that `exec`s the bundled Node; it is not setuid and does no user switching.
 
 ### Key Data Types
 

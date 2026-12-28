@@ -1,8 +1,7 @@
 cmake_minimum_required(VERSION 3.20.0)
 
-project(shiny-server)
-
-set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/bin")
+# NONE: nothing is compiled, so don't look for a compiler.
+project(shiny-server NONE)
 
 if ("$ENV{BUILD_NUMBER}" STREQUAL "")
   set(BUILD_NUMBER "0")
@@ -32,12 +31,10 @@ execute_process(COMMAND echo "${CPACK_PACKAGE_VERSION}"
                 WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
                 OUTPUT_FILE "${CMAKE_CURRENT_BINARY_DIR}/VERSION")
 
-add_subdirectory(src)
 add_subdirectory(external/pandoc)
 
 install(DIRECTORY assets
                   samples                  
-                  build
                   config
                   ext
                   lib
@@ -65,8 +62,7 @@ execute_process(COMMAND cat
                 INPUT_FILE ${CMAKE_CURRENT_SOURCE_DIR}/NOTICE.md
                 OUTPUT_FILE ${CMAKE_CURRENT_BINARY_DIR}/NOTICE)
 
-install(FILES binding.gyp
-              config.html
+install(FILES config.html
               COPYING
               NEWS
               package.json

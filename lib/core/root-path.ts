@@ -20,20 +20,18 @@
  * replace a file or a folder with a symlink, and root would follow it.
  *
  * So instead of handing the kernel a whole path, this walks it one name at a
- * time, and follows a symlink only if an app can't have put it there:
+ * time, and follows a symlink only if nobody but root can change the folder that
+ * holds it. In any other folder it refuses even root's symlinks: Node can only
+ * read a symlink by name, so an app could swap it between a check of who made it
+ * and the reading of it.
  *
- * - only root can change the folder that holds it, or
- * - it belongs to root, and has no other hard link (an app might be able to
- *   hard link one of root's symlinks into its own folder).
+ * The one exception is a symlink to the server's own output (SERVER_OUTPUTS).
  *
  * An app can still move real folders and files around inside a folder it can
  * write to, but that leads nowhere it couldn't already write.
  *
  * A server that isn't root follows every symlink: its apps run as its own
  * account, so they gain nothing.
- *
- * Known limit: if /etc/fuse.conf has user_allow_other (off by default), an app
- * can mount a file system of its own that claims its symlinks belong to root.
  *
  * On Linux every step holds the file or folder it found open, and the next
  * step starts from there, so nothing can be swapped between a check and its
@@ -45,7 +43,6 @@ import * as fs from "fs";
 import * as fs_promises from "fs/promises";
 import * as path from "path";
 import { promisify } from "util";
-var posix = require("../../build/Release/posix");
 
 const fsOpen = promisify(fs.open);
 
@@ -312,7 +309,9 @@ function walk(target: string): Found {
           if (++symlinks > MAX_SYMLINKS)
             throw systemError("ELOOP", `Too many symlinks in ${target}`);
           const inProc = isInProc(current);
-          const linkTarget = inProc ? null : readLink(link);
+          const linkTarget = inProc
+            ? null
+            : current.at(name, (p) => fs.readlinkSync(p));
           checkSymlink(link, linkTarget);
           if (linkTarget !== null) {
             names.unshift(...linkTarget.split("/"));
@@ -341,17 +340,20 @@ function walk(target: string): Found {
   }
 }
 
-// Fails unless only root can have put the symlink where it is.
+// Fails unless only root can have put the symlink where it is. `linkTarget` was
+// read by name, so in a folder that others can change, it may be from another
+// symlink than `link`.
 function checkSymlink(link: Entry, linkTarget: string | null): void {
   if (link.inSafeFolder || !isRoot()) return;
-  if (isRoots(link.stat) && link.stat.nlink === 1) return;
-  // Docker images often have access.log -> /dev/stdout, and a `chown -R` there
-  // gives the link to the apps' account. An app gains nothing by making one.
+  // Docker images often have access.log -> /dev/stdout. An app gains nothing by
+  // making one. This is the text that is followed, so a swap doesn't matter.
   if (linkTarget !== null && SERVER_OUTPUTS.includes(linkTarget)) return;
   throw systemError(
     "EACCES",
-    `Refused to follow the symlink ${link.path}: an app could have put it ` +
-      "there. Use the path it leads to instead, or make the symlink as root"
+    `Refused to follow the symlink ${link.path}: accounts other than root can ` +
+      "change its folder, so an app could have put it there. Fix: if you made " +
+      "the symlink, use the path it leads to in the configuration file " +
+      "instead. If you didn't, delete it."
   );
 }
 
@@ -408,13 +410,6 @@ function holdEntry(
     fs.closeSync(fd);
     throw err;
   }
-}
-
-function readLink(link: Entry): string {
-  // By descriptor: by path, it could be another link by now.
-  return link.fd === null
-    ? fs.readlinkSync(link.path)
-    : posix.readlinkFd(link.fd);
 }
 
 // Makes a system error name the real path, not one in /proc/self/fd.

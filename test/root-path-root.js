@@ -164,17 +164,24 @@ describe('paths that go through an app-writable folder (Linux, as root)', functi
       await assert.rejects(append(log, 'x'), /FIFO/);
     });
 
-    it("follows root's symlink in the app's folder, but not one hard linked there", async function() {
+    it("refuses even root's symlink in the app's folder, and says what to do", async function() {
       const link = path.join(shared, 'access.log');
       fs.symlinkSync(secret, link);
-      await append(link, 'more\n');
-      assert.strictEqual(fs.readFileSync(secret, 'utf8'), 'secret\nmore\n');
+      await assert.rejects(append(link, 'x'), function(err) {
+        assert.strictEqual(err.code, 'EACCES');
+        assert.ok(err.message.includes(link), err.message);
+        assert.match(err.message, /Fix: .*use the path it leads to/);
+        // An app may have chosen where it leads.
+        assert.ok(!err.message.includes(secret), err.message);
+        return true;
+      });
+      assertSecretUntouched();
+    });
 
-      // An app could do this if fs.protected_hardlinks is off.
-      fs.unlinkSync(link);
-      fs.symlinkSync(secret, path.join(dir, 'root-link'));
-      fs.linkSync(path.join(dir, 'root-link'), link);
-      await assert.rejects(append(link, 'x'), /Refused to follow/);
+    it('refuses a symlink on the way to the file too', async function() {
+      fs.symlinkSync(dir, path.join(shared, 'logs'));
+      await assert.rejects(append(path.join(shared, 'logs/secret'), 'x'), /Fix: /);
+      assertSecretUntouched();
     });
 
     it("follows another account's symlink in a folder only root can change", async function() {
@@ -219,22 +226,38 @@ describe('paths that go through an app-writable folder (Linux, as root)', functi
       assert.strictEqual(fs.readFileSync(target, 'utf8'), 'logged');
     });
 
-    it('reads the symlink it checked, even if the name now has another', async function() {
-      const link = path.join(shared, 'access.log');
-      const harmless = path.join(dir, 'harmless');
-      fs.symlinkSync(harmless, link);
-      // Swaps the symlink after it was found.
-      const isInProc = rootPath.__get__('isInProc');
-      rootPath.__set__('isInProc', function(folder) {
-        // Called with the symlink held open, just before it is read.
-        if (folder.path !== shared) return isInProc(folder);
+    // Swaps the symlink around the moment it is read.
+    async function appendWithSwap(link, before, after) {
+      const real = rootPath.__get__('fs');
+      const swap = function(target) {
         asApp('fs.unlinkSync(process.argv[1])', link);
-        plantSymlink(secret, link);
-        return false;
-      });
-      await append(link, 'x\n');
-      assertSecretUntouched();
-      assert.strictEqual(fs.readFileSync(harmless, 'utf8'), 'x\n');
+        plantSymlink(target, link);
+      };
+      let swaps = 0;
+      rootPath.__set__('fs', Object.assign({}, real, {
+        readlinkSync: function(p) {
+          swaps++;
+          swap(before);
+          const text = real.readlinkSync(p);
+          swap(after);
+          return text;
+        }
+      }));
+      const err = await errorOf_p(append(link, ''));
+      assert.strictEqual(swaps, 1);
+      return err;
+    }
+
+    it('follows only the text it checked, even if the symlink is swapped', async function() {
+      const link = path.join(shared, 'access.log');
+      plantSymlink('/dev/stderr', link);
+      assert.match((await appendWithSwap(link, secret, '/dev/stderr')).message,
+        /Refused to follow/);
+      // The harmless text was read, so that is where it goes. Following the name
+      // again would find a file that doesn't exist, and create it.
+      const missing = path.join(dir, 'missing');
+      assert.strictEqual(await appendWithSwap(link, '/dev/stderr', missing), undefined);
+      assert.ok(!fs.existsSync(missing));
     });
   });
 

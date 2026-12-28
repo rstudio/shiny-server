@@ -28,7 +28,6 @@ skill (`.agents/skills/update-deps/SKILL.md`).
 | Promises | `q` |
 | Logging | `log4js`, `split` |
 | Utility | `underscore`, `moment`, `graceful-fs`, `bash` |
-| Native build | `nan` |
 
 Dev: `mocha`, `should`, `sinon`, `rewire`, `nodemon`, `typescript`, `@types/*`.
 
@@ -129,14 +128,9 @@ before a release.
   Shiny Server has no system Node prerequisite.
 - **`engines` in `package.json` is a floor, not a target.** It tracks the
   highest minimum among the dependencies.
-- **`nan` moves with Node.** An old `nan` doesn't compile against a newer V8,
-  and then `npm ci` fails in node-gyp, which breaks everything that loads
-  `build/Release/posix.node`. Check it on any Node major bump. The same-major
-  bump procedure is the `upgrade-node` skill.
 - **Use the `.nvmrc` Node for every `npm` and `node` command** (`nvm use`, or
   `ext/node/bin` first on `PATH`). `bin/npm` alone is not enough: scripts it
-  launches, such as node-gyp and mocha, use whatever `node` is on `PATH`, so
-  the addon gets built for the wrong ABI. An older npm also ignores `.npmrc`
+  launches, such as mocha, use whatever `node` is on `PATH`. An older npm also ignores `.npmrc`
   settings it doesn't know.
 
 ## `.npmrc`: minimum release age
@@ -158,8 +152,9 @@ bundled with the `.nvmrc` Node has it, and so do `bin/npm` and CI.
 
 Recent npm (first seen here with 11.21.3) skips dependency install scripts unless
 `package.json`'s `allowScripts` lists the package, and ends `npm install` with
-a warning naming what it skipped. Our own `binding.gyp` build of
-`build/Release/posix.node` is not a dependency script, so it still runs.
+a warning naming what it skipped. Don't add a dependency that compiles something:
+nothing here does, and the package is built without a compiler
+(`test/launcher.js` checks the lockfile).
 
 - `fsevents: false` is a reviewed denial, not a workaround. fsevents (dev-only,
   optional, macOS-only; via nodemon -> chokidar) is flagged because its

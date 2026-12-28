@@ -1,43 +1,24 @@
 ---
-title: Native Components And The Privilege Model
-description: What the two C++ pieces of shiny-server actually do — the `posix` node-gyp addon (src/posix.cc: openAsUser/findAsUser/createFileAsUser/mkdirAsUser/unlinkAsUser, which do one file operation with a user's permissions on a private thread, for home directories, site_dir and app_dir, plus readlinkFd and passwd/group lookups) and the `shiny-server` launcher binary (src/launcher.cc: a non-setuid exec trampoline built by CMake, NOT a privilege helper) — plus command-backed account lookups (lib/core/user-db.js: getent/id/dscacheutil), BSD descriptor locking for the pidfile via a short-lived flock/lockf helper (lib/core/pidfile.js), and the real privilege model: server stays root, workers drop to `run_as` by shelling out to `su`, supplementary groups, root-vs-non-root config validation, macOS/dev vs Linux, and the node-gyp-vs-CMake build split. Read before touching user switching, `run_as`, log-file ownership, `members_of`, the pidfile lock, reading files in users' home directories, site_dir or app_dir, or anything under src/.
+title: Privileges And Account Lookups
+description: How a server that stays root acts as other accounts, without any compiled code of our own — the helper process (lib/core/user-files.ts, user-file-helper.ts) that does one file operation at a time with another user's permissions, for home directories, site_dir and app_dir; root-path.ts, which opens the access log, log_dir and bookmark_state_dir and refuses symlinks in folders an app can write to; command-backed account lookups (lib/core/user-db.js: getent/id/dscacheutil); BSD descriptor locking for the pidfile via a short-lived flock/lockf helper (lib/core/pidfile.js); the bin/shiny-server launcher script; and the privilege model: workers drop to `run_as` by shelling out to `su`, supplementary groups, root-vs-non-root config validation, macOS/dev vs Linux. Read before touching user switching, `run_as`, log-file ownership, `members_of`, the pidfile lock, reading files in users' home directories, site_dir or app_dir, or the launcher.
 ---
 
-# Native Components And The Privilege Model
+# Privileges And Account Lookups
 
-Shiny Server has exactly two pieces of C++:
+Nothing in Shiny Server is compiled when it is installed or built. What Node
+can't do itself is done in these ways:
 
-1. **`posix`** — a Node addon (`src/posix.cc`, built by `binding.gyp`) that does
-   file operations with another user's permissions, which Node can't.
-2. **`shiny-server`** — a standalone native executable (`src/launcher.cc`, built
-   by CMake) that is the entry point installed on `PATH`.
-
-Neither is setuid. The only identity change in either is in the addon's
-`...AsUser` functions, which switch one private thread for one file operation.
-Apps get their account from `su`.
-
-Two jobs the addon used to do are now done without native code:
-
-1. **User/group/membership lookups** → `lib/core/user-db.js`, which shells out
-   to platform account commands (see below).
-2. **The `--pidfile` lock** → `lib/core/pidfile.js`, which has a short-lived
+1. **File operations with another user's permissions** → a helper process that
+   switches its user (`lib/core/user-files.ts`; see "The helper process").
+2. **User/group/membership lookups** → `lib/core/user-db.js`, which shells out
+   to platform account commands.
+3. **The `--pidfile` lock** → `lib/core/pidfile.js`, which has a short-lived
    `flock`/`lockf` helper take a BSD descriptor lock on an already-open fd.
+4. **Launching apps as another account** → `su`.
 
-## The `posix` addon — what Node can't do
-
-`Initialize` at the end of `src/posix.cc` exports these functions:
-
-| Export | Used for |
-|---|---|
-| `openAsUser` (**Linux only**) | opening files in a `user_dirs`/`user_apps` home directory with that user's permissions, and in a `site_dir`/`app_dir` with the `run_as` account's, via `lib/core/read-as-user.ts` |
-| `findAsUser` (**Linux only**) | like `openAsUser`, but with `O_PATH`: the user must be able to reach the file, not read it. `stat` as the `run_as` account, for the `python` setting (`statAsUser` in `lib/core/read-as-user.ts`), and checking that the user may enter a folder (`checkDirectoryAsUser`) |
-| `createFileAsUser`, `mkdirAsUser`, `unlinkAsUser` (**Linux only**) | creating and deleting app logs in `~/ShinyApps/log` as the home directory's owner, via `lib/core/user-log.ts` |
-| `readlinkFd` (**Linux only**) | reading a symlink held open, via `lib/core/root-path.ts` |
-| `getpwnam`, `getgrouplist` | the identity those operations act as (`lookupFileUser` in `lib/core/read-as-user.ts`), and the log owner check in `lib/core/fsutil.js`. Everything else uses `user-db.js` |
-| `getpwuid`, `getgrnam`, `acquireRecordLock` and its constants | nothing in `lib/` any more; replaced by `user-db.js` and `pidfile.js` |
-
-See "Reading files in a user's home directory" below for how the `...AsUser`
-functions work and why they need native code.
+Until 1.5.27 the first three were a C++ addon (`src/posix.cc`), and the launcher
+was C++ too. `test/launcher.js` checks that installing compiles nothing, and the
+`package` CI job builds and starts the package where there is no compiler.
 
 ## Account lookups — `lib/core/user-db.js`
 
@@ -118,47 +99,21 @@ separate lock domains on Linux. Package upgrades stop the old service before
 starting the new one, so the supported path never overlaps them — but manually
 running an old and a new server against the same pidfile is unsupported.
 
-## The `launcher` binary — a path-discovery trampoline, not a setuid helper
+## The launcher — `bin/shiny-server`
 
-`src/launcher.cc` is **not** setuid; nothing in `packaging/` sets a setuid bit,
-and the systemd unit runs the process as root by omission (no `User=` in
-`config/systemd/shiny-server.service`). Its stated purpose
-(`src/launcher.cc:33-34`) is "to provide a clean entry point for shiny-server,
-that is capable of running either daemonized or not."
+A shell script that runs `<root>/ext/node/bin/shiny-server <root>/lib/main.js`
+with the arguments it got. It isn't setuid; nothing in `packaging/` sets such a
+bit, and the systemd unit runs as root by omission (no `User=`).
 
-What it actually does (`src/launcher.cc:38-66`):
+- It finds `<root>` from its own real path (`readlink -f`), because
+  `/usr/bin/shiny-server` is a symlink to it.
+- It uses `exec`, so the process keeps its pid. systemd's `Type=simple` /
+  `$MAINPID` and the pidfile must agree.
+- `ext/node/bin/shiny-server` is a copy of `node`, made by
+  `external/node/install-node.sh`, so that `ps` shows `shiny-server`. The init
+  scripts find the server by that name.
 
-1. Find its own absolute path, then take `dirname(dirname(...))`
-   (`src/launcher.cc:125`) — so a binary at `/opt/shiny-server/bin/shiny-server`
-   yields base dir `/opt/shiny-server`.
-2. Build `<base>/ext/node/bin/shiny-server` and `<base>/lib/main.js`
-   (`src/launcher.cc:45-46`).
-3. `execv` the bundled Node with `main.js` prepended to the original argv
-   (`src/launcher.cc:49-58`). Argument contract: **argv[0] is discarded**;
-   `argv[1..]` are forwarded verbatim as `argv[2..]` of the new process. So
-   `shiny-server --pidfile /x` becomes
-   `<base>/ext/node/bin/shiny-server <base>/lib/main.js --pidfile /x`.
-   `execv` replaces the image, so it inherits the same pid, uid, fds, and
-   environment.
-
-Why a native binary instead of a shell script:
-
-- **Self-location without `$0` games.** Path discovery is platform-specific:
-  `readlink("/proc/<pid>/exe")` on Linux (`src/launcher.cc:74-113`),
-  `_NSGetExecutablePath` on macOS (`src/launcher.cc:114-120`), and a hard
-  `#error "Unsupported platform"` otherwise (`src/launcher.cc:121-123`). This
-  makes the install relocatable — the whole tree can live anywhere.
-- **Same-pid exec**, which is what makes systemd's `Type=simple` /
-  `$MAINPID` (`config/systemd/shiny-server.service`) and the pidfile agree.
-- **Process name.** `external/node/install-node.sh:61` copies `ext/node/bin/node`
-  to `ext/node/bin/shiny-server` purely so that `ps` shows `shiny-server` rather
-  than `node`. `install-node.sh:62` then deletes the bundled `npm`.
-
-`src/launcher.h.in` defines `SHINY_SERVER_DEFAULT_BIN_PATH` from
-`${CMAKE_INSTALL_PREFIX}`, but **`launcher.cc` never references it** — it is
-dead configuration left over from an earlier design. The generated `src/launcher.h`
-is gitignored (`.gitignore:9`), as is the built `bin/shiny-server`
-(`.gitignore:5`).
+Covered by `test/launcher.js`.
 
 ## The privilege model
 
@@ -225,29 +180,7 @@ module opens the file once with the user's permissions and everything is read
 from that descriptor; nothing reopens the path, which would let the user swap
 a symlink between check and read.
 
-- **Linux: `posix.openAsUser`.** Linux credentials are per thread at the
-  kernel level, so the addon starts a pthread just for the open, gives *that
-  thread* the user's groups/fsgid/fsuid with raw `syscall()`s, opens, and lets
-  the thread exit. Two rules make it safe: never the glibc wrappers (POSIX
-  makes glibc's `setgroups` apply to *every* thread, so it would switch the
-  whole server), and never change credentials on a libuv pool thread (they
-  are reused for every request's I/O). `setfsuid` can't report failure, so the
-  thread reads the ids back with `setfsuid(-1)` and refuses on mismatch. It then
-  gives up every capability with `capset`, because `setfsuid` drops only the
-  file-related ones, and none at all under the `no_setuid_fixup` securebit. The
-  open uses `O_CLOEXEC` (raw `open` doesn't add it, and workers would inherit
-  the descriptor) and `O_NONBLOCK` (a FIFO would otherwise block a thread
-  forever).
-- **Linux: `/proc/self` needs its own check.** The thread has the user's ids
-  but is still part of the server's process, so the kernel lets it through the
-  server's own `/proc/self/fd/N` links, which skip the permissions of every
-  directory above the file. `OpenVerified` therefore asks for the opened file's
-  real path (`readlink /proc/self/fd/N`), and refuses unless the user can reach
-  the same inode by that path, without meeting a symlink on the way
-  (`OpenWithoutSymlinks`). A real path has none, so one there means the user is
-  swapping folders to lead the check back through `/proc`. It refuses anything in `/proc` outright, even
-  what the user could read. `openat2(RESOLVE_NO_MAGICLINKS)` would be neater but
-  needs Linux 5.6. Create, mkdir and unlink reach the parent folder the same way.
+- **Linux: the helper process**, below.
 - **Elsewhere (macOS dev): owner-only fallback.** Root opens the file, and
   the descriptor's `fstat` must show the user as owner. Stricter than the
   kernel. Directory listings there are by path, re-checked by inode
@@ -300,27 +233,37 @@ is served. `pickFileReader` in `config-router.js` warns about it at startup; it
 isn't an error, because the `user_dirs` locations still work.
 
 `resolvePython_p` also looks at the `python` path as the `run_as` account, with
-`posix.findAsUser` (`O_PATH`: the account must reach the file, not read it).
+`userFiles.stat` (`O_PATH`: the account must reach the file, not read it).
 The app can choose that path, and visitors see the error. Whether the account may
 execute the file is judged from the mode bits of that same `stat`, not with
 `fs.access`, which would answer for root. With an ACL the bits can't rule it out,
 so then the answer is yes, and a mistake shows up when the app starts.
 
-### The helper process (not used yet)
+### The helper process
 
-`lib/core/user-files.ts` does the same file operations without the addon, so that
-the addon can go away. It starts one helper, `lib/core/user-file-helper.ts`, which
-switches its *effective* user and groups, does one operation, and switches back.
-Node can only switch the whole process, so the rule there is: everything between
-the two switches is synchronous, and nothing in that file may start an
-asynchronous file operation.
+`lib/core/user-files.ts` keeps up to four helpers
+(`lib/core/user-file-helper.ts`). A helper switches its *effective* user and
+groups, does one operation, and switches back. Before, this was a C++ addon
+that switched one thread. Node can only switch the whole process, so it can't be
+the server itself, and the rule in the helper is: everything between the two
+switches is synchronous, and nothing in that file may start an asynchronous file
+operation.
 
-- The helper can't hand over a descriptor, since Node only sends sockets. So it
-  keeps the file, and its contents go through the IPC channel.
-- It does one thing at a time. If a network drive hangs, it is killed after a
-  timeout and replaced, and every file it had open is lost.
-- `openVerified` there is a port of `OpenVerified` in `src/posix.cc`, with the
-  same reason: a process may always use its own `/proc/self`.
+- **It keeps the files.** Node can only send sockets to another process, not
+  files. So the helper keeps a file open, and its contents go through the IPC
+  channel. This makes static files slower than reading them in the server.
+- **Four helpers, one operation each.** The second one starts only when the
+  first is busy. If a network drive hangs, that helper is killed after a timeout,
+  the request fails, and its other open files are lost. App logs reopen theirs.
+- **`/proc/self` needs its own check.** The kernel always lets a process through
+  its own `/proc/self/fd/N` links, which skip the permissions of every folder
+  above the file. `openVerified` therefore asks for the opened file's real path,
+  and refuses unless the user can reach the same inode by that path, without
+  meeting a symlink on the way. A real path has none, so one there means the user
+  is swapping folders to lead the check back through `/proc`. It refuses anything
+  in `/proc` outright. Create, mkdir and unlink reach the parent folder the same
+  way.
+- **`O_NONBLOCK`**, or a FIFO would block the helper.
 
 Covered by `test/user-files-root.js` (Linux and root) and `test/user-files.js`.
 
@@ -376,26 +319,22 @@ Covered by `test/app-log-root.js` (Linux and root), `test/app-worker.js` and
 `lib/core/root-path.ts` opens the `access_log` file and `log_dir`. Both are
 often in or below `/var/log/shiny-server`, where an app can replace a file or a
 folder with a symlink. It walks the path one name at a time, holding each step
-open with `O_PATH`, and follows a symlink only if
+open with `O_PATH`, and follows a symlink only if only root can change the folder
+that holds it. In any other folder it refuses even root's own symlinks: Node can
+only read one by name, and by then it could be another one. (The C++ addon could
+read the one it checked, so until 1.5.27 root's symlinks worked there.) The error
+says what to do after `Fix:`. It doesn't name where the link leads, because an app
+may have chosen that.
 
-- only root can change the folder that holds it, or
-- the symlink belongs to root and has no other hard link.
+The exception is a link to the server's own stdout or stderr, whoever owns it. An
+admin's `access.log -> /dev/stdout` is common in a Dockerfile. The text that was
+read is the text that is followed, so a swap gains nothing.
 
-The second rule is there for symlinks an admin made in the app's folder, such as
-`access.log -> /dev/stdout` in a Dockerfile. A link to the server's own stdout or
-stderr is followed whoever owns it, because a `chown -R` in a Dockerfile changes
-that. A server that isn't root skips these rules: its apps run as its own
-account. An access log that is a hard link, or another account's
-FIFO, is refused too, unless only root can change its folder. Links in `/proc`,
-which is where `/dev/stdout` leads, are followed by the kernel, because what they
-say isn't always a path.
-
-`posix.readlinkFd` reads the symlink that was checked; Node can only read one by
-path, and by then it could be another. On macOS all this is done by path, so
-someone could win a race there.
-
-Known limit: with `user_allow_other` in `/etc/fuse.conf` (off by default), an app
-can mount a FUSE file system that claims its symlinks belong to root.
+A server that isn't root skips these rules: its apps run as its own account. An
+access log that is a hard link, or another account's FIFO, is refused too, unless
+only root can change its folder. Links in `/proc`, which is where `/dev/stdout`
+leads, are followed by the kernel, because what they say isn't always a path. On
+macOS all this is done by path, so someone could win a race there.
 
 Still by path: deleting an app's log when the app exits. An app that swaps the
 folder could redirect that, but only to a file with the log's own unique name.
@@ -451,8 +390,6 @@ revisiting the escaping and env story; `su` is the live mechanism.
 The codebase supports macOS well enough to develop and test on, but not to
 deploy on:
 
-- `src/launcher.cc` compiles on Linux and macOS only
-  (`src/launcher.cc:74`, `:114`, `:121-123`).
 - `lib/core/user-db.js` and `lib/core/pidfile.js` have Linux and macOS command
   tables only; any other platform gets a clear "unsupported platform" error
   when an account lookup or pidfile lock is requested.
@@ -469,39 +406,3 @@ deploy on:
 - Running non-root on a dev box means `permissions.isSuperuser()` is false, so
   workers are spawned **without** `su` at all — the user-switching path is
   effectively untested locally. Keep that in mind when changing it.
-
-## Build wiring — two build systems, two artifacts
-
-**node-gyp / `binding.gyp` → `build/Release/posix.node`.** One target, one
-source (`src/posix.cc`), and an include dir from the `nan` npm dependency.
-`npm install` builds it, so that needs a compiler and Python, and the result
-works only with the Node major that built it. The package ships `build/`: the
-server can't start without it.
-
-**CMake → `bin/shiny-server` (the launcher).** `src/CMakeLists.txt` is two
-lines: `configure_file` for `launcher.h.in` → `src/launcher.h`, then
-`add_executable(shiny-server launcher.cc)`. The top-level
-`CMakeLists.txt:5` sets `CMAKE_RUNTIME_OUTPUT_DIRECTORY` to `<source>/bin`, so
-the binary lands *in the source tree* at `bin/shiny-server` (gitignored) rather
-than in a build dir. `CMakeLists.txt` then installs `bin/node`, `bin/npm`,
-`bin/shiny-server`, and the generated `bin/deploy-example` into
-`<prefix>/shiny-server/bin`.
-
-**What CMake does not build:** the JS/TS. `CMakeLists.txt` installs `lib`,
-`node_modules`, `build`, `R`, `python`, `ext`, etc. wholesale with
-`USE_SOURCE_PERMISSIONS` — meaning `npm install` and `npm run build` (tsc)
-must have been run *before* CMake's install step. `external/pandoc` is a
-separate subproject and Node itself is downloaded by
-`external/node/install-node.sh` into `ext/node`.
-
-Layout of a finished install (`--prefix /opt` → `/opt/shiny-server/`):
-
-```
-/opt/shiny-server/bin/shiny-server        <- native launcher (src/launcher.cc)
-/opt/shiny-server/ext/node/bin/shiny-server <- copy of node (install-node.sh:61)
-/opt/shiny-server/lib/main.js             <- JS entry point
-/opt/shiny-server/build/Release/posix.node<- node-gyp addon
-```
-
-The launcher's `dirname(dirname(argv0))` walk (`src/launcher.cc:125`) is exactly
-what ties the first line to the other three.
