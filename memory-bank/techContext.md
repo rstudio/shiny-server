@@ -1,6 +1,6 @@
 ---
 title: Tech Context
-description: The npm dependency set and the non-obvious rules around it — why three dependencies are pinned GitHub forks (optimist, shiny-server-client, sockjs-client), the npm-shrinkwrap policy, the license-compliance gate (tools/check-licenses.js, tools/preflight.sh, the hand-maintained NOTICE.md), Node version pinning via .nvmrc and the vendored ext/node (and why `nan` moves with it), the `.npmrc` min-release-age, the `allowScripts` install-script policy (and why fsevents is denied), the zero-advisory policy (the `overrides` themselves are documented in OVERRIDES.md at the repo root), the npm traps hit while updating (`@latest` vs `@*`, stale lock entries, bogus `audit fix --force` downgrades), dependencies deliberately not upgraded (q, sockjs, @types/node), the two permanent `npm outdated` rows, and upstream tracking. Read before adding, upgrading or auditing a dependency.
+description: The npm dependency set and the non-obvious rules around it — why three dependencies are pinned GitHub forks (optimist, shiny-server-client, sockjs-client), the lockfile policy (package-lock.json, and getting ready for npm 12), the license-compliance gate (tools/check-licenses.js, tools/preflight.sh, the hand-maintained NOTICE.md), Node version pinning via .nvmrc and the vendored ext/node (and why `nan` moves with it), the `.npmrc` min-release-age, the `allowScripts` install-script policy (and why fsevents is denied), the zero-advisory policy (the `overrides` themselves are documented in OVERRIDES.md at the repo root), the npm traps hit while updating (`@latest` vs `@*`, stale lock entries, bogus `audit fix --force` downgrades), dependencies deliberately not upgraded (q, sockjs, @types/node), the two permanent `npm outdated` rows, and upstream tracking. Read before adding, upgrading or auditing a dependency.
 ---
 
 # Tech Context
@@ -11,7 +11,7 @@ This doc covers the dependency set and the rules around it. Code conventions
 `buildAndPackaging.md`.
 
 It deliberately records *why* and *when*, not current version numbers.
-`package.json`, `npm-shrinkwrap.json` and `.nvmrc` are the source of truth for
+`package.json`, `package-lock.json` and `.nvmrc` are the source of truth for
 versions; `NEWS` and git history record what changed when.
 The step-by-step procedure for a dependency refresh is the `update-deps`
 skill (`.agents/skills/update-deps/SKILL.md`).
@@ -73,18 +73,23 @@ would swap them for the registry package. Upgrading them is a human decision.
    is fixed upstream before moving back to the registry version. The fork
    nests its own `faye-websocket`, which matters for the overrides.
 
-## `npm-shrinkwrap.json`, not `package-lock.json`
+## `package-lock.json`, not `npm-shrinkwrap.json`
 
 Shiny Server ships `node_modules/` verbatim inside the installed package
 (`CMakeLists.txt` installs the whole directory), so the exact resolved tree is
-part of the release artifact. A shrinkwrap is used because it is the lockfile
-npm honors when the package is itself installed as a dependency.
+part of the release artifact. The lockfile used to be `npm-shrinkwrap.json`,
+which npm 12 no longer reads: it would install versions we haven't locked. Both
+npm 11 and 12 read `package-lock.json`.
+
+npm 12 also refuses dependencies from git, so `.npmrc` has `allow-git=root`,
+which allows only the ones in our own `package.json`. The `npm 12` CI job
+installs with it.
 
 - Edit `package.json`, run `npm install`, and commit the regenerated
-  `npm-shrinkwrap.json` in the same commit.
+  `package-lock.json` in the same commit.
 - Don't hand-edit it, with one exception: deleting a single stale entry to make
   npm re-resolve it (see "npm traps" below).
-- If npm ever creates a `package-lock.json`, delete it.
+- Don't bring back `npm-shrinkwrap.json`: npm 11 would read it instead.
 - Because the tree ships, a transitive dependency's license is a release
   problem. Run the license check.
 
@@ -184,7 +189,7 @@ tagging a release.
 - **A stale lock entry won't move.** `npm audit fix` and `npm update` sometimes
   leave a locked version in place even when a fixed version is in range (and
   so does an override change; see `OVERRIDES.md`). The fix is to delete that
-  one entry from `npm-shrinkwrap.json` and run `npm install`, which re-resolves
+  one entry from `package-lock.json` and run `npm install`, which re-resolves
   just that node.
 - **`npm audit fix --force` proposes bogus downgrades** here (of mocha,
   nodemon and sockjs) that fix nothing. Don't accept them.

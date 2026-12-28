@@ -63,6 +63,24 @@ jobs:
       - name: Run tests
         run: npm test
 
+  # The bundled Node.js still comes with npm 11. This shows that npm 12 installs
+  # what is locked, which it refuses to do for git dependencies by default.
+  npm-12:
+    name: npm 12
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - run: npm install --global npm@12
+      - run: npm ci
+      # Fails if npm 12 would lock something else.
+      - run: |
+          npm install
+          git diff --exit-code
+      - run: npm test
+
   # The kernel checks behind lib/core/read-as-user.ts and user-log.ts (how root
   # reads files and creates logs in user_dirs/user_apps home directories, and
   # reads files in site_dir and app_dir as the run_as account) only work as root
@@ -125,7 +143,7 @@ jobs:
       - run: git config --global --add safe.directory "$PWD"
       - run: packaging/make-package.sh DEB
       # Jenkins refuses to build a package if this changes a committed file, such
-      # as npm-shrinkwrap.json.
+      # as package-lock.json.
       - run: git diff --exit-code
       - run: apt-get install -y --no-install-recommends ./packaging/build/shiny-server-*.deb
       # An installed server that can't load lib/native says to compile this.
