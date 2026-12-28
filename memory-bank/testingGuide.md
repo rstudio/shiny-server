@@ -32,7 +32,8 @@ the integration tier.)
 **`pr-done` is the one check meant to be required on `master`,** so that GitHub's
 auto-merge waits for every job in `ci.yml`. A job that isn't in its `needs` list
 can fail without blocking a merge, so add new jobs there. Jenkins isn't part of
-it, because Jenkins doesn't report on pull requests.
+it, because Jenkins reports on only some pull requests. In December 2026 those were
+the ones whose branch name starts with `ci-`; the setting is in Jenkins, not here.
 
 **The real-R tier runs on GitHub Actions only.** The Jenkins images deliberately do not
 install the `shiny` R package: Jenkins runs `mocha test test/integration`, never
