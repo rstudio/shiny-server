@@ -216,11 +216,40 @@ describe('user-db', function() {
 
     it('throws on unsupported platforms', async function() {
       var userDb = freshUserDb();
-      userDb.__set__('platform', 'freebsd');
+      userDb.__set__('platform', 'sunos');
       await assert.rejects(userDb.lookupUser_p('someone'),
-        /not supported on platform "freebsd"/);
+        /not supported on platform "sunos"/);
       assert.throws(function() { userDb.lookupGroup('wheel'); },
-        /not supported on platform "freebsd"/);
+        /not supported on platform "sunos"/);
+    });
+
+    it('looks up users and groups on FreeBSD', async function() {
+      var userDb = freshUserDb();
+      userDb.__set__('platform', 'freebsd');
+      var calls = stubCommands(userDb, function(command, args) {
+        if (args[args.length - 1] === '-ghost')
+          return {status: command === '/stubbed/id' ? 1 : 2};
+        if (command === '/stubbed/getent')
+          return {stdout: 'www:*:80:alice\n'};
+        return {stdout: args[0] === '-G' ? '80 0\n' :
+          'www:*:80:81::0:0:World Wide Web Owner:/nonexistent:/usr/sbin/nologin\n'};
+      });
+      assert.deepStrictEqual(await userDb.lookupUser_p('www'),
+        {name: 'www', uid: 80, gid: 81, home: '/nonexistent'});
+      assert.deepStrictEqual(await userDb.getGroupIds_p('www'), [80, 0]);
+      assert.deepStrictEqual(userDb.lookupGroup('www'), {name: 'www', gid: 80});
+      // Its getent takes no options, not even `--`.
+      assert.deepStrictEqual(calls.map(c => c.args),
+        [['-P', '--', 'www'], ['-G', '--', 'www'], ['group', 'www']]);
+      assert.strictEqual(await userDb.lookupUser_p('-ghost'), null);
+      assert.strictEqual(userDb.lookupGroup('-ghost'), null);
+    });
+
+    it('finds a real group', function() {
+      // Not stubbed: runs this machine's own commands.
+      var group = freshUserDb().lookupGroup('daemon');
+      assert.strictEqual(group.name, 'daemon');
+      assert.strictEqual(group.gid, 1);
     });
   });
 

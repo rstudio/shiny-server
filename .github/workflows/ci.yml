@@ -101,6 +101,21 @@ jobs:
       - uses: actions/checkout@v7
       - run: tools/test-root.sh
 
+  # FreeBSD has its own kernel, so this needs a virtual machine: a container
+  # shares the Linux kernel of the runner.
+  freebsd:
+    name: FreeBSD
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915 # v1.6.1
+        with:
+          release: "14"
+          copyback: false
+          prepare: pkg install -y bash curl git node24 npm-node24 R R-cran-shiny
+          run: tools/test-freebsd.sh
+
   # lib/native is built from src/posix.cc and committed. The same source gives
   # the same files on any machine, so this shows that they belong together.
   native:

@@ -584,6 +584,7 @@ describe("wrapWithUserSwitch", () => {
 
   it("passes -m on other platforms", () => {
     assert.deepStrictEqual(suArgsOn("darwin"), ["-", "-m", ...command]);
+    assert.deepStrictEqual(suArgsOn("freebsd"), ["-", "-m", ...command]);
   });
 });
 

@@ -39,7 +39,7 @@ On other Linux machines, such as other processors, `npm install` runs
 `tools/compile-native.js`, which compiles `lib/native/posix-compiled-here.node`.
 That file is used only if no ready-built one loads. Alpine still doesn't work:
 `user-db.js` calls `getent` with `--`, and `pidfile.js` calls `flock` with `-E`,
-which Alpine's own versions don't know. On macOS nothing is loaded.
+which Alpine's own versions don't know. On macOS and FreeBSD nothing is loaded.
 
 ## Account lookups — `lib/core/user-db.js`
 
@@ -93,6 +93,9 @@ Contract details worth knowing:
 - `lookupGroup` is synchronous because config construction is synchronous; it
   runs only for configured `members_of` groups at startup/reload.
 
+FreeBSD uses the commands of macOS (`id -P`, `id -G`), except that
+`lookupGroup` runs `getent group`, without `--`: its `getent` has no options.
+
 ## The pidfile lock — `lib/core/pidfile.js`
 
 The lock behind `--pidfile` is a **BSD `flock(2)`-style descriptor lock**, not
@@ -101,7 +104,7 @@ a lockfile and not the old `fcntl(F_SETLK)` record lock:
 1. Node opens the pidfile read/write without truncating it.
 2. Node passes that descriptor as fd 3 to a short-lived helper:
    `/usr/bin/flock -n -E 75 3` on Linux (`/bin/flock` fallback),
-   `/usr/bin/lockf -s -t 0 3` on macOS.
+   `/usr/bin/lockf -s -t 0 3` on macOS and FreeBSD.
 3. The helper takes an exclusive, nonblocking lock on fd 3 and exits. Because
    fd 3 shares Node's open file description, **the lock survives the helper's
    exit** — no helper process stays alive.
@@ -415,11 +418,16 @@ revisiting the escaping and env story; `su` is the live mechanism.
 
 ## macOS / dev vs. production Linux
 
+FreeBSD is in the same position as macOS: it runs from source, and the `freebsd`
+CI job (`tools/test-freebsd.sh`) tests it, but nothing there can read files as another user. So a server that runs
+as root reads `site_dir` and `app_dir` as root (`readFilesAs` in
+`lib/core/permissions.js`), and home directories with the owner-only fallback.
+
 The codebase supports macOS well enough to develop and test on, but not to
 deploy on:
 
-- `lib/core/user-db.js` and `lib/core/pidfile.js` have Linux and macOS command
-  tables only; any other platform gets a clear "unsupported platform" error
+- `lib/core/user-db.js` and `lib/core/pidfile.js` have command tables for Linux,
+  macOS and FreeBSD only; any other platform gets a clear "unsupported platform" error
   when an account lookup or pidfile lock is requested.
 - `wrapWithUserSwitch` (`lib/worker/app-worker.ts`) uses a different `su`
   invocation on non-Linux because macOS `su` lacks `-s`.

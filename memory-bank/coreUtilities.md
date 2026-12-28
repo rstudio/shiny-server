@@ -180,7 +180,7 @@ Uses `graceful-fs` (retries on EMFILE) rather than `fs`.
 
 Acquires and releases the `--pidfile`. The lock is a BSD `flock(2)`-style
 descriptor lock taken by a short-lived external helper (`flock` on Linux,
-`lockf` on macOS) that locks a descriptor Node passes it as fd 3 and
+`lockf` on macOS and FreeBSD) that locks a descriptor Node passes it as fd 3 and
 immediately exits — Node's own descriptor keeps the lock held, and no helper
 process survives. Contention is helper exit status 75, the only status
 translated to the "another instance" result. `release()` requires a prior
@@ -192,8 +192,8 @@ and unlinks only while holding the lock. Consumer: `lib/main.js`. See
 
 Command-backed user/group database: `getCurrentUser()` (`os.userInfo()`),
 `lookupUser_p(name)`, `lookupGroup(name)` (sync, for config construction), and
-`getGroupIds_p(name)`. Uses `getent`/`id` on Linux and `id`/`dscacheutil` on
-macOS, resolved from fixed system paths with argument arrays — NSS/Directory
+`getGroupIds_p(name)`. Uses `getent`/`id` on Linux and FreeBSD, and `id`/`dscacheutil`
+on macOS, resolved from fixed system paths with argument arrays — NSS/Directory
 Service aware, never shell-interpolated, never `/etc/passwd` parsing. "Not
 found" is `null`; operational failures throw. Request-path lookups are cached
 (a minute if found, 10s if not, bounded, concurrent lookups coalesced), and

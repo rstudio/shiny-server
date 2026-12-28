@@ -14,6 +14,12 @@ shiny-server 1.5.28
   compiles it, which needs a C++ compiler but not Python. Alpine Linux is still
   not supported. The `shiny-server` command is now a shell script.
 
+* Shiny Server can now run on FreeBSD, for development: user and group lookups,
+  `--pidfile` and `external/node/install-node.sh` work there. FreeBSD
+  is not a supported system, and there is no installer. Don't use it in
+  production: only on Linux does a server that runs as root check that the
+  `run_as` user may read the files in `site_dir` and `app_dir`.
+
 * On Linux, the name of the server's process is `shiny-server` again, so
   `pgrep shiny-server` finds it. Previously it was `MainThread`, the name that
   Node.js 24 gives it.
