@@ -226,7 +226,7 @@ systems that use those are too old for the bundled Node (glibc 2.28).
   `/etc/systemd/system` exists, and starts it only if systemd is running
   (`/run/systemd/system`).
 - **Without systemd**, as in most containers, the packages must install cleanly
-  and must not start the server. Many Docker images install the .deb this way and
+  and must not start the server; they print a note that says so. Many Docker images install the .deb this way and
   start `shiny-server` themselves.
 - **Old Upstart and SysV files** are removed by `postinst` (Debian) and
   `%posttrans` (RPM) on every install, so upgrading leaves none behind. RPM also

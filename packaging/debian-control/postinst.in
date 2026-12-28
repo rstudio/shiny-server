@@ -79,6 +79,8 @@ then
    systemctl enable shiny-server.service
    systemctl start shiny-server.service
    systemctl --no-pager status shiny-server.service
+else
+   echo "systemd is not running, so Shiny Server was not started. To start it, run: shiny-server"
 fi
 
 # clear error termination state

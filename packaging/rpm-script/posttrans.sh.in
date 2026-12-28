@@ -27,6 +27,8 @@ fi
 if [ -d /run/systemd/system ]
 then
    systemctl restart shiny-server
+else
+   echo "systemd is not running, so Shiny Server was not started. To start it, run: shiny-server"
 fi
 
 # clear error termination state

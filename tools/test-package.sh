@@ -100,7 +100,12 @@ run_inside () {
     if [ "$INIT" = systemd ]; then get_page; old_pid="$(server_pid)"; fi
     add_leftovers
   fi
-  install_package "$new"
+  install_package "$new" | tee install.log
+  if [ "$INIT" = systemd ]; then
+    ! grep "was not started" install.log || fail "says that the server was not started"
+  else
+    grep -q "was not started" install.log || fail "doesn't say that the server was not started"
+  fi
   check_installed
   if [ -n "$old_pid" ] && [ "$(server_pid)" = "$old_pid" ]; then
     fail "the old server is still running"
