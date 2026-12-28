@@ -15,6 +15,7 @@ var assert = require('assert');
 var child_process = require('child_process');
 var os = require('os');
 var rewire = require('rewire');
+var sinon = require('sinon');
 
 // Each test that touches module state gets a fresh copy, so the caches and
 // the stubbed child_process/platform never leak between tests.
@@ -355,29 +356,87 @@ describe('user-db', function() {
       assert.strictEqual(count, 1);
     });
 
-    it('expires positive results after the positive TTL', async function() {
+    // Runs `check` with a clock that only moves when told to.
+    async function withClock_p(check) {
+      var now = 0;
+      var clock = sinon.stub(performance, 'now').callsFake(function() { return now; });
+      try {
+        await check(function(ms) { now = ms; });
+      } finally {
+        clock.restore();
+      }
+    }
+
+    it('keeps a user for a minute', async function() {
       var ctx = countingUserDb(PASSWD);
-      ctx.userDb.__set__('POSITIVE_TTL_MS', 30);
-      await ctx.userDb.lookupUser_p('alice');
-      await sleep(60);
-      await ctx.userDb.lookupUser_p('alice');
-      assert.strictEqual(ctx.calls(), 2);
+      await withClock_p(async function(setTime) {
+        await ctx.userDb.lookupUser_p('alice');
+        setTime(59 * 1000);
+        await ctx.userDb.lookupUser_p('alice');
+        assert.strictEqual(ctx.calls(), 1, 'after 59 seconds');
+        setTime(61 * 1000);
+        await ctx.userDb.lookupUser_p('alice');
+        assert.strictEqual(ctx.calls(), 2, 'after 61 seconds');
+      });
     });
 
-    it('expires negative results after the shorter negative TTL', async function() {
+    it('keeps the groups of a user for a minute', async function() {
+      var ctx = countingUserDb('1001 27\n');
+      await withClock_p(async function(setTime) {
+        await ctx.userDb.getGroupIds_p('alice');
+        setTime(59 * 1000);
+        await ctx.userDb.getGroupIds_p('alice');
+        assert.strictEqual(ctx.calls(), 1, 'after 59 seconds');
+        setTime(61 * 1000);
+        await ctx.userDb.getGroupIds_p('alice');
+        assert.strictEqual(ctx.calls(), 2, 'after 61 seconds');
+      });
+    });
+
+    it('does not keep a failed lookup', async function() {
       var userDb = freshUserDb();
       userDb.__set__('platform', 'linux');
-      userDb.__set__('POSITIVE_TTL_MS', 60000);
-      userDb.__set__('NEGATIVE_TTL_MS', 30);
+      var fails = true;
+      stubCommands(userDb, function() {
+        return fails ? {status: 3} : {status: 0, stdout: PASSWD};
+      });
+      await assert.rejects(userDb.lookupUser_p('alice'), /status 3/);
+      fails = false;
+      assert.strictEqual((await userDb.lookupUser_p('alice')).name, 'alice');
+    });
+
+    it('keeps "no such user" for 10 seconds', async function() {
+      var userDb = freshUserDb();
+      userDb.__set__('platform', 'linux');
       var count = 0;
       stubCommands(userDb, function() {
         count++;
         return {status: 2};
       });
-      await userDb.lookupUser_p('ghost');
-      await sleep(60);
-      await userDb.lookupUser_p('ghost');
-      assert.strictEqual(count, 2);
+      await withClock_p(async function(setTime) {
+        await userDb.lookupUser_p('ghost');
+        setTime(9 * 1000);
+        await userDb.lookupUser_p('ghost');
+        assert.strictEqual(count, 1, 'after 9 seconds');
+        setTime(11 * 1000);
+        await userDb.lookupUser_p('ghost');
+        assert.strictEqual(count, 2, 'after 11 seconds');
+      });
+    });
+
+    it('drops missing users before ones that exist', async function() {
+      var userDb = freshUserDb();
+      userDb.__set__('platform', 'linux');
+      userDb.__set__('MAX_CACHE_ENTRIES', 2);
+      var asked = [];
+      stubCommands(userDb, function(command, args) {
+        var name = args[args.length - 1];
+        asked.push(name);
+        return name === 'alice' ? {status: 0, stdout: PASSWD} : {status: 2};
+      });
+      for (var name of ['alice', 'ghost1', 'ghost2', 'ghost3', 'alice'])
+        await userDb.lookupUser_p(name);
+      assert.deepStrictEqual(asked, ['alice', 'ghost1', 'ghost2', 'ghost3']);
     });
 
     it('evicts the oldest entry beyond the maximum size', async function() {

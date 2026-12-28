@@ -34,6 +34,21 @@ const serverInit = require('../lib/server-init');
 const userDb = require('../lib/core/user-db');
 const support = require('./support/read-as-user');
 
+// Replaces the command that lists a user's groups, to count or change its
+// answers. Below the cache in user-db.js, so that the cache is tested too.
+// `answer` gets a function that runs the real command, and the callback.
+function stubGroupsCommand(answer) {
+  let calls = 0;
+  const stub = sinon.stub(child_process, 'execFile').callsFake(function(command, args, options, callback) {
+    const run = cb => stub.wrappedMethod.call(child_process, command, args, options, cb);
+    if (path.basename(command) !== 'id' || args[0] !== '-G')
+      return run(callback);
+    calls++;
+    return answer ? answer(run, callback) : run(callback);
+  });
+  return {restore: () => stub.restore(), get callCount() { return calls; }};
+}
+
 describe('files served by a server running as root (Linux, as root)', function() {
   let dir, site, app, hidden, secret;
 
@@ -205,7 +220,9 @@ describe('files served by a server running as root (Linux, as root)', function()
 
     it('recovers from a failed user lookup without a reload', async function() {
       fs.writeFileSync(path.join(site, 'a.txt'), 'a\n');
-      const lookup = sinon.stub(userDb, 'getGroupIds_p').rejects(new Error('directory is down'));
+      const lookup = stubGroupsCommand((run, callback) => {
+        setImmediate(callback, new Error('directory is down'), '', '');
+      });
       let port;
       try {
         const [failed] = await get_p('/site/a.txt');
@@ -214,7 +231,6 @@ describe('files served by a server running as root (Linux, as root)', function()
       } finally {
         lookup.restore();
       }
-      await new Promise(resolve => setTimeout(resolve, 1200));
       const again = await support.request_p(port, 'GET', '/site/a.txt');
       assert.strictEqual(again.status, 200);
     });
@@ -223,9 +239,8 @@ describe('files served by a server running as root (Linux, as root)', function()
       fs.writeFileSync(path.join(site, 'a.txt'), 'a\n');
       fs.writeFileSync(path.join(app, 'report.Rmd'), '');
       fs.writeFileSync(path.join(app, 'index.html'), 'page');
-      const lookup = sinon.stub(userDb, 'getGroupIds_p').callsFake(async username => {
-        await new Promise(resolve => setTimeout(resolve, 1200));
-        return lookup.wrappedMethod(username);
+      const lookup = stubGroupsCommand((run, callback) => {
+        setTimeout(() => run(callback), 1200);
       });
       try {
         await get_p('/site/a.txt');
@@ -240,7 +255,7 @@ describe('files served by a server running as root (Linux, as root)', function()
 
     it('looks the user up again when the configuration is loaded', async function() {
       fs.writeFileSync(path.join(site, 'a.txt'), 'a\n');
-      const lookup = sinon.spy(userDb, 'getGroupIds_p');
+      const lookup = stubGroupsCommand();
       try {
         await get_p('/site/a.txt');
         await handle.reload_p();
@@ -260,8 +275,10 @@ describe('files served by a server running as root (Linux, as root)', function()
       fs.chmodSync(file, 0o640);
       let isMember = true;
       let later = 0;
-      const lookup = sinon.stub(userDb, 'getGroupIds_p').callsFake(async username =>
-        (await lookup.wrappedMethod(username)).concat(isMember ? group : []));
+      const lookup = stubGroupsCommand((run, callback) => {
+        run((err, stdout, stderr) =>
+          callback(err, isMember ? stdout.trim() + ' ' + group : stdout, stderr));
+      });
       const clock = sinon.stub(performance, 'now').callsFake(() => now() + later);
       try {
         assert.strictEqual((await get_p('/site/a.txt'))[0].status, 200);
@@ -388,7 +405,7 @@ describe('files served by a server running as root (Linux, as root)', function()
         assert.match((await source_p(name)).body, /^app at /, name);
 
       // The user is looked up once for all requests to an app behind a link.
-      const lookup = sinon.spy(userDb, 'getGroupIds_p');
+      const lookup = stubGroupsCommand();
       const clock = sinon.stub(performance, 'now').callsFake(
         () => clock.wrappedMethod.call(performance) + 3600 * 1000);
       try {

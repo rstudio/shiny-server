@@ -12,6 +12,12 @@ shiny-server 1.5.28
   the same time is unsupported (package upgrades, which stop the old service
   first, are unaffected).
 
+* Shiny Server now remembers accounts and their groups for up to a minute, so a
+  change to them, such as to who is in a `members_of` group, can take that long
+  to apply. If someone opens the page of an account just before you create it, the
+  page can keep getting a 404 for up to 10 seconds. To apply a change at once,
+  reload or restart Shiny Server.
+
 * If Shiny Server can't make a new folder in `bookmark_state_dir` belong to the
   user that the app runs as, the app now doesn't start, and the server log says
   why. Previously the app started, but couldn't save bookmarks. If you see this

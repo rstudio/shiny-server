@@ -307,7 +307,7 @@ may only read from it what the user could.** `UserDirsRouter` passes the
 username to the `DirectoryRouter` as `readFilesAs`, which routes every file
 read, listing and static response through `lib/core/read-as-user.ts`. The
 `FileUser` (uid, gid, groups) is looked up lazily by `$fileUser_p`, and kept for a
-minute by `rememberFileUser`, only when something is about to be read: the lookup runs two commands and, with LDAP, is
+minute by `user-db.js`, only when something is about to be read: the lookup runs two commands and, with LDAP, is
 a network call, so app and websocket traffic must not wait on it or fail with
 it. It also marks the per-request settings clone with
 `settings.readFilesAs = username`, so code that only sees the `AppSpec` acts as

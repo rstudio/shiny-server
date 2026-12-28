@@ -90,50 +90,22 @@ export async function lookupFileUser(username: string): Promise<FileUser | null>
   return { name: username, uid: pw.uid, gid: pw.gid, groups };
 }
 
-interface Remembered {
-  user: Promise<FileUser>;
-  /** Until when to use it. */
-  expires: number;
-}
-
-// By username. Only accounts that exist, or that run_as names, get in here.
-const remembered = new Map<string, Remembered>();
-
 /**
- * Like lookupFileUser, but rejects if there is no such user, and remembers the
- * answer for a minute. For serving files: a lookup starts two commands, and is
- * a network call where users come from LDAP.
+ * Like lookupFileUser, but rejects if there is no such user. For serving files.
  *
- * So a change to the user's groups takes up to a minute to apply, or until the
- * configuration is loaded. Changes to a file's permissions always apply at once,
- * as the kernel checks them each time. A failure is remembered for a second.
+ * lib/core/user-db.js keeps the answer for a minute. So a change to the user's
+ * groups takes up to a minute to apply, or until the configuration is loaded.
+ * Changes to a file's permissions always apply at once, as the kernel checks
+ * them each time.
  */
-export function rememberFileUser(username: string): Promise<FileUser> {
-  const known = remembered.get(username);
-  if (known && performance.now() < known.expires) return known.user;
-
-  const user = lookupFileUser(username).then((found) => {
-    if (found) return found;
-    const missing: NodeJS.ErrnoException = new Error(
-      `No such user: ${username}`
-    );
-    missing.code = "ENOUSER";
-    throw missing;
-  });
-  const entry = { user, expires: Infinity };
-  remembered.set(username, entry);
-  // The time starts when the lookup is done, as that may take a while.
-  user.then(
-    () => (entry.expires = performance.now() + 60 * 1000),
-    () => (entry.expires = performance.now() + 1000)
+export async function requireFileUser(username: string): Promise<FileUser> {
+  const user = await lookupFileUser(username);
+  if (user) return user;
+  const missing: NodeJS.ErrnoException = new Error(
+    `No such user: ${username}`
   );
-  return user;
-}
-
-/** Makes rememberFileUser look everyone up again. */
-export function forgetFileUsers(): void {
-  remembered.clear();
-  userDb.forget();
+  missing.code = "ENOUSER";
+  throw missing;
 }
 
 /**
@@ -189,7 +161,7 @@ export async function readFileAsUsername(
   username: string,
   filePath: string
 ): Promise<Buffer> {
-  return readFileAsUser(await rememberFileUser(username), filePath);
+  return readFileAsUser(await requireFileUser(username), filePath);
 }
 
 /**

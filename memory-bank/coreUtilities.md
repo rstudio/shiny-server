@@ -197,7 +197,7 @@ Command-backed user/group database: `getCurrentUser()` (`os.userInfo()`),
 macOS, resolved from fixed system paths with argument arrays — NSS/Directory
 Service aware, never shell-interpolated, never `/etc/passwd` parsing. "Not
 found" is `null`; operational failures throw. Request-path lookups are cached
-(5s positive / 1s negative TTL, bounded, concurrent lookups coalesced), and
+(a minute if found, 10s if not, bounded, concurrent lookups coalesced), and
 the current effective user is fast-pathed through `os.userInfo()`. See
 `nativePrivileges.md`.
 

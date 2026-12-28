@@ -78,9 +78,12 @@ Contract details worth knowing:
   `os.userInfo()` and runs no external command; the normal non-root dev/test
   path therefore never spawns anything.
 - `user_dirs` does these lookups on the request path, so positive results are
-  cached for 5s and negative ones for 1s (bounded, oldest-evicted, concurrent
-  lookups coalesced). The positive TTL bounds the access-control revocation
-  delay, comparable to what NSS/Directory Service cache anyway.
+  cached for a minute and negative ones for 10s (bounded, concurrent lookups
+  coalesced; when full, missing names are evicted first, since anyone can ask
+  for any number of them). Failures aren't cached. This is the only account
+  cache, so that the times don't add up. It bounds how long a change to
+  `members_of` membership takes to apply; a reload applies it at once
+  (`createRouter_p` calls `userDb.forget`).
 - At most 16 async lookup commands run at once; later ones wait their turn,
   for up to 10 seconds, and then reject.
   With `user_dirs`, anyone can ask for any number of different names.
@@ -289,11 +292,11 @@ as root here, so a publisher can learn whether a root-only folder holds an app.
 A folder's URL needs only permission to enter the folder, so one with mode 711
 serves its `index.html`, but no listing. That goes for home directories too.
 
-`rememberFileUser` keeps a user's uid and groups for a minute, for these files and
-for home directories, because the lookup runs two commands. So a change to the
-groups takes that long to apply; a reload or restart applies it at once
-(`createRouter_p` calls `forgetFileUsers`). Launching an app always looks the user
-up again. File permissions are never
+`user-db.js` keeps a user's uid and groups for a minute, for these files, for home
+directories and for launching apps, because the lookup runs two commands. So a
+change to the groups takes that long to apply; a reload or restart applies it at
+once. (The app process itself gets its groups from `su`, which always asks the
+system.) File permissions are never
 remembered: the kernel checks them on every open. Apps that are already running
 keep their old groups until they exit, whatever the server does.
 
