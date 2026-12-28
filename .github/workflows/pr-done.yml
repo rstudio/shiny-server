@@ -21,6 +21,6 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
           # Other checks can show up some seconds after this one starts. Jenkins
           # has taken up to 20.
-          delay: 30s
-          interval: 30s
+          delay: 60s
+          interval: 10s
           timeout: 3600s
