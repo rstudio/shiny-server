@@ -106,8 +106,8 @@ jobs:
             sleep 0.5
           done
           grep -i "shiny server" page.html || (cat server.log; exit 1)
-          # Its name in `ps`, which the init scripts look for.
-          test "$(cat /proc/$server/comm)" = shiny-server
+          # The process we started is now the bundled Node.js itself.
+          test "$(readlink /proc/$server/exe)" = /opt/shiny-server/ext/node/bin/shiny-server
           kill "$server"
           wait "$server" || true
 

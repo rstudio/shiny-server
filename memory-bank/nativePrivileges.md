@@ -110,8 +110,10 @@ bit, and the systemd unit runs as root by omission (no `User=`).
 - It uses `exec`, so the process keeps its pid. systemd's `Type=simple` /
   `$MAINPID` and the pidfile must agree.
 - `ext/node/bin/shiny-server` is a copy of `node`, made by
-  `external/node/install-node.sh`, so that `ps` shows `shiny-server`. The init
-  scripts find the server by that name.
+  `external/node/install-node.sh`, so that the command line in `ps` shows `shiny-server`. The
+  short process name (`/proc/<pid>/comm`) is `MainThread`: Node 24 sets it. So
+  `pgrep shiny-server` (Upstart) and `start-stop-daemon --name shiny-server`
+  (Debian SysV) in the old init scripts don't match it. systemd doesn't need it.
 
 Covered by `test/launcher.js`.
 

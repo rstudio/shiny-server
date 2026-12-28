@@ -55,9 +55,8 @@ the .deb in a container without a compiler, installs it, and gets a page from it
 `lib/main.js`; see "The launcher" in `nativePrivileges.md`. It resolves its own
 real path, so the `/usr/bin/shiny-server` symlink created by postinst works.
 `ext/node/bin/shiny-server` is a **copy of the node binary under a different
-name** (`external/node/install-node.sh:61`), so that the daemon shows up as
-`shiny-server` in `ps`/`pgrep`, which the Upstart `post-start` health check
-depends on (`config/upstart/shiny-server.conf:16`).
+name** (`external/node/install-node.sh:61`), so that the command line in `ps`
+shows `shiny-server`. Its short process name is `MainThread`, which Node 24 sets.
 
 ## The vendored Node runtime
 

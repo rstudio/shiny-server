@@ -228,17 +228,16 @@ describe('paths that go through an app-writable folder (Linux, as root)', functi
 
     // Swaps the symlink around the moment it is read.
     async function appendWithSwap(link, before, after) {
-      const real = rootPath.__get__('fs');
       const swap = function(target) {
         asApp('fs.unlinkSync(process.argv[1])', link);
         plantSymlink(target, link);
       };
       let swaps = 0;
-      rootPath.__set__('fs', Object.assign({}, real, {
+      rootPath.__set__('fs', Object.assign({}, fs, {
         readlinkSync: function(p) {
           swaps++;
           swap(before);
-          const text = real.readlinkSync(p);
+          const text = fs.readlinkSync(p);
           swap(after);
           return text;
         }
