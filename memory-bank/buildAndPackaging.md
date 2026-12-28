@@ -50,7 +50,8 @@ piece of C++, `src/posix.cc`, comes ready-built in `lib/native`: run
 `tools/build-native.sh` after changing it, and commit the result. That script
 downloads a fixed version of Zig, whose C++ compiler makes the same files on any
 machine, for x64 and arm64 and for glibc 2.28 (what the bundled Node needs). The
-`native` CI job builds them again and compares. CMake
+`native` CI job builds them again and compares. On other Linux machines,
+`npm install` compiles it (`tools/compile-native.js`). CMake
 is used only as a **staging and packaging engine**. The `package` CI job builds
 the .deb in a container without a compiler, installs it, and gets a page from it.
 

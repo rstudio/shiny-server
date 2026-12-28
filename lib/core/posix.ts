@@ -13,14 +13,17 @@
 
 
 /**
- * File operations with another user's permissions, which Node can't do itself.
- * The C++ in src/posix.cc does them, each on a private thread that has only that
- * user's permissions. It comes ready-built in lib/native; tools/build-native.sh
- * makes it.
+ * What Node can't do itself: file operations with another user's permissions,
+ * and reading a symlink that is already open. The C++ in src/posix.cc does them.
+ * It gives each file operation a private thread that has only that user's
+ * permissions.
+ *
+ * It comes ready-built in lib/native, made by tools/build-native.sh. Where that
+ * doesn't work, `npm install` compiles it (tools/compile-native.js).
  *
  * Only Linux has permissions per thread, so elsewhere these functions are
- * undefined. Use them through read-as-user.ts and user-log.ts, which have a
- * fallback for development on macOS.
+ * undefined. Use them through read-as-user.ts, user-log.ts and root-path.ts,
+ * which have a fallback for development on macOS.
  */
 
 import * as path from "path";
@@ -39,6 +42,8 @@ interface Native {
     mode: number,
     callback: (error: number, fd: number) => void
   ): void;
+  /** Returns an errno value if it fails. */
+  readlinkFd(fd: number): string | number;
 }
 
 // The numbers are also in src/posix.cc.
@@ -53,21 +58,37 @@ const OPERATIONS = {
 const native = process.platform === "linux" ? loadNative() : undefined;
 
 function loadNative(): Native {
-  const file = path.join(
-    __dirname,
-    `../native/posix-linux-${process.arch}.node`
-  );
-  try {
-    return require(file);
-  } catch (err) {
-    throw new Error(
-      `Could not load ${file}: ${(err as Error).message}. Fix: use a 64-bit ` +
-        "Intel or ARM Linux with glibc, or add this platform to " +
-        "tools/build-native.sh and run it.",
-      { cause: err }
-    );
+  const folder = path.join(__dirname, "../native");
+  const readyBuilt = `posix-linux-${process.arch}.node`;
+  const errors: string[] = [];
+  // The second one is for machines where no ready-built file works.
+  for (const file of [readyBuilt, "posix-compiled-here.node"]) {
+    try {
+      return require(path.join(folder, file));
+    } catch (err) {
+      errors.push((err as Error).message.split("\n")[0]);
+    }
   }
+  throw new Error(
+    "Could not load the native part of Shiny Server. Fix: run `node " +
+      `${path.join(__dirname, "../../tools/compile-native.js")}\`, which needs ` +
+      `a C++ compiler. (${errors.join("; ")})`
+  );
 }
+
+/**
+ * Returns what a symlink says, given a descriptor of the symlink itself (opened
+ * with O_PATH | O_NOFOLLOW). Node can only read a symlink by path, and then it
+ * could be another one by now.
+ */
+export const readlinkFd =
+  native &&
+  ((fd: number): string => {
+    if (!isUint32(fd)) throw new TypeError("Invalid arguments for readlinkFd");
+    const target = native.readlinkFd(fd);
+    if (typeof target === "number") throw systemError(target, "readlinkFd");
+    return target;
+  });
 
 /**
  * Opens `path` read-only. Calls back with (err, fd). With `directory`, accepts
@@ -197,18 +218,18 @@ function isId(value: unknown): boolean {
 function systemError(
   error: number,
   operation: string,
-  path: string
+  path?: string
 ): NodeJS.ErrnoException {
   const [code, message] = getSystemErrorMap().get(-error) ?? [
     `E${error}`,
     "unknown error",
   ];
   const err: NodeJS.ErrnoException = new Error(
-    `${code}: ${message}, ${operation} '${path}'`
+    `${code}: ${message}, ${operation}` + (path === undefined ? "" : ` '${path}'`)
   );
   err.errno = -error;
   err.code = code;
   err.syscall = operation;
-  err.path = path;
+  if (path !== undefined) err.path = path;
   return err;
 }

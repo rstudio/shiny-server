@@ -11,7 +11,8 @@
  *
  */
 
-// One thing Node can't do: a file operation with another user's permissions.
+// What Node can't do: file operations with another user's permissions, and
+// reading a symlink that is already open.
 // lib/core/posix.ts is the only caller. It checks the arguments and makes the
 // errors, so that there is as little as possible to do here.
 //
@@ -356,6 +357,30 @@ namespace {
     }
   }
 
+  // readlinkFd(fd)
+  //   Returns what a symlink says, or an errno value. Described in posix.ts.
+  napi_value ReadlinkFd(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value fdValue, result = NULL;
+    int32_t fd;
+    if (napi_get_cb_info(env, info, &argc, &fdValue, NULL, NULL) != napi_ok ||
+        argc != 1 || napi_get_value_int32(env, fdValue, &fd) != napi_ok) {
+      napi_throw_type_error(env, NULL, "Invalid arguments for readlinkFd");
+      return NULL;
+    }
+
+    char target[PATH_MAX];
+    ssize_t length = readlinkat(fd, "", target, sizeof(target));
+    if (length == -1)
+      napi_create_int32(env, errno, &result);
+    else if ((size_t) length == sizeof(target))
+      // It may have been cut short.
+      napi_create_int32(env, ENAMETOOLONG, &result);
+    else
+      napi_create_string_utf8(env, target, length, &result);
+    return result;
+  }
+
   napi_value AsUser(napi_env env, napi_callback_info info) {
     size_t argc = 8;
     napi_value argv[8];
@@ -416,10 +441,13 @@ namespace {
 }
 
 NAPI_MODULE_INIT() {
-  napi_value asUser;
+  napi_value asUser, readlinkFd;
   if (napi_create_function(env, "asUser", NAPI_AUTO_LENGTH, AsUser, NULL,
                            &asUser) != napi_ok ||
-      napi_set_named_property(env, exports, "asUser", asUser) != napi_ok)
+      napi_set_named_property(env, exports, "asUser", asUser) != napi_ok ||
+      napi_create_function(env, "readlinkFd", NAPI_AUTO_LENGTH, ReadlinkFd,
+                           NULL, &readlinkFd) != napi_ok ||
+      napi_set_named_property(env, exports, "readlinkFd", readlinkFd) != napi_ok)
     return NULL;
   return exports;
 }

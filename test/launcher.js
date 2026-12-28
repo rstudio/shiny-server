@@ -68,7 +68,7 @@ describe('bin/shiny-server', function() {
 });
 
 describe('installing the dependencies', function() {
-  it('compiles nothing', function() {
+  it('compiles no dependency', function() {
     // npm builds a package that has a binding.gyp, even without a script.
     assert.ok(!fs.existsSync(path.join(project, 'binding.gyp')));
     const packages = require('../npm-shrinkwrap.json').packages;

@@ -10,6 +10,7 @@
     "dev": "SHINY_LOG_STDERR=1 nodemon --ignore dev/bookmarks --ignore dev/log --ignore dev/sockets --ignore node_modules --ignore .git -e js,ts,json,conf,R,py ./lib/main.js -- dev/shiny-server.conf",
     "test": "mocha test test/integration",
     "build": "tsc",
+    "install": "node tools/compile-native.js",
     "test:unit": "mocha test",
     "test:integration": "mocha test/integration",
     "test:r": "mocha test/integration-r",

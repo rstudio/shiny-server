@@ -1,13 +1,14 @@
 ---
 title: Native Component And The Privilege Model
-description: How a server that stays root acts as other accounts — the one piece of C++ (src/posix.cc, wrapped by lib/core/posix.ts and committed ready-built in lib/native by tools/build-native.sh), which does one file operation with a user's permissions on a private thread, for home directories, site_dir and app_dir; root-path.ts, which opens the access log, log_dir and bookmark_state_dir and refuses symlinks in folders an app can write to; command-backed account lookups (lib/core/user-db.js: getent/id/dscacheutil); BSD descriptor locking for the pidfile via a short-lived flock/lockf helper (lib/core/pidfile.js); the bin/shiny-server launcher script; and the privilege model: server stays root, workers drop to `run_as` by shelling out to `su`, supplementary groups, root-vs-non-root config validation, macOS/dev vs Linux. Read before touching user switching, `run_as`, log-file ownership, `members_of`, the pidfile lock, reading files in users' home directories, site_dir or app_dir, or anything under src/.
+description: How a server that stays root acts as other accounts — the one piece of C++ (src/posix.cc, wrapped by lib/core/posix.ts and committed ready-built in lib/native by tools/build-native.sh), which does one file operation with a user's permissions on a private thread, for home directories, site_dir and app_dir, and reads open symlinks; tools/compile-native.js, which compiles it where no ready-built file works; root-path.ts, which opens the access log, log_dir and bookmark_state_dir and refuses symlinks an app could have made; command-backed account lookups (lib/core/user-db.js: getent/id/dscacheutil); BSD descriptor locking for the pidfile via a short-lived flock/lockf helper (lib/core/pidfile.js); the bin/shiny-server launcher script; and the privilege model: server stays root, workers drop to `run_as` by shelling out to `su`, supplementary groups, root-vs-non-root config validation, macOS/dev vs Linux. Read before touching user switching, `run_as`, log-file ownership, `members_of`, the pidfile lock, reading files in users' home directories, site_dir or app_dir, or anything under src/.
 ---
 
 # Native Component And The Privilege Model
 
 `src/posix.cc` is the only C++. It does file operations with another user's
-permissions, which Node can't: Node can only switch the whole process, and can't
-receive an open file from another process. Apps get their account from `su`.
+permissions, and reads symlinks that are already open. Node can't do either: it
+can only switch the whole process, can't receive an open file from another
+process, and reads a symlink only by path. Apps get their account from `su`.
 
 Other jobs that need the system are done without C++:
 
@@ -19,23 +20,24 @@ Other jobs that need the system are done without C++:
 
 ## The C++ addon
 
-`src/posix.cc` has one function, `asUser`. `lib/core/posix.ts` checks the
-arguments, makes the errors, and exports it as these functions, on Linux only:
+`src/posix.cc` has two functions, `asUser` and `readlinkFd`. `lib/core/posix.ts`
+checks the arguments, makes the errors, and exports these, on Linux only:
 
 | Function | Used for |
 |---|---|
 | `openAsUser` | opening files in a `user_dirs`/`user_apps` home directory with that user's permissions, and in a `site_dir`/`app_dir` with the `run_as` account's, via `lib/core/read-as-user.ts` |
 | `findAsUser` | like `openAsUser`, but with `O_PATH`: the user must be able to reach the file, not read it. `stat` as the `run_as` account, for the `python` setting (`statAsUser` in `lib/core/read-as-user.ts`), and checking that the user may enter a folder (`checkDirectoryAsUser`) |
 | `createFileAsUser`, `mkdirAsUser`, `unlinkAsUser` | creating and deleting app logs in `~/ShinyApps/log` as the home directory's owner, via `lib/core/user-log.ts` |
+| `readlinkFd` | reading a symlink held open, via `lib/core/root-path.ts` |
 
 See "Reading files in a user's home directory" below for how they work.
 
-It is **committed ready-built** in `lib/native`, for x64 and arm64, so nobody who
-installs Shiny Server compiles anything. After changing it, run
+It is **committed ready-built** in `lib/native`, for x64 and arm64 with glibc. After changing it, run
 `tools/build-native.sh` and commit the result; the `native` CI job builds it again
 and compares. It uses only Node-API, so one file works with every Node version.
-On another kind of machine the server doesn't start, and the error says how to add
-it. On macOS it isn't loaded.
+On other Linux machines (other processors, or Alpine), `npm install` runs
+`tools/compile-native.js`, which compiles `lib/native/posix-compiled-here.node`.
+That file is used only if no ready-built one loads. On macOS nothing is loaded.
 
 ## Account lookups — `lib/core/user-db.js`
 
