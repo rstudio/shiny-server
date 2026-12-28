@@ -270,17 +270,15 @@ copies that diverge only in target platforms and publishing:
 
 - Parallel Docker containers built from `docker/jenkins/Dockerfile.<os>`:
   `ubuntu-20.04` + `centos8` public (`Jenkinsfile:80-83`), `ubuntu-18.04` +
-  `centos7` internal (`Jenkinsfile.internal:108-111`). x86_64 only — **there is
-  no ARM64 CI**, despite `install-node.sh` supporting it and NEWS claiming
-  ARM64 source builds work.
+  `centos7` internal (`Jenkinsfile.internal:108-111`). x86_64 only:
+  **no ARM64 package is built.** On ARM64, GitHub Actions runs just the
+  root-only tests (`.github/workflows/ci.yml`).
 - Workspace wiped and `git clean -ffdx`ed every run (`Jenkinsfile:12-16`);
   nothing is incremental. Stages: `make-package-jenkins.sh` → mocha via
   `./bin/node` → `tools/preflight.sh` (license + upstream-merge checks) →
   upload.
-- `packaging/make-package-jenkins.sh:9-14` wraps the build in `scl enable
-  devtoolset-11` when available, for old EL toolchains. Crucially it then
-  fails the build if `git diff --stat` is non-empty
-  (`packaging/make-package-jenkins.sh:16-20`) — because **the `tsc` output
+- `packaging/make-package-jenkins.sh` runs `make-package.sh`, and then
+  fails the build if `git diff --stat` is non-empty — because **the `tsc` output
   `.js` files are checked in** next to their `.ts` sources, and a build that
   regenerates them differently means someone forgot to commit.
 - Public job uploads the package plus `VERSION` to S3 and calls
