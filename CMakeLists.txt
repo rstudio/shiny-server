@@ -10,10 +10,8 @@ else()
 endif()
 
 # Extract the shiny-server version number from package.json
-execute_process(COMMAND sed -n "s/\\s*\"version\": \"\\(.*\\)\",\\s*/\\1/p"
-                INPUT_FILE "${CMAKE_CURRENT_SOURCE_DIR}/package.json"
-                OUTPUT_VARIABLE NPM_PACKAGE_VERSION
-                OUTPUT_STRIP_TRAILING_WHITESPACE)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/package.json" PACKAGE_JSON)
+string(JSON NPM_PACKAGE_VERSION GET "${PACKAGE_JSON}" version)
 # Parse major, minor, and patch values from NPM_PACKAGE_VERSION
 STRING(REGEX REPLACE "([0-9]+)\\.([0-9]+)\\.([0-9]+)"
        "\\1" CPACK_PACKAGE_VERSION_MAJOR ${NPM_PACKAGE_VERSION})
