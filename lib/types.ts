@@ -40,7 +40,7 @@ export interface Router {
    * router sent the response itself; or to something falsy if the request isn't
    * for this router. Without `res`, as for SockJS, it must not respond.
    */
-  getAppSpec_p(req: Request, res?: Response): PromiseLike<any>;
+  getAppSpec_p(req: Request, res?: Response): Promise<any>;
 }
 
 /** How this process connects to its workers. */

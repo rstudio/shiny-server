@@ -345,26 +345,6 @@ describe('qutil.serialized', function() {
   });
 });
 
-describe('qutil.wrap', function() {
-  it('resolves with the function result', function() {
-    return qutil.wrap(function(a, b) { return a + b; })(2, 3)
-    .then(function(result) { assert.strictEqual(result, 5); });
-  });
-
-  it('converts a synchronous throw into a rejection', function() {
-    return qutil.wrap(function() { throw new Error('nope'); })()
-    .then(
-      function() { throw new Error('should have rejected'); },
-      function(err) { assert.strictEqual(err.message, 'nope'); }
-    );
-  });
-
-  it('preserves `this`', function() {
-    var obj = {name: 'obj', go: qutil.wrap(function() { return this.name; })};
-    return obj.go().then(function(name) { assert.strictEqual(name, 'obj'); });
-  });
-});
-
 describe('promise.eat()', function() {
   it('swallows a rejection so it never becomes an unhandled error', function() {
     // Installed on Q.makePromise.prototype by requiring qutil. Modules under

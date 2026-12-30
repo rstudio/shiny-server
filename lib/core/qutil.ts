@@ -83,15 +83,6 @@ export async function forEachPromise_p<T, R>(array: ArrayLike<T>,
 }
 
 /**
- * Pass in a synchronous function, returns a promise-returning version
- */
-export function wrap<A extends any[], T>(func: (...args: A) => T | PromiseLike<T>) {
-  return async function(this: any, ...args: A): Promise<T> {
-    return func.apply(this, args);
-  }
-}
-
-/**
  * Pass in a collection and a promise-returning function, and map_p will
  * do a sequential map operation and resolve to the results.
  */

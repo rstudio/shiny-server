@@ -34,30 +34,23 @@ class LocalConfigRouter {
     this.$appConfig = new AppConfig(eventBus);
   }
 
-  getAppSpec_p(req: Request, res?: Response) {
-    var self = this;
-    return this.$router.getAppSpec_p(req, res)
-    .then(function(appSpec: AppSpec) {
-      if (appSpec && typeof(appSpec) === 'object' && self.$allowAppOverride) {
-  			// Supplement the global appSpec with a local one, if it exists.
-  			return self.$appConfig.readConfig_p(appSpec)
-  			.then(function(config: any){
-          if (config){
-            // parse the global config
-  			    var appSettings = configRouterUtil.parseApplication({}, config);
-            // Merge the global config with this app's local conf, if it exists.
-            appSpec = self.$appConfig.addLocalConfig(appSpec,
-  			       appSettings);
-  			  }
-  			  return (appSpec);
-  			})
-        .fail(function(err: any){
-          throw new Error("Invalid local app configuration file: " + err);
-        });
-      } else {
+  async getAppSpec_p(req: Request, res?: Response) {
+    var appSpec: AppSpec = await this.$router.getAppSpec_p(req, res);
+    if (!appSpec || typeof(appSpec) !== 'object' || !this.$allowAppOverride)
+      return appSpec;
+
+    // Supplement the global appSpec with a local one, if it exists.
+    try {
+      var config = await this.$appConfig.readConfig_p(appSpec);
+      if (!config)
         return appSpec;
-      }
-    });
+      // parse the global config
+      var appSettings = configRouterUtil.parseApplication({}, config);
+      // Merge the global config with this app's local conf, if it exists.
+      return this.$appConfig.addLocalConfig(appSpec, appSettings);
+    } catch(err) {
+      throw new Error("Invalid local app configuration file: " + err);
+    }
   }
 
   /**

@@ -12,7 +12,6 @@
  */
 
 var SquashRunAsRouter = require('../dist/router/squash-run-as-router.js');
-var Q = require('q');
 var should = require('should');
 
 /**
@@ -20,7 +19,7 @@ var should = require('should');
  **/
 function constructRouter(runas){
   var router = new SquashRunAsRouter({getAppSpec_p : function(){ 
-    return Q({runAs: runas});
+    return Promise.resolve({runAs: runas});
   }});
   return router;
 }

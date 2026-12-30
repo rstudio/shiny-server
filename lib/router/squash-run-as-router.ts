@@ -34,16 +34,14 @@ class SquashRouter {
     this.$router = router;
   }
 
-  getAppSpec_p(req: Request, res?: Response) {
-    return this.$router.getAppSpec_p(req, res)
-    .then(function(appSpec: AppSpec) {
-      if (appSpec && typeof(appSpec) === 'object' && 
-          appSpec.runAs && _.isArray(appSpec.runAs)) {
-        appSpec.runAs = permissions.pickRunAs(appSpec.runAs);
-      }
+  async getAppSpec_p(req: Request, res?: Response) {
+    var appSpec: AppSpec = await this.$router.getAppSpec_p(req, res);
+    if (appSpec && typeof(appSpec) === 'object' && 
+        appSpec.runAs && _.isArray(appSpec.runAs)) {
+      appSpec.runAs = permissions.pickRunAs(appSpec.runAs);
+    }
 
-      return appSpec;      
-    });
+    return appSpec;      
   }
 }
 
