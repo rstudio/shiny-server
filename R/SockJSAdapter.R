@@ -45,6 +45,10 @@ local({
     disableProtocols <- paste('"', disableProtocols, '"', sep = '', collapse = ',')
   }
   reconnect <- if (identical("true", tolower(input$reconnect))) "true" else "false"
+  # Only sent if reconnect_timeout is set; otherwise the browser has a default.
+  # sprintf(), because paste0(1e5) is "1e+05".
+  reconnectTimeout <- if (is.null(input$reconnectTimeout)) "" else
+    sprintf("reconnectTimeout:%.0f,", input$reconnectTimeout)
   options(shiny.sanitize.errors = identical("true", tolower(input$sanitizeErrors)))
 
   # Top-level bookmarking directory (for all users)
@@ -217,8 +221,8 @@ local({
       tags$script(src='__assets__/sockjs.min.js'),
       tags$script(src='__assets__/shiny-server-client.min.js'),
       tags$script(
-        sprintf("preShinyInit({reconnect:%s,disableProtocols:[%s],token:true});",
-          reconnect, disableProtocols
+        sprintf("preShinyInit({reconnect:%s,%sdisableProtocols:[%s],token:true});",
+          reconnect, reconnectTimeout, disableProtocols
         )
       ),
       tags$link(rel='stylesheet', type='text/css', href='__assets__/shiny-server.css'),

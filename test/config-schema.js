@@ -105,6 +105,11 @@ describe('config schema', function() {
       assertRejects('thing 1.5 on 1.0 x;', SCHEMA, /not a valid Integer/);
     });
 
+    it('names the directive and its position when a type is wrong', function() {
+      assertRejects('\n thing 1.5 on 1.0 x;', SCHEMA,
+        /^thing: "1\.5" is not a valid Integer value \(\/tmp\/test\.conf:2:2\)$/);
+    });
+
     it('rejects a non-Float', function() {
       assertRejects('thing 1 on . x;', SCHEMA, /not a valid Float/);
     });

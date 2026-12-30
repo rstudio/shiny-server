@@ -331,8 +331,10 @@ Two consequences worth internalizing:
 - **In-flight SockJS sessions are orphaned by the new SockJS server.** Already-
   upgraded WebSockets keep working (they're piped sockets held by the old
   server object), but polling transports and robust-reconnect ids are unknown to
-  the replacement server, so clients will be forced to reconnect. *Inferred from
-  the code shape; not verified empirically.*
+  the replacement server, so clients will be forced to reconnect. A robust session
+  can't be resumed after a reload, whatever `reconnect_timeout` says; verified by
+  `test/integration/reconnect-timeout.js`. *The part about polling is inferred
+  from the code shape, not verified.*
 
 **Shutdown.** `gracefulShutdown` (`lib/main.js`) sets
 `shutdown.shuttingDown = true` — read by `lib/proxy/sockjs.js:215,225` so that

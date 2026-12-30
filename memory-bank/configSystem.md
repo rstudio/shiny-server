@@ -227,7 +227,11 @@ independent filters make the overlay safe:
    etc. (`test/app-config.js:97` asserts `logDir` is dropped.) `bookmarkStateDir`
    is additionally stripped from the whitelisted `appDefaults`, so a
    `.shiny_app.conf` can't relocate bookmark storage to a path root would then
-   create and `chown`. `readConfig_p` logs a warning when a file sets it.
+   create and `chown`. `reconnect_timeout` can't be overridden either, but by another
+   route: `parseApplication` only reads it when `provideDefaults` is true, i.e. from
+   the server's config. The server-side window is global, so an app that changed its
+   own would only make its page disagree with the server. `readConfig_p` logs a
+   warning when a file sets either one.
 
    `'frame_options'` in that whitelist is **dead**: `parseApplication` emits
    `settings.appDefaults.frameOptions`, never a top-level `frame_options` key.
@@ -286,9 +290,8 @@ Unterminated directive; did you leave off a semicolon? (x.conf:1:1)
 Unexpected } character (did you leave a semicolon off the previous directive?) (x.conf:1:8)
 ```
 
-**Gap:** type-coercion failures are thrown from `param.convert` inside
-`$validateAndTransformArgs` and are *not* wrapped by `throwForNode`, so they carry
-no position: `listen abc;` yields bare `"abc" is not a valid Integer value`.
+Type-coercion failures name the directive too, since the value alone says little:
+`listen: "abc" is not a valid Integer value (x.conf:1:1)`.
 
 At startup, `lib/server-init.js` logs `Error loading config: <message>` and
 `process.exit(1)`. On `SIGHUP` reload (`lib/main.js`) a config error is

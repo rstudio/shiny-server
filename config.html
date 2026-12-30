@@ -1069,7 +1069,7 @@
         </li>
         <li>
           <h3 class="code"><a name="reconnect"></a>reconnect</h3>
-          <p class="desc">When a user's connection to the server is interrupted, Shiny Server will offer them a dialog that allows them to reconnect to their existing Shiny session for 15 seconds. This implies that the server will keep the Shiny session active on the server for an extra 15 seconds after a user disconnects in case they reconnect. After the 15 seconds, the user's session will be reaped and they will be notified and offered an opportunity to refresh the page. If this setting is false, the server will immediately reap the session of any user who is disconnected.</p>
+          <p class="desc">When a user's connection to the server is interrupted, Shiny Server will offer them a dialog that allows them to reconnect to their existing Shiny session for a limited time: 15 seconds, or the time set with <a class="code" href="#reconnect_timeout">reconnect_timeout</a>. This implies that the server will keep the Shiny session active on the server for that much longer after a user disconnects in case they reconnect. After that time, the user's session will be reaped and they will be notified and offered an opportunity to refresh the page. If this setting is false, the server will immediately reap the session of any user who is disconnected.</p>
             <table class="params">
               <colgroup>
                 <col style="width: 105px"></col>
@@ -1096,6 +1096,38 @@
 
           <p>
             <label>Applies to:</label> Top-level, <code><a href="#server">server</a></code>, <code><a href="#location">location</a></code><br/>
+            <label>Inheritable:</label> Yes<br/>
+          </p>
+        </li>
+        <li>
+          <h3 class="code"><a name="reconnect_timeout"></a>reconnect_timeout</h3>
+          <p class="desc">How long a user whose connection was interrupted can get back into the same Shiny session. For this long, the browser keeps trying to reconnect, and the server keeps the session. Each starts counting when it notices the interruption. Defaults to 15 seconds. A longer time helps users on poor networks, but it has a cost: the server can't tell a lost connection from a user who closed the page, so the sessions of users who left also stay open for this long. They keep using memory, they count toward the <a class="code" href="#simple_scheduler">simple_scheduler</a> limit, and <a class="code" href="#app_idle_timeout">app_idle_timeout</a> only starts after the last one ends. Shiny Server also holds in its own memory, with no limit, everything that an application sends to a user who is away, so be careful with a long time if applications update often. Reloading the configuration ends the chance to get back into sessions that are already open. This setting is for the whole server, so it can't be set for one <a class="code" href="#server">server</a> or <a class="code" href="#location">location</a>, and it is ignored in an application's own <code>.shiny_app.conf</code> file. It works for R Shiny, R Markdown and Python Shiny applications, and has no effect where <a class="code" href="#reconnect">reconnect</a> is <code>false</code>.</p>
+            <table class="params">
+              <colgroup>
+                <col style="width: 105px"></col>
+                <col style="width: 90px"></col>
+                <col style="width: 90px"></col>
+                <col></col>
+                <col style="width: 90px"></col>
+              </colgroup>
+              <tr>
+                <th>Parameter</th>
+                <th>Data type</th>
+                <th>Type</th>
+                <th>Description</th>
+                <th>Default</th>
+              </tr>
+                <tr>
+                  <td>timeout</td>
+                  <td>Integer</td>
+                  <td>required</td>
+                  <td>The number of seconds, from 1 to 2147483. To turn off reconnecting, use <code>reconnect false</code> instead of 0.</td>
+                  <td></td>
+                </tr>
+            </table>
+
+          <p>
+            <label>Applies to:</label> Top-level<br/>
             <label>Inheritable:</label> Yes<br/>
           </p>
         </li>

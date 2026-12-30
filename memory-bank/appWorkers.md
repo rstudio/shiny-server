@@ -165,8 +165,8 @@ world-readable via `ps`, and app dirs/ports/shared secrets shouldn't be.
 `createShinyInput` (`lib/worker/app-worker.ts:560`) builds the `ShinyInput`
 object: `appDir`, `port`, `gaTrackingId`, `sharedSecret`, `shinyServerVersion`,
 `workerId`, `mode`, `pandocPath` (always `<projectRoot>/ext/pandoc`),
-`logFilePath`, `disableProtocols`, `reconnect`, `sanitizeErrors`,
-`bookmarkStateDir`. `test/app-worker.js:341` pins the exact serialized form,
+`logFilePath`, `disableProtocols`, `reconnect`, `reconnectTimeout` (milliseconds;
+left out unless `reconnect_timeout` is set), `sanitizeErrors`, `bookmarkStateDir`. `test/app-worker.js:341` pins the exact serialized form,
 including key order, so changing field order in `createShinyInput` will break the
 test.
 
@@ -210,7 +210,7 @@ header (`python/SockJSAdapter.py:50-80`). Without this, any local user could hit
 the worker's loopback port directly.
 
 Both adapters also inject `sockjs.min.js`, `shiny-server-client.min.js`,
-`preShinyInit({reconnect, disableProtocols})`, the Shiny Server CSS, and any
+`preShinyInit({reconnect, reconnectTimeout?, disableProtocols, token})`, the Shiny Server CSS, and any
 Google Analytics snippet into the `</head>` of HTML responses
 (`R/SockJSAdapter.R:216-255` via `options(shiny.http.response.filter=)`;
 `python/SockJSAdapter.py:83-181` via an ASGI middleware that buffers the body
