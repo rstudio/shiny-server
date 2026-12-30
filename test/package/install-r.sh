@@ -20,6 +20,9 @@ arch="$(uname -m)"
 snapshot=latest
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
+# How R compiles packages, where the compiler of the system is old.
+export R_MAKEVARS_USER="$tmp/Makevars"
+touch "$R_MAKEVARS_USER"
 
 case "$ID-$VERSION_ID" in
   ubuntu-*)
@@ -48,7 +51,11 @@ case "$ID-$VERSION_ID" in
     fi
     dnf install -y --setopt=install_weak_deps=False \
       "https://cdn.posit.co/r/$build/pkgs/R-$R_VERSION-1-1.$arch.rpm"
-    [ "$arch-$major" != aarch64-8 ] || dnf install -y gcc-c++ make libuv-devel
+    if [ "$arch-$major" = aarch64-8 ]; then
+      dnf install -y gcc-c++ make libuv-devel
+      # GCC 8 has C++17's <filesystem> in a library of its own.
+      echo 'SHLIB_LIBADD = -lstdc++fs' > "$R_MAKEVARS_USER"
+    fi
     ;;
   sles-15.7)
     # openSUSE Leap 15 has the same base, and the packages for R that SLES only
@@ -58,7 +65,11 @@ case "$ID-$VERSION_ID" in
     zypper -n --gpg-auto-import-keys refresh
     zypper -n --no-gpg-checks install --no-recommends --allow-unsigned-rpm \
       "https://cdn.posit.co/r/opensuse-156/pkgs/R-$R_VERSION-1-1.$arch.rpm"
-    [ "$arch" != aarch64 ] || zypper -n install gcc-c++ make libuv-devel
+    if [ "$arch" = aarch64 ]; then
+      # The default compiler, GCC 7, has no <filesystem>.
+      zypper -n install gcc13-c++ make libuv-devel
+      printf '%s\n' 'CC = gcc-13' 'CXX = g++-13' 'CXX17 = g++-13' > "$R_MAKEVARS_USER"
+    fi
     repo=opensuse157
     ;;
   *)
