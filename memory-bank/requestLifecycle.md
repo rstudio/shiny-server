@@ -306,7 +306,7 @@ instances; and any `http.Server` whose
 address/port is unchanged (`Server.setAddresses` diffs by
 `http://<host>:<port>` key and only opens/closes the delta,
 `lib/server/server.ts`). Existing connections on a *removed* listener are
-not killed — `$close` only stops accepting. (`test/support/server.js` therefore
+not killed — `$close` only stops accepting. (`test/support/server.ts` therefore
 destroys them by hand at teardown; production deliberately does not.)
 
 `$close` used to have a second, worse problem: `doClose` early-returned for a
@@ -315,7 +315,7 @@ server that had not finished binding, while the caller dropped it from
 holding its port with nobody left to close it. It now waits for the bind to
 settle (`'listening'` or `'error'`) before closing, and `$close`/`destroy()`
 return a promise that resolves once every listener has actually emitted
-`'close'`. `test/integration/harness.js` has the regression test.
+`'close'`. `test/integration/harness.ts` has the regression test.
 
 Two consequences worth internalizing:
 
@@ -333,7 +333,7 @@ Two consequences worth internalizing:
   server object), but polling transports and robust-reconnect ids are unknown to
   the replacement server, so clients will be forced to reconnect. A robust session
   can't be resumed after a reload, whatever `reconnect_timeout` says; verified by
-  `test/integration/reconnect-timeout.js`. *The part about polling is inferred
+  `test/integration/reconnect-timeout.ts`. *The part about polling is inferred
   from the code shape, not verified.*
 
 **Shutdown.** `gracefulShutdown` (`lib/main.ts`) sets
@@ -350,7 +350,7 @@ the `128+signal` convention.
 
 - **`server.on('request', app.handle)`** (`lib/server-init.ts`) uses a *private*
   Express API, and there is a **second** `'request'` listener for morgan after
-  it. `test/integration/access-log.js` pins the ordering consequence. The access logger is therefore not middleware: it sees every request
+  it. `test/integration/access-log.ts` pins the ordering consequence. The access logger is therefore not middleware: it sees every request
   unconditionally and is swapped atomically on reload via a closure variable.
 - **`lib/proxy/http.ts:117` reads `req._parsedUrl`**, which only exists as a
   side effect of `parseurl` caching inside Express's router. Anything that
@@ -359,7 +359,7 @@ the `128+signal` convention.
   was removed outright rather than repaired, because it was vestigial; the
   upgrade handler now calls `sockjsHandler.upgrade()` directly and synchronously.
   See `memory-bank/proxyLayer.md`. A WebSocket that arrives before the config
-  is read is hung up on (`test/server-init.js`).
+  is read is hung up on (`test/server-init.ts`).
 - **`server.listening` is read-only.** `lib/server/server.ts` used to assign
   `server.listening = true/false`; that was a silent no-op, because
   `net.Server.prototype.listening` is a getter with no setter, so in sloppy mode
@@ -403,7 +403,7 @@ the `128+signal` convention.
   because Q's `.fin()` settles with the original promise's value even when its
   callback returns a promise. Harmless today — the only production user is
   `loadConfig_p`, whose queued caller is the SIGHUP handler, which `.eat()`s the
-  result — but a live trap for the Q removal. Pinned in `test/qutil.js`.
+  result — but a live trap for the Q removal. Pinned in `test/qutil.ts`.
 - **Dead imports have been removed** from what is now `lib/server-init.ts`
   (`UnixSocketTransport`, `SimpleScheduler`), along with `qutil.withTimeout_p`,
   `qutil.fapply`, the unused `posix` require in `lib/router/router.ts`, and the

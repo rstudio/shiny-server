@@ -43,7 +43,7 @@ under whatever `node` is on `PATH`.
 
 Don't take a dependency that compiles something (`hasInstallScript` in
 `package-lock.json`): the package is built without a compiler, and
-`test/launcher.js` checks for it.
+`test/launcher.ts` checks for it.
 
 ## 1. Branch and baseline
 
@@ -110,7 +110,7 @@ npm test        # runs `npm run build` (tsc) first
   actually sent or received rather than guessing from the changelog. For
   example, newer `websocket-driver` clients normalize `..` out of URLs, which
   broke the test client, not the server (`rawConnect_p` in
-  `test/support/sockjs-client.js` exists because of that).
+  `test/support/sockjs-client.ts` exists because of that).
 - **[human]** Never delete or weaken a test without asking. Explain what it
   guards and propose a fix first; the maintainer prefers fixing tests.
 - If several majors moved and the cause isn't clear, install them one at a

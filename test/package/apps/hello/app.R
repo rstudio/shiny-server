@@ -1,4 +1,4 @@
-# Used by test/package/checks.js. The outputs tell it which process it reached.
+# Used by test/package/checks.ts. The outputs tell it which process it reached.
 library(shiny)
 
 ui <- function(request) {

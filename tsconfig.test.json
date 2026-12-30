@@ -1,0 +1,16 @@
+{
+  // Checks the tests, which Node.js also runs as they are. Not strict: they pass
+  // a module half of an object to see what it does with it.
+  "extends": "./tsconfig.scripts.json",
+  "compilerOptions": {
+    "strict": false,
+    "noImplicitAny": false,
+    "noImplicitThis": false,
+    "noImplicitReturns": false,
+    // Every file has its own variables, though it has no `import` or `export`.
+    "moduleDetection": "force",
+    "types": ["node", "mocha", "should"]
+  },
+  "include": ["lib/modules.d.ts", "lib/globals.d.ts", "test/**/*.ts"],
+  "exclude": ["test/browser"]
+}

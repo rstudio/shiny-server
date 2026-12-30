@@ -223,9 +223,9 @@ today only because no `.ts` file calls it.
 
 ## Test seams
 
-`test/scheduler.js:53-60` fakes the whole Transport with an object literal
+`test/scheduler.ts:53-60` fakes the whole Transport with an object literal
 (`alloc_p` returning a stub endpoint with `getLogFileSuffix`, `free`,
 `connect_p`), injected via `Scheduler.setTransport()`. That is the intended seam
 for exercising the proxy/scheduler path without real processes.
-`test/app-worker.js:272` uses a
+`test/app-worker.ts:272` uses a
 *real* TCP `Transport` to allocate against a real port.

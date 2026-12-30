@@ -329,7 +329,7 @@ tails the log file, and reports the crash to the browser
 The entry is deleted when the process **exits**, not when it is **killed**.
 Between the idle-timeout `kill()` (SIGINT) and the actual exit — up to 20 s
 before SIGTERM escalation — `SimpleScheduler.acquireWorker` will happily hand
-that dying worker to a new request. `test/simple-scheduler.js` has an *empty*
+that dying worker to a new request. `test/simple-scheduler.ts` has an *empty*
 test body acknowledging this:
 
 ```js
@@ -381,17 +381,17 @@ configurable?`).
 
 ## Testing notes
 
-- `test/scheduler.js` `rewire`s `app_worker` — which is why
+- `test/scheduler.ts` `rewire`s `app_worker` — which is why
   `scheduler.ts:28` declares it with `let` rather than `const`, with a comment
   saying exactly that. Don't "modernize" that line.
-- `test/scheduler.js` uses `sinon.useFakeTimers({toNotFake: ['nextTick',
+- `test/scheduler.ts` uses `sinon.useFakeTimers({toNotFake: ['nextTick',
   'queueMicrotask']})` because Q resolves via `process.nextTick`; faking it
   deadlocks every promise in the suite.
-- `test/simple-scheduler.js` monkey-patches `scheduler.spawnWorker` on the
+- `test/simple-scheduler.ts` monkey-patches `scheduler.spawnWorker` on the
   instance rather than via rewire, with a comment explaining that rewire doesn't
   reach through `util.inherits`. Its `addWorker` helper builds a duck-typed
   worker that borrows `WorkerEntry.prototype.sessionCount` — a good reminder that
   the only thing `acquireWorker` needs from an entry is `sessionCount()`,
   `data`, and `getAppWorkerHandle_p()`.
-- `test/scheduler-registry.js` stubs `SimpleScheduler` via rewire and asserts the
+- `test/scheduler-registry.ts` stubs `SimpleScheduler` via rewire and asserts the
   `vacantSched` deletion path directly.

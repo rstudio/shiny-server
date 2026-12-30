@@ -159,7 +159,7 @@ maxcount → precludes.
 4. Regenerate the reference doc: `node tools/makedocs.mts` → `config.html`
    (see §6 — currently broken).
 5. If nesting/inheritance behavior is interesting, add a fixture under
-   `test/configs/` and a case in `test/nested-locations.js`.
+   `test/configs/` and a case in `test/nested-locations.ts`.
 
 ## 4. Inheritance and scoping
 
@@ -176,7 +176,7 @@ Consequences:
 - **Nearest scope wins.** A `location`'s own `app_idle_timeout` shadows the one
   in its parent `location`, which shadows `server`, which shadows top-level.
   `test/configs/valid.config` exercises exactly this: `/a/b` gets `5`, `/a/c`
-  inherits `30` (`test/nested-locations.js:56`).
+  inherits `30` (`test/nested-locations.ts:56`).
 - **There is no merging or accumulation.** For a vararg directive like
   `disable_protocols` or `members_of`, the nearest declaration wins wholesale;
   ancestor values are not appended. `getAll` (`lib/config/config.ts:148`) is
@@ -224,7 +224,7 @@ independent filters make the overlay safe:
    settings to `appDefaults`, `scheduler`, `frame_options` before a recursive
    `merge` into `AppSpec.settings` (`lib/config/app-config.ts:74`). This is what
    stops an app author from escalating to another `runAs`, relocating `logDir`,
-   etc. (`test/app-config.js:97` asserts `logDir` is dropped.) `bookmarkStateDir`
+   etc. (`test/app-config.ts:97` asserts `logDir` is dropped.) `bookmarkStateDir`
    is additionally stripped from the whitelisted `appDefaults`, so a
    `.shiny_app.conf` can't relocate bookmark storage to a path root would then
    create and `chown`. `reconnect_timeout` can't be overridden either, but by another
@@ -354,7 +354,7 @@ can't take down a running server.
 - `checkPermissions` (`lib/router/config-router.ts:42`) runs before the
   `ConfigRouter` is built and rejects configs the current UID can't honor
   (`run_as` to an unreachable user, `user_apps`/`user_dirs` without root, ports
-  < 1024 without root). `test/nested-locations.js:25` rewires it out so tests can
+  < 1024 without root). `test/nested-locations.ts:25` rewires it out so tests can
   run unprivileged — remember this when adding startup validation there.
 
 - `tools/test-config.sh` templates `test/configs/*.config.in` (substituting

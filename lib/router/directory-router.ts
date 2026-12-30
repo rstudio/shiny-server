@@ -676,7 +676,7 @@ class DirectoryRouter {
  * for a file that doesn't exist.
  *
  * send() and stream() are private methods of `send`. If an upgrade changes
- * them, test/directory-router-user.js fails.
+ * them, test/directory-router-user.ts fails.
  */
 function serveOnlyWhatUserCanRead(sendStream: any, user_p: Q.Promise<readAsUser.FileUser>) {
   var originalSend = sendStream.send;

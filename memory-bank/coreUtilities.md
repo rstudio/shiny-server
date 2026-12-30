@@ -59,7 +59,7 @@ declaration merging so the `.ts` files can call them.
   **But the value does not.** Q's `.fin()` settles with the *original* promise's
   outcome even when its callback returns a promise, so a queued caller receives
   the outcome of whatever ran ahead of it, not its own. Benign only because the
-  sole production caller discards the result. Pinned in `test/qutil.js`; see
+  sole production caller discards the result. Pinned in `test/qutil.ts`; see
   `requestLifecycle.md` §7.
   Sole consumer: `lib/server-init.ts`, wrapping `loadConfig_p`. That is what makes
   a burst of `SIGHUP`s safe — config reloads never interleave.
@@ -225,7 +225,7 @@ because IPv6 comparison is not string comparison.
 Non-obvious behaviors:
 - `equal` promotes IPv4 to IPv6 via `Address6.fromAddress4`, so
   `equal("::ffff:10.11.12.13", "10.11.12.13")` is **true**
-  (`test/iputil.js:68`). Zone IDs are compared, so `…%ens33` ≠ the same address
+  (`test/iputil.ts:68`). Zone IDs are compared, so `…%ens33` ≠ the same address
   without a zone.
 - `normalize` returns `correctForm() + zone` for IPv6, preserving the zone.
 - `isWildcard` accepts the literal strings `"*"` and `"0.0.0.0"` specially, then
@@ -250,7 +250,7 @@ behind a validity check or a try/catch.
 message always says the literal string `addr`.
 
 Consumers: `lib/server/server.ts:28,84,161` and `lib/router/config-router.ts:209,214,310,312`.
-`test/iputil.js` is the spec and is worth reading before changing anything here.
+`test/iputil.ts` is the spec and is worth reading before changing anything here.
 
 ## `lib/core/url-util.ts`
 
@@ -350,8 +350,8 @@ Exactly one event flows over it: **`vacantSched`**, carrying an `appSpec.getKey(
 
 The bus is constructed once in `lib/server-init.ts` and passed into
 `SchedulerRegistry` (`main.ts:133`) and `LocalConfigRouter` → `AppConfig`.
-Tests construct their own (`test/scheduler.js`, `test/simple-scheduler.js`,
-`test/scheduler-registry.js`, `test/app-config.js`).
+Tests construct their own (`test/scheduler.ts`, `test/simple-scheduler.ts`,
+`test/scheduler-registry.ts`, `test/app-config.ts`).
 
 **Trap:** the ordering of these two listeners is registration order, and the
 config-cache eviction is what makes "edit `shiny-server-rules.config`, wait for
@@ -371,7 +371,7 @@ onto Q's `Promise` class (see qutil above). `tsconfig.json` includes
 
 - `qutil.withTimeout_p` and `qutil.fapply` — **removed**; they had no consumers.
 - `paths.projectRoot` — exported; used only by `paths.ts` itself and the test
-  harness (`test/support/config.js`).
+  harness (`test/support/config.ts`).
 - `SimpleEventBus` — a bare `EventEmitter` subclass with an empty prototype
   block; only meaningful as a named type for one event.
 - `lib/proxy/http.ts` — requires `shutdown`, `AppSpec`, `Q`, `util` and `http`

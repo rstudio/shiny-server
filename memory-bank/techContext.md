@@ -174,7 +174,7 @@ Recent npm (first seen here with 11.21.3) skips dependency install scripts unles
 `package.json`'s `allowScripts` lists the package, and ends `npm install` with
 a warning naming what it skipped. Don't add a dependency that compiles something:
 our own C++ comes ready-built (`lib/native`), and the package is built without a compiler
-(`test/launcher.js` checks the lockfile).
+(`test/launcher.ts` checks the lockfile).
 
 - `fsevents: false` is a reviewed denial, not a workaround. fsevents (dev-only,
   optional, macOS-only; via nodemon -> chokidar) is flagged because its

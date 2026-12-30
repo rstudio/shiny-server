@@ -78,7 +78,7 @@ Notes and invariants:
   folder (`verify_checksum`), before `ext/node` is touched. That finds damaged
   downloads, not a file replaced on nodejs.org together with its checksum. No
   checksum is kept in this repo, so a Node bump still only changes `.nvmrc`.
-  Tested in `test/install-node.js`.
+  Tested in `test/install-node.ts`.
 - **Idempotence is version-based**: if `ext/node/bin/node --version` already
   equals the `.nvmrc` string, the script exits early
   (`external/node/install-node.sh:10-20`). The comparison only works because
@@ -112,7 +112,7 @@ gets the same Node as a bonus, not as the supported path.
 vendored node, but whatever it launches (`npm test`'s mocha, lifecycle
 scripts) resolves `node` from `PATH`. With a different nvm Node first on
 `PATH`, `bin/npm test` runs the suite under it, which fails in
-confusing ways (e.g. `test/url-util.js` depends on a deprecation that differs
+confusing ways (e.g. `test/url-util.ts` depends on a deprecation that differs
 between Node majors). Either put `ext/node/bin` first on `PATH` as well, or `nvm use` (the
 maintainer's habit for console work), which gives the same Node and the same
 bundled npm.

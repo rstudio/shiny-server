@@ -46,7 +46,7 @@ SockJS session at e.g. `/app/.x/__sockjs__/...`, open channel 0, and
 unauthenticated requests. (The redirect, index.html and static branches looked
 unreachable, because a SockJS URL always has `/__sockjs__/...` after the app
 directory, but they are guarded too rather than relying on that.)
-`test/integration/sockjs.js` ("on URLs that are not a servable app") is the
+`test/integration/sockjs.ts` ("on URLs that are not a servable app") is the
 regression test. **Any new router branch that writes to `res` must check it
 first.**
 
@@ -87,7 +87,7 @@ as a `NullRouter`.
    `run_as` users containing special placeholders like `:HOME_USER:`;
    `UserDirsRouter` substitutes the URL's username into those placeholders
    (`lib/router/user-dirs-router.ts:59-64`). Squashing collapses the array to the
-   first plain (non-`/^:.*:$/`) string — see `test/squash-run-as-router.js`.
+   first plain (non-`/^:.*:$/`) string — see `test/squash-run-as-router.ts`.
    Squash too early and the placeholder substitution has nothing to work on.
 3. `ConfigRouter` is tried **before** `ping`. A config `location /ping` will shadow
    the built-in health check.
@@ -101,7 +101,7 @@ Both callers must handle that rejection: `UserDirsRouter` rejects on an
 operational account-lookup failure (e.g. a `getent` timeout). `lib/proxy/http.ts`
 turns it into an error response, and `lib/proxy/sockjs.ts:97` logs it and closes
 just that channel. Without the latter, `.done()` would rethrow and `lib/main.ts`
-would shut the whole server down (`test/integration/sockjs.js`, "when a router
+would shut the whole server down (`test/integration/sockjs.ts`, "when a router
 rejects").
 
 ## ConfigRouter: servers → locations
@@ -183,7 +183,7 @@ resolution stays relative to where `site_dir` was declared) and then wrapped in 
 is a pure gate — it matches the prefix and delegates, contributing nothing to the
 `AppSpec`.
 
-`test/configs/valid.config` + `test/nested-locations.js` pin exactly this: `location /d`
+`test/configs/valid.config` + `test/nested-locations.ts` pin exactly this: `location /d`
 inherits `site_dir /srv/shiny-server` from `/a` but overrides `directory_index`, so
 it becomes `PrefixFilterRouter(/a/d) → DirectoryRouter(root=/srv/shiny-server, prefix=/a)`.
 

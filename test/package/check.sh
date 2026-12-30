@@ -105,7 +105,7 @@ package_version() {
 }
 
 node_checks() {
-  /opt/shiny-server/bin/node checks.js "$@" || failed=1
+  /opt/shiny-server/bin/node checks.ts "$@" || failed=1
 }
 
 page_loads() {

@@ -76,7 +76,7 @@ The proxy is closed from `appWorkerHandle.exitPromise` (`:187-192`), which is th
 thing keeping this from leaking a proxy per worker.
 
 `proxy.emit` is monkey-patched (`:241-248`) to log every event and `logger.warn` on
-anything not in `knownEvents` (`:61-67`). `test/proxy-events.js` greps
+anything not in `knownEvents` (`:61-67`). `test/proxy-events.ts` greps
 `node_modules/http-proxy` for `.emit(` and fails if the sets diverge — this exists
 because the upstream library has repeatedly renamed its events. The list is
 `open, close, proxyReq, proxyRes, proxySocket, start, end, error, econnreset,
@@ -93,7 +93,7 @@ Two handlers are attached:
 ### Version-sensitive notes
 
 - **Keepalive to the worker is off.** The proxy sets `outgoing.agent = false` and
-  therefore forces `connection: close` upstream. `test/http-proxy.js` asserts exactly
+  therefore forces `connection: close` upstream. `test/http-proxy.ts` asserts exactly
   this, with a comment explaining why: httpuv ≤ 1.3.6 didn't clear headers between
   keepalive requests on the same socket. If that test ever fails, Shiny Server must add
   its own header munging.
@@ -250,7 +250,7 @@ server-number segment gets parsed as the session id. Because sockjs-client draws
 that server number at random per connection, the practical symptom was that
 concurrent HTTP-fallback sessions whose numbers collided were folded into one
 SockJS session (fixed in 2026; regression test:
-`test/integration/sockjs-session-collision.js`).
+`test/integration/sockjs-session-collision.ts`).
 
 The sockjs package keeps its HTTP-transport sessions in a plain `{}`, so a session
 id like `constructor` finds an inherited property. `refuseReservedSessionIds()` in
@@ -367,7 +367,7 @@ directory, and redacting would mean changing a log format admins parse.
 Test trap: sockjs-node keeps its session table in a **module-level** variable,
 so it outlives each test's server; reuse a fixed session id across tests and you
 attach to a closed session an earlier test left behind
-(`test/integration/sockjs-token.js` uses random ids for this reason).
+(`test/integration/sockjs-token.ts` uses random ids for this reason).
 
 ### Worker death → browser
 
@@ -391,7 +391,7 @@ parsed by `pathParams.extractParams` (`:29`). No `n`/`o`, or `id === 'none'`, me
 "not robust" and `robustify` returns the raw connection unchanged (`:60-69`).
 
 **Dispatch table** (`robustify`, `:58-116`) — four cases, all exercised by
-`test/robust-sockjs.js:27-57`:
+`test/robust-sockjs.ts:27-57`:
 
 | | id in table | id not in table |
 |---|---|---|
@@ -439,7 +439,7 @@ app and doesn't know the app when it creates a `RobustConn`. `parseReconnectTime
 `ConfigRouter.reconnectTimeout`), and the browser (through `appDefaults` → the worker's
 stdin JSON → `reconnectTimeout` in `preShinyInit()`, in **milliseconds**). When the
 directive is absent nothing is sent, and the browser uses the 15 s default of
-`shiny-server-client`. `test/reconnect-timeout.js` runs the real client code to check
+`shiny-server-client`. `test/reconnect-timeout.ts` runs the real client code to check
 that this default still equals the server's.
 
 **How the swap works** (`:264-370`). `conn.emit` is monkey-patched so events fire on

@@ -146,7 +146,7 @@ bit, and the systemd unit runs as root by omission (no `User=`).
   short process name (`/proc/<pid>/comm`), which `pgrep` and `top` use, is set by
   `lib/main.ts`, because Node 24 changes it to `MainThread`. systemd doesn't need it.
 
-Covered by `test/launcher.js`.
+Covered by `test/launcher.ts`.
 
 ## The privilege model
 
@@ -242,7 +242,7 @@ a symlink between check and read.
   afterwards, leaving a narrow race that can leak only names.
 - Only regular files and directories are accepted, even if the user could
   open a FIFO or device.
-- Covered by `test/read-as-user-root.js` and `test/site-files-root.js`, which
+- Covered by `test/read-as-user-root.ts` and `test/site-files-root.ts`, which
   need Linux and root; CI runs them as root.
 
 Callers: static files (`directory-router.ts` overrides `send`'s private
@@ -316,8 +316,8 @@ until a URL names one. It is best effort: if root may not look (`root_squash`),
 the server logs a warning and still tries to create the log as the owner. Old
 log files keep their owner.
 
-Covered by `test/user-log-root.js` (Linux and root; CI runs it) and
-`test/user-log.js`.
+Covered by `test/user-log-root.ts` (Linux and root; CI runs it) and
+`test/user-log.ts`.
 
 ### App logs in `log_dir`
 
@@ -338,8 +338,8 @@ be a folder only root can write to. So these rules hold instead:
   is not a symlink and the `run_as` account owns the file, since the app may
   have replaced its log with a link.
 
-Covered by `test/app-log-root.js` (Linux and root), `test/app-worker.js` and
-`test/integration/app-log-excerpt.js`.
+Covered by `test/app-log-root.ts` (Linux and root), `test/app-worker.ts` and
+`test/integration/app-log-excerpt.ts`.
 
 ### Paths root opens through a folder an app can write to
 
@@ -374,8 +374,8 @@ folder could redirect that, but only to a file with the log's own unique name.
 hold for `bookmark_state_dir`. It sets `mustGive`: if the `chown` fails, the new
 folder is removed and the launch fails. For a log folder that is only logged.
 
-Covered by `test/root-path-root.js` (Linux and root), `test/root-path.js` and
-`test/integration/access-log.js`.
+Covered by `test/root-path-root.ts` (Linux and root), `test/root-path.ts` and
+`test/integration/access-log.ts`.
 
 ### Supplementary groups
 

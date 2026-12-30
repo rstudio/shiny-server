@@ -60,8 +60,8 @@ user switch must happen. If Shiny Server is *not* running as root and `run_as`
 names a different user, no guard fires here — the `su` will simply fail at
 runtime and the app will appear to fail to start. Running non-root only works
 cleanly when `run_as` is the same user as the server process (this is exactly the
-configuration `test/app-worker.js` exercises, via
-`permissions.getProcessUser()` at `test/app-worker.js:238`).
+configuration `test/app-worker.ts` exercises, via
+`permissions.getProcessUser()` at `test/app-worker.ts:238`).
 
 ## The three modes
 
@@ -178,7 +178,7 @@ world-readable via `ps`, and app dirs/ports/shared secrets shouldn't be.
 object: `appDir`, `port`, `gaTrackingId`, `sharedSecret`, `shinyServerVersion`,
 `workerId`, `mode`, `pandocPath` (always `<projectRoot>/ext/pandoc`),
 `logFilePath`, `disableProtocols`, `reconnect`, `reconnectTimeout` (milliseconds;
-left out unless `reconnect_timeout` is set), `sanitizeErrors`, `bookmarkStateDir`. `test/app-worker.js:341` pins the exact serialized form,
+left out unless `reconnect_timeout` is set), `sanitizeErrors`, `bookmarkStateDir`. `test/app-worker.ts:341` pins the exact serialized form,
 including key order, so changing field order in `createShinyInput` will break the
 test.
 
@@ -404,5 +404,5 @@ Typing escape hatches to be aware of:
   (`lib/worker/app-worker.ts:569`, `:575`) specifically because R's `Sys.setenv`
   cannot take a `NULL`.
 - The `AppWorker` returned by `launchWorker_p` may briefly have `pid === null`;
-  `test/app-worker.js:189` notes the analogous "`$proc` isn't populated yet"
+  `test/app-worker.ts:189` notes the analogous "`$proc` isn't populated yet"
   window as a design wart.
