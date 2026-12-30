@@ -139,8 +139,8 @@ jobs:
           git diff --cached --exit-code --stat -- lib/native \
             || (echo "::error::lib/native doesn't match src/posix.cc. Run tools/build-native.sh and commit the result." && exit 1)
 
-  # Builds the .deb where there is no compiler, installs it, and gets a page
-  # from it.
+  # Builds the .deb and the .rpm where there is no compiler, installs the .deb,
+  # and gets a page from it.
   package:
     runs-on: ubuntu-latest
     container: ubuntu:24.04
@@ -150,7 +150,7 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends \
-            ca-certificates cmake curl git make wget xz-utils
+            ca-certificates cmake curl git make rpm wget xz-utils
           for tool in cc c++ gcc g++ clang python3; do
             if command -v "$tool"; then
               echo "::error::This job is meant to run without $tool."
@@ -161,6 +161,7 @@ jobs:
       # The folder belongs to another account here, which git refuses by default.
       - run: git config --global --add safe.directory "$PWD"
       - run: packaging/make-package.sh DEB
+      - run: packaging/make-package.sh RPM
       # Jenkins refuses to build a package if this changes a committed file, such
       # as package-lock.json.
       - run: git diff --exit-code
@@ -185,6 +186,11 @@ jobs:
         with:
           name: deb
           path: packaging/build/shiny-server-*.deb
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rpm
+          path: packaging/build/shiny-server-*.rpm
           if-no-files-found: error
 
   # Installs, upgrades and removes the .deb, with and without systemd.
@@ -247,6 +253,76 @@ jobs:
           docker run --rm -v "$PWD:/src:ro" -w /src ${{ matrix.container }} sh -c '
             test/package/install-r.sh &&
             test/package/check.sh --no-systemd package/*.deb'
+
+  # The same for the .rpm, on virtual machines: that way there is systemd, and
+  # SELinux is on, as it is by default on these systems.
+  test-package-rpm:
+    name: installed .rpm (rocky-${{ matrix.version }})
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [8, 9, 10]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: rpm
+          path: package
+      - name: Prefer Ubuntu archive mirrors
+        run: tools/prefer-ubuntu-archive.sh
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            qemu-system-x86 qemu-utils genisoimage
+      - run: |
+          curl -fsS --retry 3 -o old.rpm \
+            "https://download3.rstudio.org/centos8/x86_64/shiny-server-$OLD_VERSION-x86_64.rpm"
+          sudo test/package/check-in-rocky-vm.sh ${{ matrix.version }} package/*.rpm old.rpm
+
+  # SUSE has no public virtual machine images, so this uses its container image,
+  # with systemd added.
+  test-package-sles:
+    name: installed .rpm (sles-15.7)
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: rpm
+          path: package
+      - run: |
+          curl -fsS --retry 3 -o old.rpm \
+            "https://download3.rstudio.org/centos8/x86_64/shiny-server-$OLD_VERSION-x86_64.rpm"
+          test/package/check-in-container.sh registry.suse.com/bci/bci-base:15.7 package/*.rpm old.rpm
+
+  # The same as package-scripts, for the .rpm.
+  package-scripts-rpm:
+    name: package scripts (${{ matrix.image }})
+    needs: package
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - rockylinux:8
+          - rockylinux:9
+          - rockylinux/rockylinux:10
+          - registry.suse.com/bci/bci-base:15.7
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: rpm
+          path: new
+      - run: |
+          curl -fsS --retry 3 -o old.rpm \
+            "https://download3.rstudio.org/centos8/x86_64/shiny-server-$OLD_VERSION-x86_64.rpm"
+          tools/test-package.sh "${{ matrix.image }}" new/*.rpm old.rpm
 
   licenses:
     name: license check

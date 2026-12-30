@@ -84,23 +84,16 @@ set(CPACK_PACKAGE_CONTACT "RStudio <info@rstudio.com>")
 set(CPACK_SET_DESTDIR "ON")
 set(CPACK_INSTALL_PREFIX "${CMAKE_INSTALL_PREFIX}")
 
-# detect architecture (packaging platform specific)
-find_program(DPKG_EXECUTABLE dpkg)
-find_program(RPM_EXECUTABLE rpm)
-if (NOT PACKAGE_ARCHITECTURE)
-   if(DPKG_EXECUTABLE)
-      execute_process(COMMAND dpkg --print-architecture
-                      OUTPUT_VARIABLE PACKAGE_ARCHITECTURE
-                      OUTPUT_STRIP_TRAILING_WHITESPACE)
-      set(PACKAGE_DIST "")
-   elseif(RPM_EXECUTABLE)
-      #RHEL/CentOS/SuSE
-      execute_process(COMMAND arch
-                      OUTPUT_VARIABLE PACKAGE_ARCHITECTURE
-                      OUTPUT_STRIP_TRAILING_WHITESPACE) 
-      set(PACKAGE_DIST "")
-   endif()
+# make-package.sh passes PACKAGE_ARCHITECTURE. Each kind of package has its own
+# names for them: x86_64 is amd64 in a .deb. Without it, CPack finds the right one
+# for the package, and only the file name can be off.
+if (PACKAGE_ARCHITECTURE)
+   set(CPACK_DEBIAN_PACKAGE_ARCHITECTURE "${PACKAGE_ARCHITECTURE}")
+   set(CPACK_RPM_PACKAGE_ARCHITECTURE "${PACKAGE_ARCHITECTURE}")
+else()
+   set(PACKAGE_ARCHITECTURE "${CMAKE_HOST_SYSTEM_PROCESSOR}")
 endif()
+set(PACKAGE_DIST "")
 
 # debian control files
 set(DEBIAN_POSTINST postinst.in)
@@ -171,7 +164,6 @@ set(PACKAGE_LONG_DESCRIPTION "Shiny Server is a server program from RStudio, Inc
 
 # debian-specific
 set(CPACK_DEBIAN_PACKAGE_DESCRIPTION "${CPACK_PACKAGE_DESCRIPTION}\n ${PACKAGE_LONG_DESCRIPTION}")
-set(CPACK_DEBIAN_PACKAGE_ARCHITECTURE "${PACKAGE_ARCHITECTURE}")
 set(CPACK_DEBIAN_PACKAGE_DEPENDS "libc6 (>= 2.7)")
 set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "r-base (>= 2.15.1)")
 
@@ -180,7 +172,6 @@ set(CPACK_RPM_PACKAGE_SUMMARY "${CPACK_PACKAGE_NAME}")
 set(CPACK_RPM_PACKAGE_DESCRIPTION "${PACKAGE_LONG_DESCRIPTION}")
 set(CPACK_RPM_PACKAGE_LICENSE "AGPL v.3.0")
 set(CPACK_RPM_PACKAGE_GROUP "System Environment/Daemons")
-set(CPACK_RPM_PACKAGE_ARCHITECTURE "${PACKAGE_ARCHITECTURE}")
 set(CPACK_RPM_PACKAGE_REQUIRES "")
 
 

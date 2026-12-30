@@ -46,8 +46,12 @@ retired after the current round of refactors; don't add R provisioning back to i
 ## The installed package (`test/package/`)
 
 Not mocha: `check.sh` installs a package on a whole machine and uses it as a
-visitor would. The `test-package` CI job runs it for the .deb that the `package`
-job built. It covers what only shows up there: apps started as another account
+visitor would. CI runs it for the packages that the `package` job built: the .deb
+in `test-package`, the .rpm in `test-package-rpm` and `test-package-sles`. Together
+they cover every system that the admin guide lists, with Rocky Linux standing in
+for Red Hat. Add new ones there.
+
+It covers what only shows up on such a machine: apps started as another account
 through `su`, `user_dirs`, `members_of`, bookmarks, the bundled pandoc, and an
 upgrade that keeps the configuration. `tools/test-package.sh` is about the
 package's install scripts instead, and needs no R.
@@ -67,6 +71,13 @@ package's install scripts instead, and needs no R.
     sh -c 'test/package/install-r.sh &&
            test/package/check.sh --no-systemd <package>'
   ```
+- **`check-in-rocky-vm.sh <8, 9 or 10> <package> <old package>`** runs it in a virtual
+  machine, because a container has no SELinux of its own. It needs x64 Linux with
+  KVM, which GitHub's Ubuntu runners have. At the end it prints what SELinux
+  refused; that alone isn't a failure.
+- **`check-in-container.sh <image> <package> <old package>`** is for SUSE Linux
+  Enterprise Server, which has no public virtual machine image. It adds systemd to
+  SUSE's container image. The packages that R needs come from openSUSE Leap.
 - **`checks.js`** has the checks on apps. It runs on the Node.js in the package and
   uses nothing else, so it needs no `npm ci`. It talks to apps over a WebSocket, as
   shiny-server-client does, and looks in `/proc` for the account an app runs as.

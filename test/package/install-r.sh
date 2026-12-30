@@ -32,7 +32,7 @@ case "$ID-$VERSION_ID" in
     # Newer snapshots don't have all packages ready-built for this one.
     [ "$VERSION_ID" != 20.04 ] || snapshot=2026-02-01
     ;;
-  rocky-8*|rocky-9*)
+  rocky-*)
     major="${VERSION_ID%%.*}"
     dnf install -y dnf-plugins-core epel-release
     if [ "$major" = 8 ]; then
@@ -40,10 +40,20 @@ case "$ID-$VERSION_ID" in
       build=centos-8 repo=centos8
     else
       dnf config-manager --set-enabled crb
-      build=rhel-9 repo=rhel9
+      build="rhel-$major" repo="rhel$major"
     fi
     dnf install -y --setopt=install_weak_deps=False \
       "https://cdn.posit.co/r/$build/pkgs/R-$R_VERSION-1-1.$(uname -m).rpm"
+    ;;
+  sles-15.7)
+    # openSUSE Leap 15 has the same base, and the packages for R that SLES only
+    # has with a subscription. The low priority keeps the rest from SLES.
+    zypper -n addrepo -p 200 \
+      https://download.opensuse.org/distribution/leap/15.6/repo/oss/ leap
+    zypper -n --gpg-auto-import-keys refresh
+    zypper -n --no-gpg-checks install --no-recommends --allow-unsigned-rpm \
+      "https://cdn.posit.co/r/opensuse-156/pkgs/R-$R_VERSION-1-1.$(uname -m).rpm"
+    repo=opensuse157
     ;;
   *)
     echo "Don't know how to install R on $PRETTY_NAME." >&2

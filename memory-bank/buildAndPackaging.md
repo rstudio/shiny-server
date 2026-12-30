@@ -11,8 +11,8 @@ Shiny Server ships as a **self-contained tree under `/opt/shiny-server`** that
 carries its own Node.js runtime, its own pandoc, and a full
 `node_modules`. It deliberately depends on almost nothing from the host distro
 (`CPACK_DEBIAN_PACKAGE_DEPENDS` lists only `libc6 >= 2.7` for Debian;
-`CMakeLists.txt:184` sets *no* RPM requires at all, and
-`CMakeLists.txt:155` turns off RPM auto-dependency generation entirely).
+`CPACK_RPM_PACKAGE_REQUIRES` sets *no* RPM requires at all, and
+`CPACK_RPM_PACKAGE_AUTOREQPROV` turns off RPM auto-dependency generation entirely).
 
 The reason is the target audience: sysadmins on long-lived, conservative Linux
 boxes (RHEL/CentOS, Ubuntu LTS, SLES) who may have an ancient system Node or
@@ -24,26 +24,23 @@ and the packaging must stop the distro tooling from mangling bundled binaries.
 `packaging/make-package.sh` is the single entry point; everything else is
 called from it. The order matters and is non-obvious:
 
-1. Pick the CPack generator (`packaging/make-package.sh:11-17`): `DEB` if
-   `/etc/debian_version` exists, `RPM` if `/etc/redhat-release` does. Can be
-   overridden by `$1`. Also probes for `cmake3`/`cpack3` (EL7-era naming) at
-   `packaging/make-package.sh:25-41`.
-2. Puts `bin/` on `PATH` (`packaging/make-package.sh:47`) so that the vendored
-   `node` shim wins over any system Node for the rest of the script.
-3. `cmake -DCMAKE_INSTALL_PREFIX=/opt ../..` then `make`, out of
-   `packaging/build/` (`packaging/make-package.sh:48-51`). **Configure time**
-   is when pandoc is downloaded and when `VERSION`/`GIT_VERSION` are written;
-   **build time** does nothing.
+1. Pick the CPack generator: `DEB` if `/etc/debian_version` exists, `RPM` if
+   `/etc/redhat-release` does. Can be overridden by `$1`. Also probes for
+   `cmake3`/`cpack3` (EL7-era naming).
+2. Puts `bin/` on `PATH` so that the vendored `node` shim wins over any system
+   Node for the rest of the script.
+3. `cmake -DCMAKE_INSTALL_PREFIX=/opt -DPACKAGE_ARCHITECTURE=<arch> ../..` then
+   `make`, out of `packaging/build/`. **Configure time** is when pandoc is
+   downloaded and when `VERSION`/`GIT_VERSION` are written; **build time** does
+   nothing.
 4. `./external/node/install-node.sh` — downloads and unpacks the runtime into
-   `ext/node/` (`packaging/make-package.sh:56`).
+   `ext/node/`.
 5. `./bin/npm install` (all deps, including dev) → `./bin/npm run build` (tsc)
    → `./bin/npm install --only=production` to strip dev deps back out before
-   the package is assembled (`packaging/make-package.sh:59-63`).
-6. `cpack -G DEB|RPM` (`packaging/make-package.sh:68`) — *this* is what
-   actually copies the tree into the package, which is why steps 4-5 must
-   precede it.
-7. Re-installs devDependencies afterwards so the workspace is usable for tests
-   (`packaging/make-package.sh:71`).
+   the package is assembled.
+6. `cpack -G DEB|RPM` — *this* is what actually copies the tree into the
+   package, which is why steps 4-5 must precede it.
+7. Re-installs devDependencies afterwards so the workspace is usable for tests.
 
 So: nothing is compiled, and no compiler is needed (`project(... NONE)`). The one
 piece of C++, `src/posix.cc`, comes ready-built in `lib/native`: run
@@ -146,8 +143,8 @@ Gotchas:
 
 ## What lands on disk
 
-`CPACK_SET_DESTDIR` is on and the prefix is `/opt` (`CMakeLists.txt:87-88`,
-`packaging/make-package.sh:50`), so everything installs under
+`CPACK_SET_DESTDIR` is on and the prefix is `/opt` (`CMakeLists.txt`,
+`packaging/make-package.sh`), so everything installs under
 **`/opt/shiny-server/`**:
 
 - `bin/` — `shiny-server` (the launcher), `node`, `npm`,
@@ -182,23 +179,24 @@ splits it into major/minor/patch (`CMakeLists.txt:17-22`), and appends
 so downstream tooling can discover the latest build (`Jenkinsfile:61`).
 
 Final filename is lowercased `shiny-server-<version>-<arch>.<ext>`
-(`CMakeLists.txt:165-166`), with arch from `dpkg --print-architecture` or
-`arch` (`CMakeLists.txt:91-106`).
+(`CPACK_PACKAGE_FILE_NAME` in `CMakeLists.txt`). `make-package.sh` passes the arch,
+because each kind of package has its own names: `amd64` for a .deb is `x86_64` for
+an .rpm.
 
 ## Package scripts
 
 All four/five maintainer scripts are `.in` templates run through
 `configure_file` so `${CMAKE_INSTALL_PREFIX}` is substituted
-(`CMakeLists.txt:132-150`).
+(`CMakeLists.txt`).
 
 **Debian** (`packaging/debian-control/`) attaches postinst, prerm, postrm via
-`CPACK_DEBIAN_PACKAGE_CONTROL_EXTRA` (`CMakeLists.txt:139`). `postinst.in`
+`CPACK_DEBIAN_PACKAGE_CONTROL_EXTRA`. `postinst.in`
 does user creation (`useradd -r -m shiny`, relying on Debian's
 useradd creating the group), directory seeding, logrotate placement, LANG
 inference, and service registration.
 
 **RPM** (`packaging/rpm-script/`) is stranger. CMake reads the *rendered*
-`posttrans.sh` into a variable (`CMakeLists.txt:144-146`) and then
+`posttrans.sh` into a variable and then
 `postinst.sh.in` ends with a literal `%posttrans` line followed by
 `${RPM_POSTTRANS_SCRIPT}` (`packaging/rpm-script/postinst.sh.in:49-51`) —
 i.e. it **smuggles an entire extra spec section into the generated spec file
@@ -208,7 +206,7 @@ upgrade it starts *after* the old package's files have been removed. This hack
 is fragile against CMake versions: `docker/jenkins/Dockerfile.centos8:27`
 explicitly warns to avoid CMake 3.18-3.20 "due to `%posttrans` issue".
 
-Also note `CMakeLists.txt:158-159`: `%define ignore #` plus
+Also note, in `CMakeLists.txt`: `%define ignore #` plus
 `CPACK_RPM_USER_FILELIST "%ignore /opt"` — a workaround so the RPM does not
 claim ownership of `/opt` itself.
 
@@ -250,7 +248,7 @@ The `postrm` scripts remove the `/usr/bin` symlink, the unit, and
 
 **`tools/test-package.sh <image> <package> [<older package>]`** installs,
 upgrades and removes a package in Docker, with and without systemd. Run it after
-changing any package script. CI runs it for the .deb only.
+changing any package script. CI runs it for both packages.
 
 ## CI
 
@@ -277,12 +275,15 @@ copies that diverge only in target platforms and publishing:
   (`Jenkinsfile.internal:145-160`).
 - `docker/jenkins/publish-build.sh:113-118` infers open-source vs professional
   by testing for `CMakeOverlay.txt` — the same file CMake conditionally
-  includes at `CMakeLists.txt:127-129`. That overlay is the Shiny Server Pro
+  includes in `CMakeLists.txt`. That overlay is the Shiny Server Pro
   hook; it is absent from this repo.
 
-GitHub Actions also builds the .deb, only to test it. The `package` job passes it on
-to `package-scripts` (installing, upgrading, removing) and `test-package` (real
-apps in real R; see "The installed package" in `testingGuide.md`).
+GitHub Actions also builds both packages, only to test them; releases come from
+Jenkins. The `package` job makes both on Ubuntu 24.04, without a compiler, and
+passes them on. `package-scripts` (.deb) and `package-scripts-rpm`
+install, upgrade and remove them. `test-package` (.deb), `test-package-rpm` and
+`test-package-sles` run real apps in real R;
+see "The installed package" in `testingGuide.md`.
 
 ## Developer setup
 
@@ -309,7 +310,7 @@ and the launcher and the test suite run — this is what commit 3d31ccf ("Allow 
 macOS") enabled, and NEWS 1.5.23 advertises. What does *not* work: pandoc
 vendoring fetches Linux binaries, and `packaging/make-package.sh` cannot
 produce a package (no `dpkg`/`rpm`, and the generator autodetect at
-`packaging/make-package.sh:11-17` finds neither, so it exits with usage). macOS
+`packaging/make-package.sh` finds neither, so it exits with usage). macOS
 is a *development* platform only; releases are Linux-only.
 
 **FreeBSD**: runs from source, like macOS. Install `bash`, `git`, `node24` and
