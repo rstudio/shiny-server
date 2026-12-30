@@ -1,10 +1,8 @@
 {
   "name": "shiny-server",
-  "preferGlobal": "true",
   "version": "1.5.28",
   "author": "RStudio <node@rstudio.com>",
   "description": "Application server for the Shiny web framework for R",
-  "bin": "./dist/main.js",
   "scripts": {
     "prestart": "npm run build",
     "start": "node ./dist/main.js",
