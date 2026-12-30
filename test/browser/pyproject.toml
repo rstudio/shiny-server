@@ -1,0 +1,15 @@
+[project]
+name = "browser-tests"
+version = "0.0.0"
+requires-python = ">=3.11"
+dependencies = [
+    "pytest",
+    "pytest-playwright",
+    "shiny",
+]
+
+[tool.uv]
+package = false
+# As in dev/apps/py-hello: no committed uv.lock, and no releases less than 7
+# days old. Needs uv 0.9.17 or later.
+exclude-newer = "7 days"

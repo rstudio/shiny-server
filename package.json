@@ -14,6 +14,7 @@
     "test:unit": "mocha test",
     "test:integration": "mocha test/integration",
     "test:r": "mocha test/integration-r",
+    "test:browser": "cd test/browser && uv run pytest",
     "test:root": "tools/test-root.sh"
   },
   "repository": {

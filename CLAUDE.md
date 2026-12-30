@@ -67,6 +67,12 @@ npm run test:root    # file reading as another user, bookmark folders, app logs 
                      # safeTail_p (fsutil.js)
 ```
 
+**Run the browser tests (needs uv, and R with shiny):**
+```bash
+(cd test/browser && uv run playwright install chromium)   # once
+npm run test:browser
+```
+
 **Rebuild the C++ addon (after editing `src/posix.cc`):**
 ```bash
 tools/build-native.sh    # writes lib/native/*.node; commit the result (CI enforces freshness)
