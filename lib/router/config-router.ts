@@ -1,5 +1,5 @@
 /*
- * config-router.js
+ * config-router.ts
  *
  * Copyright (C) 2009-13 by RStudio, Inc.
  *
@@ -11,35 +11,40 @@
  *
  */
 // TODO: Drop root whenever possible
-const fs = require('fs');
-const path = require('path');
-const util = require('util');
-const assert = require('assert');
-const _ = require('underscore');
-const iputil = require('../core/iputil');
-const map = require('../core/map');
-const paths = require('../core/paths');
-const permissions = require('../core/permissions');
-const Q = require('q');
-const qutil = require('../core/qutil');
-const router = require('./router');
-const url_util = require('../core/url-util');
-const UserDirsRouter = require('./user-dirs-router');
-const config = require('../config/config');
-const userDb = require('../core/user-db');
-const DirectoryRouter = require('./directory-router');
-const throwForNode = require('../config/schema').throwForNode;
-const configRouterUtil = require('./config-router-util');
+import fs = require('fs');
+import util = require('util');
+import assert = require('assert');
+import _ = require('underscore');
+import iputil = require('../core/iputil');
+import map = require('../core/map');
+import paths = require('../core/paths');
+import permissions = require('../core/permissions');
+import Q = require('q');
+import router = require('./router');
+import url_util = require('../core/url-util');
+import UserDirsRouter = require('./user-dirs-router');
+import config = require('../config/config');
+import userDb = require('../core/user-db');
+import DirectoryRouter = require('./directory-router');
+import { throwForNode } from '../config/schema';
+import configRouterUtil = require('./config-router-util');
+import type SchedulerRegistry = require('../scheduler/scheduler-registry');
+import type { Request, Response, Router } from '../types';
 
-function resolveRunAsUsers(users) {
+/** What createLocation makes of a location in the config. */
+interface Location extends Router {
+  $path: string;
+  $isExactRedirect: boolean;
+}
+
+function resolveRunAsUsers(users: string[] | undefined) {
   if (!users) return users;
   return users.map(function(user) {
     return user === ':PROCESS_USER:' ? permissions.getProcessUser() : user;
   });
 }
 
-exports.createRouter_p = createRouter_p;
-function createRouter_p(configPath, schedulerRegistry) {
+export function createRouter_p(configPath: string, schedulerRegistry: SchedulerRegistry) {
   return config.read_p(
     configPath, 
     paths.projectFile('config/shiny-server-rules.config'))
@@ -51,7 +56,7 @@ function createRouter_p(configPath, schedulerRegistry) {
   });
 }
 
-function checkPermissions(conf) {
+function checkPermissions(conf: config.ConfigNode) {
   // run_as nodes that can't be obeyed due to permissions
   var users = _.filter(conf.search('run_as', false), function(node) {
     return _.some(node.values.users, function(user){
@@ -113,80 +118,94 @@ function checkPermissions(conf) {
   }
 }
 
-function ConfigRouter(conf, schedulerRegistry) {
-  this.servers = createServers(conf);
-  this.accessLogSpec = createAccessLogSpec(conf.getOne('access_log'));
-  this.socketDir = conf.getValues('socket_dir').path;
+class ConfigRouter {
+  servers: ServerRouter[];
+  accessLogSpec: {path: string, format: string} | null;
+  socketDir?: string;
+  $allowAppOverride: boolean;
+  $templateDir?: string;
+  httpAllowCompression: boolean;
+  httpKeepaliveTimeout: number;
+  sockjsHeartbeatDelay: number;
+  sockjsDisconnectDelay: number;
+  reconnectTimeout?: number;
+  sockjsTokenSecret: Buffer | null;
 
-  this.$allowAppOverride = conf.getValues('allow_app_override').enabled;
-  this.$templateDir = conf.getValues('template_dir').dir;
+  constructor(conf: config.ConfigNode, schedulerRegistry: SchedulerRegistry) {
+    this.servers = createServers(conf);
+    this.accessLogSpec = createAccessLogSpec(conf.getOne('access_log'));
+    this.socketDir = conf.getValues('socket_dir').path;
 
-  this.httpAllowCompression = true;
-  if (conf.getOne('http_allow_compression')) {
-    this.httpAllowCompression = conf.getValues('http_allow_compression').enabled;
+    this.$allowAppOverride = conf.getValues('allow_app_override').enabled;
+    this.$templateDir = conf.getValues('template_dir').dir;
+
+    this.httpAllowCompression = true;
+    if (conf.getOne('http_allow_compression')) {
+      this.httpAllowCompression = conf.getValues('http_allow_compression').enabled;
+    }
+
+    this.httpKeepaliveTimeout = 45 * 1000;
+    if (conf.getOne('http_keepalive_timeout')) {
+      this.httpKeepaliveTimeout = conf.getValues('http_keepalive_timeout').timeout * 1000;
+    }
+
+    this.sockjsHeartbeatDelay = 25 * 1000;
+    if (conf.getOne('sockjs_heartbeat_delay')) {
+      this.sockjsHeartbeatDelay = conf.getValues('sockjs_heartbeat_delay').delay * 1000;
+    }
+
+    this.sockjsDisconnectDelay = 5 * 1000;
+    if (conf.getOne('sockjs_disconnect_delay')) {
+      this.sockjsDisconnectDelay = conf.getValues('sockjs_disconnect_delay').delay * 1000;
+    }
+
+    // In seconds; undefined means the default.
+    this.reconnectTimeout = configRouterUtil.parseReconnectTimeout(conf);
+
+    this.sockjsTokenSecret = readTokenSecret(conf.getOne('sockjs_token_secret_file'));
+
+    var apps = conf.search("application", true);
+    if (apps && apps.length > 0){
+      logger.error("The `application` configuration has been deprecated. Please "+ 
+        "see http://rstudio.github.io/shiny-server/latest/#location for more " +
+        "information on how to adjust your configuration file.");
+      process.exit(1);
+    }
   }
 
-  this.httpKeepaliveTimeout = 45 * 1000;
-  if (conf.getOne('http_keepalive_timeout')) {
-    this.httpKeepaliveTimeout = conf.getValues('http_keepalive_timeout').timeout * 1000;
+  get reconnect(): never {
+    throw new Error("reconnect property not supported");
   }
 
-  this.sockjsHeartbeatDelay = 25 * 1000;
-  if (conf.getOne('sockjs_heartbeat_delay')) {
-    this.sockjsHeartbeatDelay = conf.getValues('sockjs_heartbeat_delay').delay * 1000;
-  }
-
-  this.sockjsDisconnectDelay = 5 * 1000;
-  if (conf.getOne('sockjs_disconnect_delay')) {
-    this.sockjsDisconnectDelay = conf.getValues('sockjs_disconnect_delay').delay * 1000;
-  }
-
-  // In seconds; undefined means the default.
-  this.reconnectTimeout = configRouterUtil.parseReconnectTimeout(conf);
-
-  this.sockjsTokenSecret = readTokenSecret(conf.getOne('sockjs_token_secret_file'));
-
-  var apps = conf.search("application", true);
-  if (apps && apps.length > 0){
-    logger.error("The `application` configuration has been deprecated. Please "+ 
-      "see http://rstudio.github.io/shiny-server/latest/#location for more " +
-      "information on how to adjust your configuration file.");
-    process.exit(1);
-  }
-}
-Object.defineProperty(ConfigRouter.prototype, "reconnect", {
-  get: function() { throw new Error("reconnect property not supported"); }
-});
-(function() {
   // Only the server that matches the request best is asked, even if it has no
   // answer: that can mean "not allowed", and another server has other settings.
-  this.getAppSpec_p = function(req, res) {
+  getAppSpec_p(req: Request, res?: Response): Q.Promise<any> {
     var scored = _.map(this.servers, function(server) {
-      return {server: server, score: server.getScore(req, res)};
+      return {server: server, score: server.getScore(req)};
     });
     // The first of those with the highest score.
-    var best = scored.length && _.max(scored, 'score');
+    var best: any = scored.length && _.max(scored, 'score');
     if (!best || best.score <= 0)
       return Q.resolve(null);
     return best.server.getAppSpec_p(req, res);
-  };
+  }
 
-  this.getAddresses = function() {
+  getAddresses() {
     return _.map(this.servers, function(server) {
       return { address: server.host, port: server.port };
     });
-  };
+  }
 
-  this.getAppOverride = function(){
+  getAppOverride(){
     return this.$allowAppOverride;
   }
-}).call(ConfigRouter.prototype);
+}
 
 /**
  * Crawl the parsed and validated config file data to create an array of
  * ServerRouters.
  */
-function createServers(conf) {
+function createServers(conf: config.ConfigNode) {
   var seenKeys = map.create();
 
   var servers = _.map(conf.search('server'), function(serverNode) {
@@ -227,7 +246,7 @@ function createServers(conf) {
     var locations = _.chain(serverNode.search('location', false, true))
     .map(createLocation)
     .compact()
-    .value();
+    .value() as Location[];
 
     // We get the templateDir at the server level so that a global or server-
     // wide templateDir can be attached to the request directly. We may need
@@ -250,7 +269,7 @@ function createServers(conf) {
   return servers;
 }
 
-function createAccessLogSpec(accessLogNode) {
+function createAccessLogSpec(accessLogNode: config.ConfigNode | null) {
   if (!accessLogNode)
     return null;
   return {
@@ -263,14 +282,14 @@ function createAccessLogSpec(accessLogNode) {
 // around it is dropped, so a trailing newline on one instance's copy doesn't
 // make its tokens fail on another's. latin1 maps every byte to one character
 // and back, so trimming works on a file of raw random bytes too.
-function readTokenSecret(secretNode) {
+function readTokenSecret(secretNode: config.ConfigNode | null) {
   if (!secretNode)
     return null;
   var secretPath = secretNode.values.path;
   var text;
   try {
     text = fs.readFileSync(secretPath, 'latin1');
-  } catch (err) {
+  } catch (err: any) {
     // A new error, without err.code: server-init reports any ENOENT as the
     // config file itself being missing.
     throwForNode(secretNode, new Error('sockjs_token_secret_file: could not ' +
@@ -289,18 +308,25 @@ function readTokenSecret(secretNode) {
  * Delegates requests to sub-routers (locations). Can indicate how well its
  * configuration matches up to a request (`getScore`).
  */
-function ServerRouter(port, host, vhosts, locations, templateDir) {
-  // 0 is a legal port here -- it means an ephemeral port was requested. See
-  // getScore, which treats it as matching any port.
-  assert(typeof port === 'number' && port >= 0);
-  assert(host);
-  this.port = port;
-  this.host = host;
-  this.vhosts = _.invoke(vhosts || [], 'toLowerCase');
-  this.$locations = locations;
-  this.$templateDir = templateDir;
-}
-(function() {
+class ServerRouter {
+  port: number;
+  host: string;
+  vhosts: string[];
+  $locations: Location[];
+  $templateDir?: string;
+
+  constructor(port: number, host: string, vhosts: string[] | undefined, locations: Location[], templateDir?: string) {
+    // 0 is a legal port here -- it means an ephemeral port was requested. See
+    // getScore, which treats it as matching any port.
+    assert(typeof port === 'number' && port >= 0);
+    assert(host);
+    this.port = port;
+    this.host = host;
+    this.vhosts = _.invoke(vhosts || [], 'toLowerCase');
+    this.$locations = locations;
+    this.$templateDir = templateDir;
+  }
+
   /**
    * This score decides which server answers a given request: the one with the
    * highest score, or if two servers have the same score, the first one in the
@@ -320,7 +346,7 @@ function ServerRouter(port, host, vhosts, locations, templateDir) {
    * - Server has same virtual host: 3 points
    * - Server has differing virtual host: fail
    */
-  this.getScore = function(req, res) {
+  getScore(req: Request) {
     var score = 0;
 
     if (!req.address && !req.connection) {
@@ -362,10 +388,10 @@ function ServerRouter(port, host, vhosts, locations, templateDir) {
 
     assert(score > 0);
     return score;
-  };
+  }
 
-  this.getAppSpec_p = function(req, res) {
-    assert(this.getScore(req, res) > 0);
+  getAppSpec_p(req: Request, res?: Response): Q.Promise<any> {
+    assert(this.getScore(req) > 0);
 
     // Attach the templateDir directly to the request so that we can properly
     // generate pages without needing an AppSpec.
@@ -373,7 +399,7 @@ function ServerRouter(port, host, vhosts, locations, templateDir) {
 
     var reqUrl = url_util.parseRequestUrl(req.url);
     var pathname = reqUrl.pathname || '';
-    var matches = [];
+    var matches: {location: Location, rest: string, isExact: boolean}[] = [];
     _.each(this.$locations, function(location) {
       var spelled = url_util.matchLocation(pathname, location.$path);
       if (spelled === null)
@@ -393,7 +419,7 @@ function ServerRouter(port, host, vhosts, locations, templateDir) {
     // Only the innermost location is asked, even if it has no answer: that can
     // mean "not allowed", and an outer one has other settings, such as run_as.
     // If two have the same path, it is the first one.
-    var innermost = _.max(matches, function(match) {
+    var innermost = (_.max as any)(matches, function(match: any) {
       return match.location.$path.split('/').length + (match.isExact ? 0.5 : 0);
     });
     if (innermost.isExact)
@@ -410,15 +436,15 @@ function ServerRouter(port, host, vhosts, locations, templateDir) {
     res.writeHead(301, {'Location': target});
     res.end();
     return Q.resolve(true);
-  };
-}).call(ServerRouter.prototype);
+  }
+}
 
-function joinUrlParts(a, b) {
+function joinUrlParts(a: string, b: string) {
   return a.replace(/\/$/, '') + '/' + b.replace(/^\//, '');
 }
 
 // The URL path of a location, in the form that browsers send it.
-function deriveLocationPath(locNode) {
+function deriveLocationPath(locNode: config.ConfigNode) {
   var path = locNode.values.path;
   while (locNode.parent && locNode.parent.name === 'location') {
     locNode = locNode.parent;
@@ -428,7 +454,7 @@ function deriveLocationPath(locNode) {
     path = '/' + path;
   return path.replace(/\/{2,}/g, '/')
     .replace(/[^\x21-\x7e]+|["#<>?\\^`{}]/g, encodeURIComponent)
-    .replace(/%[0-9a-f]{2}/gi, function(escaped) {
+    .replace(/%[0-9a-f]{2}/gi, function(escaped: string) {
       var character = unescape(escaped);
       return /[\w\-.~]/.test(character) ? character : escaped.toUpperCase();
     });
@@ -439,7 +465,7 @@ function deriveLocationPath(locNode) {
  * permissions.readFilesAs. Warns if `runas` names no account to do that, or to
  * run apps: then every request there fails, and only this says why up front.
  */
-function pickFileReader(locNode, runas) {
+function pickFileReader(locNode: config.ConfigNode, runas: any) {
   var username = permissions.readFilesAs(runas);
   if (username && !permissions.pickRunAs(runas)) {
     var names = runas.join(' ');
@@ -452,7 +478,7 @@ function pickFileReader(locNode, runas) {
   return username;
 }
 
-function createSiteDir(locNode, node, settings) {
+function createSiteDir(locNode: config.ConfigNode, node: config.ConfigNode, settings: any): Router {
   var locPath = deriveLocationPath(locNode);
   var rootPath = deriveLocationPath(node.parent);
 
@@ -479,7 +505,7 @@ function createSiteDir(locNode, node, settings) {
   }
 }
 
-function createAppDir(locNode, node, settings) {
+function createAppDir(locNode: config.ConfigNode, node: config.ConfigNode, settings: any) {
   if (locNode.depth !== (node.depth - 1)) {
     throwForNode(locNode, new Error('A location node may not inherit the app_dir directive.'));
   }
@@ -508,7 +534,8 @@ function createAppDir(locNode, node, settings) {
  *   'user_apps' (which ignores the run_as directive), or 'user_dirs' (which 
  *   respects the run_as directive).
  **/
-function createUserApps(locNode, node, settings, userDirsMode) {
+function createUserApps(locNode: config.ConfigNode, node: config.ConfigNode, settings: any,
+    userDirsMode?: boolean): Router {
   var locPath = deriveLocationPath(locNode);
   var rootPath = deriveLocationPath(node.parent);
 
@@ -530,9 +557,10 @@ function createUserApps(locNode, node, settings, userDirsMode) {
   var groupsNode = locNode.getOne('members_of');
   var groups = locNode.getValues('members_of').groups || [];
   // groups is a list of group names; map it to a list of numeric group IDs
-  groups = _.map(groups, function(group) {
+  groups = _.map(groups, function(group: string) {
+    var groupInfo;
     try {
-      var groupInfo = userDb.lookupGroup(group);
+      groupInfo = userDb.lookupGroup(group);
       if (!groupInfo) {
         throwForNode(groupsNode,
             new Error('Group "' + group + '" does not exist'));
@@ -554,7 +582,7 @@ function createUserApps(locNode, node, settings, userDirsMode) {
   }
 }
 
-function createRedirect(locNode, node, settings) {
+function createRedirect(locNode: config.ConfigNode, node: config.ConfigNode): Router {
   var locPath = deriveLocationPath(locNode);
   var rootPath = deriveLocationPath(node.parent);
 
@@ -573,7 +601,7 @@ function createRedirect(locNode, node, settings) {
  * it represents. $path is its URL path. With $isExactRedirect, only that URL
  * is in the location, and nothing below it.
  */
-function createLocation(locNode) {
+function createLocation(locNode: config.ConfigNode): Location | null {
   // TODO: Include ancestor locations in path
   var path = locNode.values.path;
 
@@ -611,7 +639,7 @@ function createLocation(locNode) {
   return location;
 }
 
-function createLocationRouter(locNode, node, settings) {
+function createLocationRouter(locNode: config.ConfigNode, node: config.ConfigNode, settings: any): any {
   switch (node.name) {
     case 'site_dir':
       return createSiteDir(locNode, node, settings);
@@ -622,7 +650,7 @@ function createLocationRouter(locNode, node, settings) {
     case 'user_dirs':
       return createUserApps(locNode, node, settings, true);
     case 'redirect':
-      return createRedirect(locNode, node, settings);
+      return createRedirect(locNode, node);
     default:
       throwForNode(locNode, new Error('Node name ' + node.name + ' was not expected here'));
   }

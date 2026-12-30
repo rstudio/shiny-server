@@ -1,5 +1,5 @@
 /*
- * local-config-router.js
+ * local-config-router.ts
  *
  * Copyright (C) 2009-13 by RStudio, Inc.
  *
@@ -11,8 +11,11 @@
  *
  */
 
-var AppConfig = require("../config/app-config").AppConfig;
-var configRouterUtil = require('./config-router-util');
+import { AppConfig } from "../config/app-config";
+import configRouterUtil = require('./config-router-util');
+import type { Request, Response, Router } from '../types';
+import type { AppSpec } from '../worker/app-spec';
+import type { EventEmitter } from 'events';
 
 // Router that supplements an appSpec with the local app config file
 //   provided in this app's directory. 
@@ -21,20 +24,24 @@ var configRouterUtil = require('./config-router-util');
 //   order to properly cache the local configurations, so this router
 //   must sit /outside/ of the RestartRouter. And that level of caching
 //   is important as it can offer 20-30% speedup on connection open.
-module.exports = LocalConfigRouter;
-function LocalConfigRouter(router, eventBus) {
-  this.$router = router;
-  this.$appConfig = new AppConfig(eventBus);
-}
-(function() {
-  this.getAppSpec_p = function(req, res) {
+class LocalConfigRouter {
+  $router: Router;
+  $appConfig: AppConfig;
+  $allowAppOverride?: boolean;
+
+  constructor(router: Router, eventBus: EventEmitter) {
+    this.$router = router;
+    this.$appConfig = new AppConfig(eventBus);
+  }
+
+  getAppSpec_p(req: Request, res?: Response) {
     var self = this;
-    return this.$router.getAppSpec_p.apply(this.$router, arguments)
-    .then(function(appSpec) {
+    return this.$router.getAppSpec_p(req, res)
+    .then(function(appSpec: AppSpec) {
       if (appSpec && typeof(appSpec) === 'object' && self.$allowAppOverride) {
   			// Supplement the global appSpec with a local one, if it exists.
   			return self.$appConfig.readConfig_p(appSpec)
-  			.then(function(config){
+  			.then(function(config: any){
           if (config){
             // parse the global config
   			    var appSettings = configRouterUtil.parseApplication({}, config);
@@ -44,20 +51,22 @@ function LocalConfigRouter(router, eventBus) {
   			  }
   			  return (appSpec);
   			})
-        .fail(function(err){
+        .fail(function(err: any){
           throw new Error("Invalid local app configuration file: " + err);
         });
       } else {
         return appSpec;
       }
     });
-  };
+  }
 
   /**
    * Set whether or not local apps should be allowed to override 
    * global server settings with local .shiny_app.conf files.
    */
-  this.setAppOverride = function(enabled){
+  setAppOverride(enabled: boolean){
     this.$allowAppOverride = enabled;
   }
-}).call(LocalConfigRouter.prototype);
+}
+
+export = LocalConfigRouter;

@@ -1,5 +1,5 @@
 /*
- * squash-run-as-router.js
+ * squash-run-as-router.ts
  *
  * Copyright (C) 2009-13 by RStudio, Inc.
  *
@@ -22,17 +22,21 @@
  * considered as a candidate.
  **/
 
-var _ = require('underscore');
-var permissions = require('../core/permissions');
+import _ = require('underscore');
+import permissions = require('../core/permissions');
+import type { Request, Response, Router } from '../types';
+import type { AppSpec } from '../worker/app-spec';
 
-module.exports = SquashRouter;
-function SquashRouter(router) {
-  this.$router = router;
-}
-(function() {
-  this.getAppSpec_p = function(req, res) {
-    return this.$router.getAppSpec_p.apply(this.$router, arguments)
-    .then(function(appSpec) {
+class SquashRouter {
+  $router: Router;
+
+  constructor(router: Router) {
+    this.$router = router;
+  }
+
+  getAppSpec_p(req: Request, res?: Response) {
+    return this.$router.getAppSpec_p(req, res)
+    .then(function(appSpec: AppSpec) {
       if (appSpec && typeof(appSpec) === 'object' && 
           appSpec.runAs && _.isArray(appSpec.runAs)) {
         appSpec.runAs = permissions.pickRunAs(appSpec.runAs);
@@ -40,5 +44,7 @@ function SquashRouter(router) {
 
       return appSpec;      
     });
-  };
-}).call(SquashRouter.prototype);
+  }
+}
+
+export = SquashRouter;

@@ -1,5 +1,5 @@
 /*
- * user-dirs-router.js
+ * user-dirs-router.ts
  *
  * Copyright (C) 2009-13 by RStudio, Inc.
  *
@@ -11,40 +11,45 @@
  *
  */
 
-var Q = require('q');
-var qutil = require('../core/qutil');
-var userDb = require('../core/user-db');
-var AppSpec = require('../worker/app-spec');
-var regexp_quote = require('../core/re-quote');
-var fs = require('fs');
-var path = require('path');
-var url_util = require('../core/url-util');
-var _ = require('underscore');
-var DirectoryRouter = require('./directory-router');
+import Q = require('q');
+import '../core/qutil';
+import userDb = require('../core/user-db');
+import regexp_quote = require('../core/re-quote');
+import path = require('path');
+import url_util = require('../core/url-util');
+import _ = require('underscore');
+import DirectoryRouter = require('./directory-router');
+import type { Request, Response } from '../types';
 
-module.exports = UserDirsRouter;
 /**
  * @param runas An optional object representing the run_as object in the config 
  *   file at this location. If not provided, apps will respect the runas setting.
  *   If falsey, it will run as the user to whom the application belongs (as 
  *   determined by the URL).
  **/
-function UserDirsRouter(prefix, groups, settings, runas, dirIndex) {
-  prefix = prefix.replace(/\/$/m, ''); // strip trailing slash, if any
-  this.$prefix = prefix;
-  this.$groups = groups || [];
-  this.$settings = settings || {};
-  this.$runas = runas;
-  this.$dirIndex = dirIndex || false;
-  this.$rePath = new RegExp(
-      '^' + regexp_quote(prefix) + '/([^/]+)(?=/|$)');
-}
+class UserDirsRouter {
+  $prefix: string;
+  $groups: number[];
+  $settings: any;
+  $runas: any;
+  $dirIndex: boolean;
+  $rePath: RegExp;
 
-(function() {
-  this.getAppSpec_p = function(req, res) {
+  constructor(prefix: string, groups: number[], settings: any, runas: any, dirIndex: boolean) {
+    prefix = prefix.replace(/\/$/m, ''); // strip trailing slash, if any
+    this.$prefix = prefix;
+    this.$groups = groups || [];
+    this.$settings = settings || {};
+    this.$runas = runas;
+    this.$dirIndex = dirIndex || false;
+    this.$rePath = new RegExp(
+        '^' + regexp_quote(prefix) + '/([^/]+)(?=/|$)');
+  }
+
+  getAppSpec_p(req: Request, res?: Response): Q.Promise<any> {
     var self = this;
     var reqUrl = url_util.parseRequestUrl(req.url);
-    var m = this.$rePath.exec(reqUrl.pathname);
+    var m = this.$rePath.exec(reqUrl.pathname!);
     if (!m)
       return Q(null);
 
@@ -107,5 +112,7 @@ function UserDirsRouter(prefix, groups, settings, runas, dirIndex) {
         return dirRouter.getAppSpec_p(req, res);
       });
     });
-  };
-}).call(UserDirsRouter.prototype);
+  }
+}
+
+export = UserDirsRouter;
