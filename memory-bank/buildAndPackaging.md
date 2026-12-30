@@ -288,6 +288,10 @@ install, upgrade and remove them. `test-package` (.deb), `test-package-rpm` and
 `test-package-sles` run real apps in real R;
 see "The installed package" in `testingGuide.md`.
 
+A run that is started by hand or through the API takes a `build_number`, the last
+part of the packages' version; otherwise it is 0. The `deb` and `rpm` files that
+a run keeps have the package and its `VERSION` file.
+
 ## Developer setup
 
 `tools/setup-devenv-debian.sh` / `-redhat.sh` install make, git and cmake, then delegate to

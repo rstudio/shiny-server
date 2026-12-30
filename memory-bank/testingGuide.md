@@ -29,6 +29,10 @@ test directory that isn't added in both places silently doesn't run. (Note
 `Jenkinsfile.internal:138` still runs `mocha test` only, so the internal build skips
 the integration tier.)
 
+**`test-oldest` runs the same tests on Ubuntu 20.04 and Rocky Linux 8,** with the
+bundled Node and not as root. Red Hat systems differ in small ways, such as which
+group IDs exist.
+
 **`pr-done` is the one check meant to be required on `master`,** so that GitHub's
 auto-merge waits for everything. It waits for every other check on the pull request,
 so new jobs need no change there. Don't require Jenkins itself: it reports on only
