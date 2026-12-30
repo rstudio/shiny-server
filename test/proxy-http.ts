@@ -271,6 +271,18 @@ describe('ShinyProxy.httpListener', function() {
     });
   });
 
+  it('ends the response, and carries on, if the error page can\'t be shown', function() {
+    var proxy = makeProxy(makeAppSpec('/app'), function() {
+      return makeWorkerEntry(Q.reject(new Error('no such app')));
+    });
+    var res = makeRes();
+    res.writeHead = function() { throw new Error('too late'); };
+    proxy.httpListener(makeReq('/app/'), res);
+    return res.done_p.then(function() {
+      assert.strictEqual(res.body, '');
+    });
+  });
+
   describe('connection accounting', function() {
     it('acquires http, and pending for an app page, then releases on finish', function() {
       var entry = makeWorkerEntry(Q.defer().promise);
