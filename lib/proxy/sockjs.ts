@@ -1,5 +1,5 @@
 /*
- * sockjs.js
+ * sockjs.ts
  *
  * Copyright (C) 2009-13 by RStudio, Inc.
  *
@@ -10,19 +10,23 @@
  * AGPL (http://www.gnu.org/licenses/agpl-3.0.txt) for more details.
  *
  */ 
-var pause = require('pause');
-var Q = require('q');
-var sockjs = require('sockjs');
-var OutOfCapacityError = require('../core/errors').OutOfCapacity;
-var _ = require('underscore');
-var fsutil = require('../core/fsutil');
-var shutdown = require('../core/shutdown');
-var render = require('../core/render');
-var MultiplexSocket = require('./multiplex');
-var RobustSockJS = require('./robust-sockjs');
-var errorcode = require("./errorcode");
-var url_util = require('../core/url-util');
-var pathParams = require("shiny-server-client/common/path-params");
+import pause = require('pause');
+import Q = require('q');
+import sockjs = require('sockjs');
+import { OutOfCapacity as OutOfCapacityError } from '../core/errors';
+import _ = require('underscore');
+import fsutil = require('../core/fsutil');
+import shutdown = require('../core/shutdown');
+import render = require('../core/render');
+import MultiplexSocket = require('./multiplex');
+import RobustSockJS = require('./robust-sockjs');
+import errorcode = require("./errorcode");
+import url_util = require('../core/url-util');
+import pathParams = require("shiny-server-client/common/path-params");
+import type { Request, Response, Router } from '../types';
+import type { AppSpec } from '../worker/app-spec';
+import type SchedulerRegistry = require('../scheduler/scheduler-registry');
+import type { TokenIssuer } from './sockjs-token';
 
 // The /t=<token> segment of a SockJS URL, with what precedes it in $1. Only
 // matched right after __sockjs__ (and the robust-session segment), where
@@ -44,15 +48,14 @@ var SESSION_PATH = new RegExp('^' + SOCKJS_PREFIX +
   '/[^/.]+/([^/.]+)/[^/]+/?$');
 
 /**
- * @param tokenIssuer A TokenIssuer (lib/proxy/sockjs-token.js). Every
+ * @param tokenIssuer A TokenIssuer (lib/proxy/sockjs-token.ts). Every
  *   physical SockJS connection must carry one of its tokens as the `t=` path
  *   param, or it is closed before it reaches any app.
  * @param reconnectTimeout How long a dropped session can be resumed, in
  *   seconds. If undefined, RobustSockJS uses its default.
  */
-exports.createServer = createServer;
-function createServer(router, schedulerRegistry, heartbeatDelay, disconnectDelay,
-    tokenIssuer, reconnectTimeout) {
+export function createServer(router: Router, schedulerRegistry: SchedulerRegistry, heartbeatDelay: number, disconnectDelay: number,
+    tokenIssuer: TokenIssuer, reconnectTimeout?: number) {
   if (!heartbeatDelay || heartbeatDelay < 0) {
     logger.warn("Ignoring invalid SockJS heartbeat delay: " + heartbeatDelay);
     heartbeatDelay = 25 * 1000;
@@ -77,14 +80,14 @@ function createServer(router, schedulerRegistry, heartbeatDelay, disconnectDelay
   refuseReservedSessionIds(sockjsServer);
 
   var robust = new RobustSockJS(reconnectTimeout);
-  sockjsServer.on('connection', function(conn) {
+  sockjsServer.on('connection', function(conn: any) {
     if (!conn) {
       logger.debug('Falsy SockJS connection detected');
       return;
     }
     // Checked on every physical connection, before robust reconnection can
     // resume an existing session; multiplex channels inherit the result.
-    // See lib/proxy/sockjs-token.js for why this stops cross-site hijacking.
+    // See lib/proxy/sockjs-token.ts for why this stops cross-site hijacking.
     var dir = conn.url.replace(/\/__sockjs__\/.*$/, '/');
     if (!tokenIssuer.verify(pathParams.extractParams(conn.url).t, dir)) {
       logger.warn('Refusing SockJS connection with a missing, invalid, or ' +
@@ -104,7 +107,7 @@ function createServer(router, schedulerRegistry, heartbeatDelay, disconnectDelay
     onMultiplexConnect(robustConn);
   });
 
-  function onMultiplexConnect(conn){
+  function onMultiplexConnect(conn: any){
     var msSocket = new MultiplexSocket(conn);
     msSocket.on('connection', function(mconn) {
       handleMultiplexChannel(mconn, conn.robust, conn.url);
@@ -117,7 +120,7 @@ function createServer(router, schedulerRegistry, heartbeatDelay, disconnectDelay
    * @param physicalUrl The URL of the physical SockJS connection the channel
    *   was opened on.
    */
-  function handleMultiplexChannel(conn, robust, physicalUrl) {
+  function handleMultiplexChannel(conn: any, robust: boolean, physicalUrl: string) {
     if (!conn) {
       // We saw conn===null in the wild one time
       logger.debug('Falsy SockJS connection detected');
@@ -130,7 +133,7 @@ function createServer(router, schedulerRegistry, heartbeatDelay, disconnectDelay
     var paused = pause(conn);
     // What app is the client trying to reach?
     router.getAppSpec_p(conn)
-    .then(function(appSpec) {
+    .then(function(appSpec: AppSpec | true | null): any {
       if (!appSpec) {
         logger.error('Websocket 404: ' + redactToken(conn.url));
         return;
@@ -139,7 +142,7 @@ function createServer(router, schedulerRegistry, heartbeatDelay, disconnectDelay
         return;  // Request was fully handled
       }
       return routesToSameApp_p(conn, physicalUrl, appSpec)
-      .then(function(sameApp) {
+      .then(function(sameApp: boolean) {
         if (!sameApp) {
           logger.warn('Refusing multiplex channel to ' + redactToken(conn.url) +
             ', which is not the app its connection was opened for');
@@ -154,15 +157,15 @@ function createServer(router, schedulerRegistry, heartbeatDelay, disconnectDelay
         connectToApp(conn, appSpec);
       });
     })
-    .fail(function(err) {
+    .fail(function(err: any) {
       // A router can reject for operational reasons, e.g. a user_dirs account
-      // lookup that times out. Without this, .done() rethrows, and lib/main.js
+      // lookup that times out. Without this, .done() rethrows, and lib/main.ts
       // turns the uncaught exception into a shutdown of the whole server.
       logger.error('Error routing SockJS connection for ' +
         redactToken(conn.url) + ': ' + err);
       try {
         conn.close();
-      } catch (closeErr) {
+      } catch (closeErr: any) {
         logger.error('Failed to close SockJS conn: ' + closeErr.message);
       }
     })
@@ -180,27 +183,27 @@ function createServer(router, schedulerRegistry, heartbeatDelay, disconnectDelay
   // let through to one path could reach any app on the server. Apps embedded
   // in a page (shiny's subapps, as in R Markdown) are served by the page's own
   // worker, so they pass.
-  function routesToSameApp_p(channel, physicalUrl, appSpec) {
+  function routesToSameApp_p(channel: any, physicalUrl: string, appSpec: AppSpec): Q.Promise<boolean> {
     if (channel.url === physicalUrl)
       return Q(true);
     return router.getAppSpec_p(_.extend({}, channel, {url: physicalUrl}))
-    .then(function(physicalAppSpec) {
+    .then(function(physicalAppSpec: AppSpec | true | null) {
       return !!physicalAppSpec && physicalAppSpec !== true &&
         physicalAppSpec.getKey() === appSpec.getKey();
     });
   }
 
-  function connectToApp(conn, appSpec) {
+  function connectToApp(conn: any, appSpec: AppSpec) {
 
     // The connection to the worker process.
-    var wsClient = null;
+    var wsClient: any = null;
 
     // Buffer queue for any events that arrive on the SockJS connection before
     // the worker websocket connection has been established.
-    var connEventQueue = [];
+    var connEventQueue: {event: string, data: any[]}[] = [];
 
     // Giving this event listener a name so we can remove it later
-    var connDataHandler = function(message) {
+    var connDataHandler = function(message: string) {
       connEventQueue.push({event: 'data', data: [message]});
     };
 
@@ -215,13 +218,13 @@ function createServer(router, schedulerRegistry, heartbeatDelay, disconnectDelay
     //TODO: clean this up. This should be a part of the promise chain, but
     // when returning an error, it would just crash as an unhandled excptn
     // and never make it into the .fail().
-    var wrk;
+    var wrk: ReturnType<SchedulerRegistry['getWorker']>;
     try{
       // Can't specify the URL that we're requesting, so provide 'ws' to
       // represent that this request is for a web socket.
       wrk = schedulerRegistry.getWorker(appSpec, 'ws');
     }
-    catch(err){
+    catch (err: any){
       if (err instanceof OutOfCapacityError){
         conn.close(errorcode.OUT_OF_CAPACITY, "Out of capacity");
         return;
@@ -259,7 +262,7 @@ function createServer(router, schedulerRegistry, heartbeatDelay, disconnectDelay
       pathInfo = pathInfo.replace(/\/__sockjs__\/.*/, "/websocket/");
       wsClient = appWorkerHandle.endpoint.createWebSocketClient(pathInfo);
 
-      wsClient.onopen = function(event) {
+      wsClient.onopen = function(event: any) {
         conn.removeListener('data', connDataHandler);
         conn.on('data', _.bind(wsClient.send, wsClient));
 
@@ -271,17 +274,17 @@ function createServer(router, schedulerRegistry, heartbeatDelay, disconnectDelay
         }
       };
 
-      wsClient.onerror = function(event) {
+      wsClient.onerror = function(event: any) {
         // TODO: Send error message and stderr to client via websocket; this
         // means we couldn't connect to the websocket
         conn.close();
       };
 
-      wsClient.onmessage = function(event) {
+      wsClient.onmessage = function(event: any) {
         conn.write(event.data);
       };
 
-      wsClient.onclose = function(event) {
+      wsClient.onclose = function(event: any) {
         // Did the client side already close? If so, then this is a normal
         // close, no need to log anything.
         if (conn.readyState > 1) // closing or closed
@@ -290,8 +293,8 @@ function createServer(router, schedulerRegistry, heartbeatDelay, disconnectDelay
         // Send error message and stderr to client via websocket; this
         // is an unexpected close (i.e. the R process terminated).
         fsutil.safeTail_p(appWorkerHandle.logFilePath, 8192,
-          appSpec.settings.readFilesAs, appSpec.runAs)
-        .fail(function(consoleLog) {
+          appSpec.settings.readFilesAs, appSpec.runAs as string)
+        .fail(function() {
           return '';
         })
         .then(function(consoleLog) {
@@ -323,7 +326,7 @@ function createServer(router, schedulerRegistry, heartbeatDelay, disconnectDelay
             } else {
               conn.close(errorcode.APP_EXIT, "The application unexpectedly exited");
             }
-          } catch (err) {
+          } catch (err: any) {
             logger.error('Failed to close SockJS conn: ' + err.message);
           }
         })
@@ -331,12 +334,12 @@ function createServer(router, schedulerRegistry, heartbeatDelay, disconnectDelay
       };
 
     })
-    .fail(function(err) {
+    .fail(function(err: any) {
       // TODO: Write error to websocket, or something
       logger.error('Error getting worker: ' + err);
       try {
         conn.close();
-      } catch (err) {
+      } catch (err: any) {
         logger.error('Failed to close SockJS conn: ' + err.message);
       }
     })
@@ -355,13 +358,13 @@ function createServer(router, schedulerRegistry, heartbeatDelay, disconnectDelay
  *
  * WebSocket upgrades don't need this: sockjs doesn't look those up by id.
  */
-function refuseReservedSessionIds(sockjsServer) {
+function refuseReservedSessionIds(sockjsServer: any) {
   var createMiddleware = sockjsServer.middleware;
-  sockjsServer.middleware = function() {
+  sockjsServer.middleware = function(this: any) {
     var handler = createMiddleware.apply(this, arguments);
-    var guarded = function(req, res, next) {
+    var guarded: any = function(req: Request, res: Response, next: () => void) {
       var m = /\/__sockjs__\//.test(req.url) &&
-        SESSION_PATH.exec(url_util.parseRequestUrl(req.url).pathname);
+        SESSION_PATH.exec(url_util.parseRequestUrl(req.url).pathname!);
       if (m && m[1] in Object.prototype) {
         res.writeHead(404, {'Content-Type': 'text/plain; charset=UTF-8'});
         res.end('404 Error: Page not found\n');
@@ -375,6 +378,6 @@ function refuseReservedSessionIds(sockjsServer) {
 }
 
 /** @param {string} url */
-function redactToken(url) {
+function redactToken(url: string) {
   return url.replace(TOKEN_SEGMENT, '$1/t=...');
 }

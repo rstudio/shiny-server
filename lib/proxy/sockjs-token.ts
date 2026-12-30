@@ -1,5 +1,5 @@
 /*
- * sockjs-token.js
+ * sockjs-token.ts
  *
  * Copyright (C) 2026 by Posit Software, PBC
  *
@@ -24,7 +24,7 @@
  *    R/SockJSAdapter.R and python/SockJSAdapter.py) GETs `__token__` relative
  *    to the app page, using an ordinary XHR.
  * 2. It puts the response in the SockJS URL as the `t=` path param.
- * 3. lib/proxy/sockjs.js refuses any connection whose `t=` does not verify.
+ * 3. lib/proxy/sockjs.ts refuses any connection whose `t=` does not verify.
  *
  * A page on another origin can make the browser send step 1, but the
  * same-origin policy keeps it from reading the response: the token endpoint
@@ -50,7 +50,8 @@
  * between transports.
  */
 
-var crypto = require('crypto');
+import crypto = require('crypto');
+import type { Request, Response } from '../types';
 
 // How long a token stays valid. The client fetches one immediately before
 // each connection attempt (including every reconnect), so this only needs to
@@ -67,16 +68,20 @@ var TOKEN_PATTERN = /^([0-9a-f]{1,13})_([0-9a-f]{64})$/;
  * @param {function(): number} [options.now] - Clock, for tests.
  * @param {Buffer} [options.secret] - HMAC key, for tests. Random by default.
  */
-exports.TokenIssuer = TokenIssuer;
-function TokenIssuer(options) {
-  options = options || {};
-  this.$lifetimeMs = options.lifetimeMs || DEFAULT_LIFETIME_MS;
-  this.$now = options.now || Date.now;
-  this.$ownSecret = options.secret || crypto.randomBytes(32);
-  this.$secret = this.$ownSecret;
-}
+export class TokenIssuer {
+  $lifetimeMs: number;
+  $now: () => number;
+  $ownSecret: Buffer;
+  $secret: Buffer;
 
-(function() {
+  constructor(options?: {lifetimeMs?: number, now?: () => number, secret?: Buffer}) {
+    options = options || {};
+    this.$lifetimeMs = options.lifetimeMs || DEFAULT_LIFETIME_MS;
+    this.$now = options.now || Date.now;
+    this.$ownSecret = options.secret || crypto.randomBytes(32);
+    this.$secret = this.$ownSecret;
+  }
+
   /**
    * Signs and verifies with `secret` from now on, so that several Shiny
    * Server instances behind a load balancer accept each other's tokens
@@ -85,9 +90,9 @@ function TokenIssuer(options) {
    *
    * @param {?Buffer} secret
    */
-  this.setSecret = function(secret) {
+  setSecret(secret: Buffer | null) {
     this.$secret = secret || this.$ownSecret;
-  };
+  }
 
   /**
    * A new token, valid for the configured lifetime.
@@ -95,17 +100,17 @@ function TokenIssuer(options) {
    * @param {string} dir - The URL directory the token is for, as the request
    *   spelled it, e.g. "/myapp/".
    */
-  this.issue = function(dir) {
+  issue(dir: string) {
     var expiry = (this.$now() + this.$lifetimeMs).toString(16);
     return expiry + '_' + this.$mac(expiry, dir);
-  };
+  }
 
   /**
    * Whether `token` was issued by this TokenIssuer for exactly `dir`, and has
    * not expired. Anything that isn't a well-formed token (including
    * undefined) is false.
    */
-  this.verify = function(token, dir) {
+  verify(token: unknown, dir: string) {
     if (typeof token !== 'string' || typeof dir !== 'string')
       return false;
     var m = TOKEN_PATTERN.exec(token);
@@ -116,22 +121,22 @@ function TokenIssuer(options) {
     if (!crypto.timingSafeEqual(expected, actual))
       return false;
     return parseInt(m[1], 16) > this.$now();
-  };
+  }
 
   // The expiry is hex digits only, so the ":" after it can't be ambiguous.
-  this.$mac = function(expiry, dir) {
+  $mac(expiry: string, dir: string) {
     return crypto.createHmac('sha256', this.$secret)
       .update('sockjs-token:' + expiry + ':' + dir)
       .digest('hex');
-  };
+  }
 
   /**
    * Express middleware serving a token at any path ending in `/__token__`,
    * the URL shiny-server-client requests relative to the app page.
    */
-  this.middleware = function() {
+  middleware() {
     var self = this;
-    return function(req, res, next) {
+    return function(req: Request, res: Response, next: () => void) {
       var pathname = req.url.replace(/\?.*$/, '');
       if (!/\/__token__$/.test(pathname))
         return next();
@@ -150,5 +155,5 @@ function TokenIssuer(options) {
       });
       res.end(self.issue(pathname.replace(/__token__$/, '')));
     };
-  };
-}).call(TokenIssuer.prototype);
+  }
+}

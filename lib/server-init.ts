@@ -1,5 +1,5 @@
 /*
- * server-init.js
+ * server-init.ts
  *
  * Copyright (C) 2009-13 by RStudio, Inc.
  *
@@ -13,44 +13,44 @@
 
 // Builds the Shiny Server object graph and starts listening.
 //
-// This is everything lib/main.js used to do at module scope between the CLI
+// This is everything lib/main.ts used to do at module scope between the CLI
 // argument handling and the signal handlers. It was extracted so that the
 // server can be started in-process (by tests, primarily) without the CLI's side
 // effects: process.exit on --version, optimist.argv at require time, and a
-// pidfile lock. lib/main.js is now a thin wrapper around createServer_p.
+// pidfile lock. lib/main.ts is now a thin wrapper around createServer_p.
 //
 // The middleware order below is load-bearing and is preserved verbatim from
-// main.js; see memory-bank/requestLifecycle.md. In particular the two separate
+// main.ts; see memory-bank/requestLifecycle.md. In particular the two separate
 // 'request' listeners on the Server facade must stay in this order, because
 // app.handle mutates req.url before morgan reads req.originalUrl.
 
-require('./core/log');
-var fs = require('fs');
-var url_util = require('./core/url-util');
-var compression = require('compression');
-var express = require('express');
-var morgan = require('morgan');
-var Q = require('q');
-var _ = require('underscore');
-var connect_util = require('./core/connect-util');
-var paths = require('./core/paths');
-var qutil = require('./core/qutil');
-var render = require('./core/render');
-var rootPath = require('./core/root-path');
-var version = require('./core/version');
-var proxy_http = require('./proxy/http');
-var proxy_sockjs = require('./proxy/sockjs');
-var sockjs_token = require('./proxy/sockjs-token');
-var router = require('./router/router');
-var config_router = require('./router/config-router');
-var Server = require('./server/server');
-var SchedulerRegistry = require('./scheduler/scheduler-registry');
-var TcpTransport = require('./transport/tcp').Transport;
-var SimpleEventBus = require('./events/simple-event-bus');
-var LocalConfigRouter = require('./router/local-config-router');
-var SquashRunAsRouter = require('./router/squash-run-as-router.js');
+import './core/log';
+import fs = require('fs');
+import url_util = require('./core/url-util');
+import compression = require('compression');
+import express = require('express');
+import morgan = require('morgan');
+import Q = require('q');
+import _ = require('underscore');
+import connect_util = require('./core/connect-util');
+import paths = require('./core/paths');
+import qutil = require('./core/qutil');
+import render = require('./core/render');
+import rootPath = require('./core/root-path');
+import version = require('./core/version');
+import proxy_http = require('./proxy/http');
+import proxy_sockjs = require('./proxy/sockjs');
+import sockjs_token = require('./proxy/sockjs-token');
+import router = require('./router/router');
+import config_router = require('./router/config-router');
+import Server = require('./server/server');
+import SchedulerRegistry = require('./scheduler/scheduler-registry');
+import { Transport as TcpTransport } from './transport/tcp';
+import SimpleEventBus = require('./events/simple-event-bus');
+import LocalConfigRouter = require('./router/local-config-router');
+import SquashRunAsRouter = require('./router/squash-run-as-router');
+import type { Request, Response, Transport } from './types';
 
-exports.createServer_p = createServer_p;
 /**
  * Builds the server object graph, reads the config file, and starts listening.
  *
@@ -66,14 +66,14 @@ exports.createServer_p = createServer_p;
  *   bind, so `addresses()` is populated by the time you see it. It rejects only
  *   if the config could not be read or is invalid; a listener that fails to
  *   bind is reported (as it always was) via a logged 'error' event and via the
- *   handle's `bindErrors`, which is what main.js's historical behaviour was.
+ *   handle's `bindErrors`, which is what main.ts's historical behaviour was.
  */
-function createServer_p(configFilePath, options) {
+export function createServer_p(configFilePath: string, options?: {transport?: Transport}) {
   options = options || {};
 
   // A simple router function that does nothing but respond "OK". Can be used for
   // load balancer health checks, for example.
-  function ping(req, res) {
+  function ping(req: Request, res: Response) {
     if (url_util.parseRequestUrl(req.url).pathname == '/ping') {
       res.writeHead(200, {'Content-Type': 'text/plain'});
       res.end('OK');
@@ -98,7 +98,7 @@ function createServer_p(configFilePath, options) {
   var schedulerRegistry = new SchedulerRegistry(eventBus);
 
   // ...a transport (connects this process with worker procs)...
-  var transport = options.transport || new TcpTransport();
+  var transport: Transport = options.transport || new TcpTransport();
 
   // ...an HTTP proxy...
   var shinyProxy = new proxy_http.ShinyProxy(
@@ -115,8 +115,8 @@ function createServer_p(configFilePath, options) {
 
   // Setup a placeholder middleware function until we can create one after
   // parsing the config.
-  var sockjsServer = false;
-  var sockjsHandler = function(req, res){
+  var sockjsServer: any = false;
+  var sockjsHandler: any = function() {
     return false;
   }
 
@@ -146,7 +146,7 @@ function createServer_p(configFilePath, options) {
 
   app.use(connect_util.filterByRegex(
     /\b__assets__\/.+/,
-    function (req, res, next) {
+    function (req: any, res: any) {
       function next404() { render.error404(req, res); }
       // Need to trim off the directory, as if we got here via a connect route
       req.originalUrl = req.originalUrl || req.url;
@@ -161,8 +161,8 @@ function createServer_p(configFilePath, options) {
       }
     }
   ));
-  app.use(tokenIssuer.middleware());
-  app.use(shinyProxy.httpListener);
+  app.use(tokenIssuer.middleware() as any);
+  app.use(shinyProxy.httpListener as any);
 
   var socketTimeout = 45 * 1000;
 
@@ -183,7 +183,7 @@ function createServer_p(configFilePath, options) {
     // PR @rstudio/shiny-server#264 for all the gory details.
     socket.setTimeout(socketTimeout);
   });
-  server.on('request', _.bind(app.handle, app));
+  server.on('request', _.bind((app as any).handle, app));
   server.on('error', function(err) {
     logger.error('HTTP server error (' + err.listenKey + '): ' + err.message);
   });
@@ -196,16 +196,13 @@ function createServer_p(configFilePath, options) {
   server.on('upgrade', function(request, socket, head) {
     if (!sockjsServer){
       logger.warn("Can't route sockJS traffic until configuration file is parsed.");
-      // KNOWN DEFECT (characterized, not yet fixed): `res` is not in scope
-      // here, so this throws a ReferenceError instead of ending the socket.
-      // See memory-bank/requestLifecycle.md §7.
-      res.end();
+      socket.end();
       return;
     }
     sockjsHandler.upgrade(request, socket, head);
   });
 
-  var requestLogger = null;
+  var requestLogger: ((req: Request, res: Response) => void) | null = null;
   server.on('request', function(req, res) {
     if (requestLogger)
       requestLogger(req, res);
@@ -213,7 +210,7 @@ function createServer_p(configFilePath, options) {
 
   // Bind errors from the most recent (re)load of the config. Empty when every
   // configured address came up.
-  var bindErrors = [];
+  var bindErrors: any[] = [];
 
   var loadConfig_p = qutil.serialized(function() {
     return config_router.createRouter_p(configFilePath, schedulerRegistry)
@@ -322,10 +319,10 @@ function createServer_p(configFilePath, options) {
      * closed.
      */
     shutdown_p: function() {
-      var stopped_p;
+      var stopped_p: Q.Promise<void>;
       try {
         stopped_p = server.destroy();
-      } catch (err) {
+      } catch (err: any) {
         logger.error('Error while attempting to stop server: ' + err.message);
         stopped_p = Q.resolve();
       }
@@ -340,7 +337,8 @@ function createServer_p(configFilePath, options) {
   });
 }
 
-function createLogger_p(logSpec) {
+function createLogger_p(logSpec: {path: string, format: string} | null):
+    Q.Promise<((req: Request, res: Response) => void) | null> {
   if (!logSpec || !logSpec.path) {
     logger.debug('No access log configured');
     return Q.resolve(null);
@@ -359,7 +357,7 @@ function createLogger_p(logSpec) {
       format = "combined";  // "default" is deprecated in morgan
     }
     var log = morgan(format, {stream: stream});
-    return function(req, res) {
+    return function(req: Request, res: Response) {
       log(req, res, next);
     };
   }, function(err) {

@@ -126,10 +126,10 @@ Why each one is there:
   themselves, but only because they need the *static* helpers (`should.not.exist(...)`);
   see the comments at `test/config-router-util.js:24` and `test/scheduler.js:22`.
 - **`lib/core/log`** — production code calls a bare global `logger`, which this module
-  installs (`lib/core/log.js:23`). Without the auto-require, essentially every module
+  installs (`lib/core/log.ts:23`). Without the auto-require, essentially every module
   under `lib/` would throw `ReferenceError: logger is not defined` on first log call.
 - **`lib/core/qutil`** — monkey-patches Q: it adds `.eat()` to `Q.makePromise.prototype`
-  (`lib/core/qutil.js:20-22`). Production code calls `.eat()` on promises, so the patch
+  (`lib/core/qutil.ts:20-22`). Production code calls `.eat()` on promises, so the patch
   must be installed globally, not per-test.
 
 The reporter is mocha's `spec`, except that it holds back the server's log and prints it
@@ -156,7 +156,7 @@ for each test, in about 15ms. Three modules make that possible:
 
 - **`test/support/server.js`** — `start_p(configText, options)` resolves to a test
   server with `.port`, `.baseUrl`, `.get_p(path, init)`, `.workerEntries()` and
-  `.stop_p()`. It is built on `lib/server-init.js`'s `createServer_p`.
+  `.stop_p()`. It is built on `lib/server-init.ts`'s `createServer_p`.
 - **`test/support/config.js`** — writes a throwaway config into a fresh temp dir,
   substituting `$USER` (the process user, which `run_as` must name), `$ROOT` (the
   checkout) and `$DIR` (that temp dir). `siteDirConfig(opts)` is the shape most tests
@@ -191,14 +191,14 @@ is what `test/integration-r/` does.
 
 ### Why the seam is a module-export swap, not rewire
 
-`lib/scheduler/scheduler.js:28` declares `let app_worker` specifically so rewire can
+`lib/scheduler/scheduler.ts:28` declares `let app_worker` specifically so rewire can
 reach it, and `test/scheduler.js` uses that. The integration harness **cannot**: rewire
-loads a second copy of the module, and the server built by `lib/server-init.js` would
+loads a second copy of the module, and the server built by `lib/server-init.ts` would
 still be using the first. What makes the plain assignment work is that
-`scheduler.js:176` resolves `app_worker.launchWorker_p` as a property *at call time*.
+`scheduler.ts:176` resolves `app_worker.launchWorker_p` as a property *at call time*.
 
 Note also that `Scheduler.setTransport()` alone is not a sufficient seam:
-`spawnWorker` resolves `appSpec.runAs` through `lib/core/user-db.js` and calls
+`spawnWorker` resolves `appSpec.runAs` through `lib/core/user-db.ts` and calls
 `launchWorker_p` regardless of transport. That is why test configs must
 `run_as $USER` — so the real account lookup succeeds (for the current user it
 is fast-pathed through `os.userInfo()`, no external command).
@@ -208,7 +208,7 @@ is fast-pathed through `os.userInfo()`, no external command).
 Both are recorded here because the symptoms point nowhere near the cause.
 
 - **Ephemeral-port shadowing.** `TcpTransport.alloc_p` allocates a worker port by
-  binding `127.0.0.1:0`, reading the port, and *closing again* (`lib/transport/tcp.js`).
+  binding `127.0.0.1:0`, reading the port, and *closing again* (`lib/transport/tcp.ts`).
   If a server listening on the wildcard `::` is started in that window, the kernel can
   hand it the very port that was just released; the stand-in worker then binds
   `127.0.0.1:<same port>`, **which succeeds** — a specific-address bind is permitted
@@ -318,51 +318,51 @@ message with a regex (`test/nested-locations.js:27-43`); the newer style uses
 | Subsystem | Automated coverage |
 |---|---|
 | `lib/worker/app-worker.ts` | **Good.** `test/app-worker.js` (6 tests, 471 lines) — the best test in the repo. Mocks `child_process.spawn`, asserts the exact `su`/`R` argv, the exact JSON written to R's stdin, stderr→logfile capture, bookmark dir creation and 0700 mode, and four failure modes. |
-| `lib/core/iputil.js` | **Good.** `test/iputil.js`, 7 tests, thorough edge cases (zones, v4-mapped v6, wildcards). |
-| `lib/core/render.js` | **Good.** `test/render.js`, template-resolution fallback order and caching. |
+| `lib/core/iputil.ts` | **Good.** `test/iputil.js`, 7 tests, thorough edge cases (zones, v4-mapped v6, wildcards). |
+| `lib/core/render.ts` | **Good.** `test/render.js`, template-resolution fallback order and caching. |
 | `lib/scheduler/*` | **Moderate.** `test/scheduler.js` (spawn bookkeeping, acquire/release, idle-kill timer), `test/simple-scheduler.js` (maxRequests semantics), `test/scheduler-registry.js` (per-appSpec scheduler lifecycle). All against mocked workers. |
-| `lib/proxy/robust-sockjs.js` | **Moderate.** Reconnect/collision/disconnect-buffering in `test/robust-sockjs.js`; end to end, `test/integration/sockjs.js` resumes a session on a new transport and checks the CONTINUE id, the replay of a message the worker sent while the browser was away, and that the worker-side WebSocket survives. `test/reconnect-timeout.js` checks the length of the window against the real client code, and `test/integration/reconnect-timeout.js` checks `reconnect_timeout` in a running server. |
-| `lib/proxy/sockjs.js`, `multiplex.js`, `errorcode.js` | **Moderate.** `test/integration/sockjs.js` covers both entry points: the native WebSocket via the `upgrade` handler, and the XHR fallback via the Express middleware. It checks two-way relay including messages queued before the worker socket opens, the `/websocket/` URL rewrite and shared secret, `sockConn` accounting, the app-exit alert and `APP_EXIT` close, `ACCESS_DENIED` for a robust session on a `reconnect false` app, and subapp channels (a non-empty `o` URL): one below the page reaches the worker, one naming another app is refused. Each was checked by mutating the code it covers. Not covered: `OUT_OF_CAPACITY`, `SHUTTING_DOWN`, and the `xhr_streaming`/polling transports. |
-| `lib/config/app-config.js` | **Narrow.** Only `addLocalConfig` merge semantics. |
-| `lib/router/config-router-util.js` | **Narrow.** Only `parseApplication`. |
-| `lib/router/config-router.js` | **Narrow.** Only `createRouter_p` against 3 fixtures, with permission checks rewired out. |
-| `lib/router/squash-run-as-router.js` | **Complete** (it's tiny). |
+| `lib/proxy/robust-sockjs.ts` | **Moderate.** Reconnect/collision/disconnect-buffering in `test/robust-sockjs.js`; end to end, `test/integration/sockjs.js` resumes a session on a new transport and checks the CONTINUE id, the replay of a message the worker sent while the browser was away, and that the worker-side WebSocket survives. `test/reconnect-timeout.js` checks the length of the window against the real client code, and `test/integration/reconnect-timeout.js` checks `reconnect_timeout` in a running server. |
+| `lib/proxy/sockjs.ts`, `multiplex.ts`, `errorcode.ts` | **Moderate.** `test/integration/sockjs.js` covers both entry points: the native WebSocket via the `upgrade` handler, and the XHR fallback via the Express middleware. It checks two-way relay including messages queued before the worker socket opens, the `/websocket/` URL rewrite and shared secret, `sockConn` accounting, the app-exit alert and `APP_EXIT` close, `ACCESS_DENIED` for a robust session on a `reconnect false` app, and subapp channels (a non-empty `o` URL): one below the page reaches the worker, one naming another app is refused. Each was checked by mutating the code it covers. Not covered: `OUT_OF_CAPACITY`, `SHUTTING_DOWN`, and the `xhr_streaming`/polling transports. |
+| `lib/config/app-config.ts` | **Narrow.** Only `addLocalConfig` merge semantics. |
+| `lib/router/config-router-util.ts` | **Narrow.** Only `parseApplication`. |
+| `lib/router/config-router.ts` | **Narrow.** Only `createRouter_p` against 3 fixtures, with permission checks rewired out. |
+| `lib/router/squash-run-as-router.ts` | **Complete** (it's tiny). |
 | App logs in `log_dir` (`createLogFile`, the owner check in `safeTail_p`) | **Good.** `test/app-log-root.js` (planted symlinks and hard links, as root in a folder the app's account owns; **Linux and root only**), `test/app-worker.js`, `test/integration/app-log-excerpt.js` (the excerpt over HTTP and SockJS). |
 | `lib/core/posix.ts` and `tools/compile-native.js` | **Good.** `test/native.js` (loading, and compiling where no ready-built file works; **Linux only**). What it does as another user is in the root tests. |
 | `bin/shiny-server` | **Good.** `test/launcher.js`, and the `package` CI job starts the installed one. |
 | `lib/core/root-path.ts` (opening `access_log` and `log_dir`) | **Good.** `test/root-path-root.js` (planted symlinks, hard links, FIFOs and swaps, as root) and `test/root-path.js` |
 | `lib/core/read-as-user.ts`, `posix.openAsUser`, and their callers (home-directory reads for `user_dirs`/`user_apps`) | **Good.** `test/read-as-user.js` (owner-only fallback anywhere; on Linux non-root, that the kernel check refuses rather than reading as root, and the native argument checks), `test/read-as-user-root.js` (the kernel check: groups, ACLs, directory search permission, hard links, FIFOs, `O_CLOEXEC`, and that no other thread's credentials ever change; **Linux and root only**, run in Docker by the `test-root` CI job, which fails on skips), `test/directory-router-user.js` (static files over HTTP: GET/HEAD/304/ranges/listings/index.html all 404 for what the user can't read; no descriptor leaks), `test/user-dirs-files.js` (`.shiny_app.conf`, log tail, the setting `UserDirsRouter` sets), `test/site-files-root.js` (`site_dir`, `app_dir`, `.shiny_app.conf` and `python` as the `run_as` account; **Linux and root only**), `test/user-log-root.js` (logs in home directories, end to end through a real `su`; **Linux and root only**) and `test/user-log.js` (development fallback, log deletion). Checked by mutation, including swapping the raw `setgroups` syscall for glibc's. `test/support/read-as-user.js` has the owner-only rewire and fixtures. |
-| `lib/proxy/http.js` | **Moderate.** `test/proxy-http.js` pins `httpListener`'s dispatch contract against a doubled router/registry: the strict `appSpec === true` check, the 404/500/503 paths, and the acquire/release accounting. `test/integration/proxy.js` covers the same ground against a live server. `test/proxy-events.js` separately greps `node_modules/http-proxy` for `.emit(` calls and diffs them against `knownEvents` (`lib/proxy/http.js:61`) — a canary for upstream event churn, not a behavior test. |
-| `lib/config/lexer.js`, `parser.js`, `config.js`, `schema.js` | **Good.** `test/config-lexer.js` (33), `test/config-parser.js` (32, incl. `ConfigNode` inheritance and `search` ordering), `test/config-schema.js` (46, incl. the real `shiny-server-rules.config`). Ported and expanded from the `manual.test/` scripts. |
+| `lib/proxy/http.ts` | **Moderate.** `test/proxy-http.js` pins `httpListener`'s dispatch contract against a doubled router/registry: the strict `appSpec === true` check, the 404/500/503 paths, and the acquire/release accounting. `test/integration/proxy.js` covers the same ground against a live server. `test/proxy-events.js` separately greps `node_modules/http-proxy` for `.emit(` calls and diffs them against `knownEvents` (`lib/proxy/http.ts:61`) — a canary for upstream event churn, not a behavior test. |
+| `lib/config/lexer.ts`, `parser.ts`, `config.ts`, `schema.ts` | **Good.** `test/config-lexer.js` (33), `test/config-parser.js` (32, incl. `ConfigNode` inheritance and `search` ordering), `test/config-schema.js` (46, incl. the real `shiny-server-rules.config`). Ported and expanded from the `manual.test/` scripts. |
 | `lib/core/python.ts` | **Narrow.** `test/python.js`, 5 tests on `resolvePython_p` only: the venv-directory contract, the two rejection messages, and a bare name deferred to `PATH`. `test/site-files-root.js` checks the path as the `run_as` account, through `createPyShinySpawnSpec` (**Linux and root only**). `test/integration-r/app-folders.js` and `reconnect-timeout.js` launch real `shiny-python` apps (`npm run test:r` only). |
-| `lib/core/qutil.js` | **Good.** `test/qutil.js` — `forEachPromise_p`, `map_p` sequencing, `serialized`, `wrap`, `.eat()`. |
-| `lib/server-init.js`, the Express stack | **Moderate.** `test/integration/` — `__assets__` rewriting, static/`send` behavior, the proxy path, the access log, `X-Powered-By`. |
-| `lib/server/server.js` | **Narrow.** Exercised by every integration test's startup and teardown; the `$close` leak has a direct regression test in `test/integration/harness.js`. |
+| `lib/core/qutil.ts` | **Good.** `test/qutil.js` — `forEachPromise_p`, `map_p` sequencing, `serialized`, `wrap`, `.eat()`. |
+| `lib/server-init.ts`, the Express stack | **Moderate.** `test/integration/` — `__assets__` rewriting, static/`send` behavior, the proxy path, the access log, `X-Powered-By`. |
+| `lib/server/server.ts` | **Narrow.** Exercised by every integration test's startup and teardown; the `$close` leak has a direct regression test in `test/integration/harness.js`. |
 | Third-party behavior guards | `test/http-proxy.js` (http-proxy must send `Connection: close` upstream), `test/config-router-util.js:166-184` (`fs.fchmod` must accept a string mode). Both exist because a silent upstream change would break production. |
 
 **Zero automated coverage**, roughly in descending order of how much a test would be
 worth:
 
-- `lib/router/user-dirs-router.js` — only `test/user-dirs-files.js`, which rewires
+- `lib/router/user-dirs-router.ts` — only `test/user-dirs-files.js`, which rewires
   the user lookup to point the current user's home at a fixture and checks the
   setting it marks apps with (`readFilesAs`). No routing
   coverage, and it cannot get any from `test/integration/`: `createRouter_p` throws
   `'shiny-server must be run as root to use the user_dirs directive'`
-  (`lib/router/config-router.js:99-102`) unless the process is root, and the integration
+  (`lib/router/config-router.ts:99-102`) unless the process is root, and the integration
   harness runs non-root. No fixture in `test/configs/` uses the directive; `user_dirs`
   appears only in the shipped samples (`config/user-dirs.config`,
   `config/multi-server.config`) and the schema. A unit test is nevertheless within reach
   — `test/nested-locations.js:25` already does
   `config_router.__set__("checkPermissions", function() {})` to bypass exactly that root
   check, so a `user_dirs` fixture would load. Testing `getAppSpec_p` itself additionally
-  needs `lib/core/user-db.js` rewired to resolve a fake user.
-- `lib/router/directory-router.js`, `local-config-router.js`, and the combinators in
-  `router.js` (`CompositeRouter`, `PrefixFilterRouter`, `RestartRouter`,
+  needs `lib/core/user-db.ts` rewired to resolve a fake user.
+- `lib/router/directory-router.ts`, `local-config-router.ts`, and the combinators in
+  `router.ts` (`CompositeRouter`, `PrefixFilterRouter`, `RestartRouter`,
   `RedirectRouter`) — covered end-to-end by `test/integration/`, but not unit-tested;
   they are pure-ish functions that would be easy to test directly.
-- `lib/transport/tcp.js`, `unix-socket.js`; `lib/worker/app-worker-handle.js`.
-- `lib/main.js` (the CLI wrapper), `lib/core/permissions.js`, `fsutil.js`,
-  `connect-util.js`, `url-util.js`, `shutdown.js`.
+- `lib/transport/tcp.ts`, `unix-socket.ts`; `lib/worker/app-worker-handle.ts`.
+- `lib/main.ts` (the CLI wrapper), `lib/core/permissions.ts`, `fsutil.ts`,
+  `connect-util.ts`, `url-util.ts`, `shutdown.ts`.
 
 ## Fixtures
 

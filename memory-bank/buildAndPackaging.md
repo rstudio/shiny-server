@@ -60,7 +60,7 @@ the .deb in a container without a compiler, installs it, and gets a page from it
 real path, so the `/usr/bin/shiny-server` symlink created by postinst works.
 `ext/node/bin/shiny-server` is a **copy of the node binary under a different
 name** (`external/node/install-node.sh:106`), so that the command line in `ps`
-shows `shiny-server`. `lib/main.js` sets the short process name, which Node 24
+shows `shiny-server`. `lib/main.ts` sets the short process name, which Node 24
 changes to `MainThread`.
 
 ## The vendored Node runtime

@@ -1,6 +1,6 @@
 ---
 title: Core Utilities
-description: Inventory and rationale for the shared helper modules under lib/core/ and lib/events/ — Q promise idioms in qutil.js (serialized, forEachPromise_p, map_p, wrap, the .eat() monkeypatch), null-prototype maps, fsutil, paths, permissions, iputil (wraps ip-address), url-util, re-quote, shutdown, connect-util, python venv resolution, SimpleEventBus, and lib/globals.d.ts. Read this before writing a new helper, when tracing a Q promise chain, or when touching the graceful-shutdown or vacantSched event protocols.
+description: Inventory and rationale for the shared helper modules under lib/core/ and lib/events/ — Q promise idioms in qutil.ts (serialized, forEachPromise_p, map_p, wrap, the .eat() monkeypatch), null-prototype maps, fsutil, paths, permissions, iputil (wraps ip-address), url-util, re-quote, shutdown, connect-util, python venv resolution, SimpleEventBus, and lib/globals.d.ts. Read this before writing a new helper, when tracing a Q promise chain, or when touching the graceful-shutdown or vacantSched event protocols.
 ---
 
 # Core Utilities
@@ -9,10 +9,10 @@ description: Inventory and rationale for the shared helper modules under lib/cor
 `lib/router/`, `lib/proxy/`, `lib/scheduler/`, or `lib/config/`. Most are under
 40 lines. This doc is the "reach for this instead of writing a new one" index.
 
-Out of scope here: `lib/core/log.js`, `lib/core/render.js`, and
-`lib/core/errors.js` — see `memory-bank/loggingAndErrors.md`.
+Out of scope here: `lib/core/log.ts`, `lib/core/render.ts`, and
+`lib/core/errors.ts` — see `memory-bank/loggingAndErrors.md`.
 
-## `lib/core/qutil.js` — the Q promise layer
+## `lib/core/qutil.ts` — the Q promise layer
 
 This codebase predates native promises and still runs on Q (`q@^1.5.1`).
 Roughly 98 `_p`-suffixed functions exist across `lib/`; the suffix is the
@@ -22,7 +22,7 @@ the type system for the `.js` files, so the suffix is load-bearing.
 
 ### The `.eat()` monkeypatch (the single most important thing here)
 
-`lib/core/qutil.js:20-22` installs `eat()` onto `Q.makePromise.prototype`:
+`lib/core/qutil.ts:20-22` installs `eat()` onto `Q.makePromise.prototype`:
 
 ```js
 Q.makePromise.prototype.eat = function() {
@@ -38,10 +38,10 @@ noise; use `.done()` when an error genuinely should crash.
 
 **Trap:** `eat()` returns `undefined`, so you cannot chain after it, and the
 patch is installed as a *side effect of requiring qutil*. Several modules call
-`.eat()` without requiring qutil at all — `lib/proxy/http.js:192`,
-`lib/scheduler/scheduler.js` (102, 162, 225, 270), `lib/worker/app-worker.ts:553`.
-They work only because `lib/server-init.js` requires qutil early, and
-`lib/main.js` requires `lib/server-init.js` before it calls `.eat()` itself. Tests are made to
+`.eat()` without requiring qutil at all — `lib/proxy/http.ts:192`,
+`lib/scheduler/scheduler.ts` (102, 162, 225, 270), `lib/worker/app-worker.ts:553`.
+They work only because `lib/server-init.ts` requires qutil early, and
+`lib/main.ts` requires `lib/server-init.ts` before it calls `.eat()` itself. Tests are made to
 work the same way by `.mocharc.json`, which force-requires
 `./lib/core/log` and `./lib/core/qutil` before any test file. If you write a new
 entry point or a standalone script that uses `.eat()`, require qutil explicitly.
@@ -51,7 +51,7 @@ declaration merging so the `.ts` files can call them.
 
 ### Exported helpers
 
-- **`serialized(func)`** (`qutil.js:29`) — wraps a promise-returning function so
+- **`serialized(func)`** (`qutil.ts:29`) — wraps a promise-returning function so
   that concurrent invocations queue rather than overlap. If a call is in flight,
   the new call chains off `currentPromise.fin(...)` and re-enters `wrapped`;
   `currentPromise` is nulled in a `.fin` registered immediately after the call,
@@ -61,23 +61,23 @@ declaration merging so the `.ts` files can call them.
   the outcome of whatever ran ahead of it, not its own. Benign only because the
   sole production caller discards the result. Pinned in `test/qutil.js`; see
   `requestLifecycle.md` §7.
-  Sole consumer: `lib/server-init.js`, wrapping `loadConfig_p`. That is what makes
+  Sole consumer: `lib/server-init.ts`, wrapping `loadConfig_p`. That is what makes
   a burst of `SIGHUP`s safe — config reloads never interleave.
-- **`forEachPromise_p(array, iterator, accept, defaultValue)`** (`qutil.js:91`) —
+- **`forEachPromise_p(array, iterator, accept, defaultValue)`** (`qutil.ts:91`) —
   sequential first-match search. Calls `iterator(el)` (promise-returning) one
   element at a time; the first result for which `accept(result)` is truthy wins;
   falls through to `defaultValue` at the end; any rejection aborts the whole
   thing. This is *the* router-chain primitive:
-  `lib/router/router.js:119` (`getFirstAppSpec_p` — walk routers until one
-  claims the request) and `lib/router/directory-router.js:355` (walk candidate
+  `lib/router/router.ts:119` (`getFirstAppSpec_p` — walk routers until one
+  claims the request) and `lib/router/directory-router.ts:355` (walk candidate
   subpaths until one is a real app dir).
 - **`wrap(func)`** — calls a synchronous function and returns a promise of its
   result, converting a throw into a rejection. Used to adapt a synchronous router to the
-  promise-returning `getAppSpec_p` interface: `lib/router/router.js:320`
+  promise-returning `getAppSpec_p` interface: `lib/router/router.ts:320`
   (`RedirectRouter`).
-- **`map_p(collection, func_p)`** (`qutil.js:158`) — **sequential** map, not
+- **`map_p(collection, func_p)`** (`qutil.ts:158`) — **sequential** map, not
   parallel. Chains each call off the previous one. Sole consumer:
-  `lib/router/directory-router.js:227` (stat every file in a directory listing).
+  `lib/router/directory-router.ts:227` (stat every file in a directory listing).
   Two gotchas: it indexes with `collection[index]`, so it is array-only despite
   taking a "collection"; and it resolves to the accumulating `results` array
   (the last `.then` returns `results`), which happens to be correct but is easy
@@ -88,25 +88,25 @@ declaration merging so the `.ts` files can call them.
 - **Deferreds.** `var d = Q.defer(); … return d.promise;` — 13 sites. Used
   wherever a node-style callback or an event has to be bridged into a promise.
 - **`Q.nfcall(fn, args…)`** — 13 sites. Promisifies a single node-style
-  callback call, e.g. `Q.nfcall(fs.open, path, 'r')` in `fsutil.js:77`.
+  callback call, e.g. `Q.nfcall(fs.open, path, 'r')` in `fsutil.ts:77`.
 - **`.fail(fn)`** (Q's `.catch`) and **`.fin(fn)`** (Q's `.finally`) — 17 and 10
   sites. `.fin` is heavily used for cleanup that must run on both paths (closing
   fds, freeing endpoints, deleting worker entries).
 - **`.invoke('method')`** — Q sugar that calls a method on the resolved value and
-  returns a promise. `lib/scheduler/scheduler.js:179`:
+  returns a promise. `lib/scheduler/scheduler.ts:179`:
   `workerPromise.invoke('getExit_p')`.
 - **Bridging native promises into Q.** The `.ts` files use real `async`/`await`.
   `Q.resolve(nativePromise)` converts back (`lib/worker/app-worker.ts:134`), and
   `launchWorker_p` is typed as returning `Q.Promise<AppWorker>` so the
-  JavaScript scheduler can keep using `.invoke`/`.fin` on it. Do not assume a
-  promise crossing a `.js`/`.ts` boundary is a Q promise — check.
+  scheduler can keep using `.invoke`/`.fin` on it. The types tell the two kinds
+  apart.
 
-## `lib/core/map.js`
+## `lib/core/map.ts`
 
 Two exports, and the "why" is not prototype pollution defense in the modern
 attacker sense:
 
-- **`create()`** (`map.js:20`) — `Object.create(null)`. The comment cites
+- **`create()`** (`map.ts:20`) — `Object.create(null)`. The comment cites
   devthought.com's "An object is not a hash" — the point is that `{}` inherits `toString`,
   `constructor`, `hasOwnProperty`, `__proto__`, etc., so `if (cache[key])` and
   `key in cache` produce false positives for keys like `"constructor"`, and
@@ -116,12 +116,12 @@ attacker sense:
   container. It is *also* a prototype-pollution mitigation, but the stated
   motivation is correctness.
   Consumers are everywhere a keyed cache or registry exists:
-  `lib/scheduler/scheduler-registry.js:35` (`$schedulers`),
-  `lib/scheduler/scheduler.js:41` (`$workers`), `lib/config/app-config.js:25`
-  (`$cache`), `lib/config/schema.js:21,112`, `lib/core/render.js:20,145`
-  (template cache), `lib/server/server.js:48-49`,
-  `lib/router/config-router.js:191,495`, `lib/router/config-router-util.js:51`.
-- **`compact(x)`** (`map.js:28`) — underscore-based copy with `null`/`undefined`
+  `lib/scheduler/scheduler-registry.ts:35` (`$schedulers`),
+  `lib/scheduler/scheduler.ts:41` (`$workers`), `lib/config/app-config.ts:25`
+  (`$cache`), `lib/config/schema.ts:21,112`, `lib/core/render.ts:20,145`
+  (template cache), `lib/server/server.ts:48-49`,
+  `lib/router/config-router.ts:191,495`, `lib/router/config-router-util.ts:51`.
+- **`compact(x)`** (`map.ts:28`) — underscore-based copy with `null`/`undefined`
   own properties removed. Used only to build child-process environments:
   `lib/worker/app-worker.ts:598` and `:623`. This is how "don't set `LANG` if the
   server doesn't have one" is expressed.
@@ -130,26 +130,26 @@ attacker sense:
 null-prototype object. `create()` and `compact()` are not composable in the way
 the shared module name suggests.
 
-## `lib/core/paths.js`
+## `lib/core/paths.ts`
 
-- `projectRoot` (`paths.js:15`) — `lib/core/../../`, i.e. the install root.
+- `projectRoot` (`paths.ts:15`) — `lib/core/../../`, i.e. the install root.
   Exported but **has no consumers outside this file** — vestigial.
-- `projectFile(filename)` (`paths.js:19`) — the one that matters. Resolves files
+- `projectFile(filename)` (`paths.ts:19`) — the one that matters. Resolves files
   shipped with the server: `assets/`, `templates/`, `config/shiny-server-rules.config`,
   `R/SockJSAdapter.R`, `python/SockJSAdapter.py`, `scripts/create-log.sh`,
   `ext/pandoc`, and the bundled `node_modules/shiny-server-client/dist/`.
-  Consumers: `lib/main.js`, `lib/core/render.js:60`, `lib/config/app-config.js:47`,
-  `lib/router/config-router.js:35`, `lib/worker/app-worker.ts:38,39,177,574`.
+  Consumers: `lib/main.ts`, `lib/core/render.ts:60`, `lib/config/app-config.ts:47`,
+  `lib/router/config-router.ts:35`, `lib/worker/app-worker.ts:38,39,177,574`.
 
 Use `projectFile` for anything installed alongside the server; never build such
 paths from `process.cwd()`.
 
-## `lib/core/fsutil.js` (+ `fsutil.d.ts`)
+## `lib/core/fsutil.ts` (+ `fsutil.d.ts`)
 
 Uses `graceful-fs` (retries on EMFILE) rather than `fs`.
 
 - `directoryExistsSync(path)` (`:22`) — true/false; rethrows non-`ENOENT`.
-  Consumer: `lib/transport/unix-socket.js:39`.
+  Consumer: `lib/transport/unix-socket.ts:39`.
 - `exists_p(path)` (`:37`) — `fs.access`-based; resolves false on `ENOENT`,
   rejects on anything else (so a permission error is not silently "missing").
   Consumer: `lib/core/python.ts:25`.
@@ -158,25 +158,25 @@ Uses `graceful-fs` (retries on EMFILE) rather than `fs`.
   `""`. It skips leading UTF-8 continuation bytes and, when truncated, drops
   everything through the first `\n` so the result starts on a line boundary.
   This is the "show the R console log to the user" primitive — both call sites
-  pass 8192: `lib/proxy/http.js` and `lib/proxy/sockjs.js`. Anything that reads
+  pass 8192: `lib/proxy/http.ts` and `lib/proxy/sockjs.ts`. Anything that reads
   an app log must pass `readAs` (home directories) or `owner` (the `run_as`
   account), because the app may have replaced the log with a link. Without
   `readAs`, symlinks are refused.
 - `safeStat_p(path)` (`:127`) — resolves `null` instead of rejecting.
-  Consumers: `lib/config/app-config.js:94`, `lib/router/router.js:97`
+  Consumers: `lib/config/app-config.ts:94`, `lib/router/router.ts:97`
   (the `restart.txt` check).
 - The pidfile single-instance check used to live here as `createPidFile`; it
-  is now `lib/core/pidfile.js` (see below).
+  is now `lib/core/pidfile.ts` (see below).
 
 **Traps.**
 1. `safeTail_p` calls `logger.error` (`:106`, `:117`) using the *global* `logger`
-   installed by `lib/core/log.js` — another implicit load-order dependency.
+   installed by `lib/core/log.ts` — another implicit load-order dependency.
 2. `fsutil.d.ts` declares **only** `exists_p`. If you call any other fsutil
    function from a `.ts` file, `tsc` will fail until you add the declaration.
    (Verified: renaming `exists_p` in `python.ts` produces a TS2339 on
    `typeof import(".../fsutil")`.)
 
-## `lib/core/pidfile.js`
+## `lib/core/pidfile.ts`
 
 Acquires and releases the `--pidfile`. The lock is a BSD `flock(2)`-style
 descriptor lock taken by a short-lived external helper (`flock` on Linux,
@@ -185,10 +185,10 @@ immediately exits — Node's own descriptor keeps the lock held, and no helper
 process survives. Contention is helper exit status 75, the only status
 translated to the "another instance" result. `release()` requires a prior
 `acquire()` by the module (an absolute-path → `{fd, dev, ino}` ownership map)
-and unlinks only while holding the lock. Consumer: `lib/main.js`. See
+and unlinks only while holding the lock. Consumer: `lib/main.ts`. See
 `nativePrivileges.md` for the full story.
 
-## `lib/core/user-db.js`
+## `lib/core/user-db.ts`
 
 Command-backed user/group database: `getCurrentUser()` (`os.userInfo()`),
 `lookupUser_p(name)`, `lookupGroup(name)` (sync, for config construction), and
@@ -200,19 +200,19 @@ found" is `null`; operational failures throw. Request-path lookups are cached
 the current effective user is fast-pathed through `os.userInfo()`. See
 `nativePrivileges.md`.
 
-## `lib/core/permissions.js`
+## `lib/core/permissions.ts`
 
 Thin wrapper over `process.getuid()` and `userDb.getCurrentUser()`.
 
 - `isSuperuser()` (`:19`), `getProcessUser()` (`:25`, memoized by uid),
   `canRunAs(user)` (`:37` — root, or the requested user is us).
 
-Consumers: `lib/router/config-router.js:46,67,81,99` (validate `run_as` and
+Consumers: `lib/router/config-router.ts:46,67,81,99` (validate `run_as` and
 privileged-port directives at config-parse time so misconfigurations fail loudly)
 and `lib/worker/app-worker.ts:326,334` (decide whether to wrap the worker
 spawn in a user switch).
 
-## `lib/core/iputil.js`
+## `lib/core/iputil.ts`
 
 Wraps the `ip-address` package. Exists
 because IPv6 comparison is not string comparison.
@@ -231,11 +231,11 @@ Non-obvious behaviors:
 - `isWildcard` accepts the literal strings `"*"` and `"0.0.0.0"` specially, then
   canonical-compares against `::`. But `normalize("*")` **throws** — `"*"` is not
   a valid address. This is safe today only because
-  `lib/router/config-router.js:205-207` rewrites `listen *` to `::` at
-  config-parse time, before `lib/server/server.js:28` (`addressToKey`) ever calls
+  `lib/router/config-router.ts:205-207` rewrites `listen *` to `::` at
+  config-parse time, before `lib/server/server.ts:28` (`addressToKey`) ever calls
   `normalize`. Preserve that invariant.
 - Zone IDs are accepted by `isValid` but explicitly rejected for `listen`
-  directives at `lib/router/config-router.js:214-217`.
+  directives at `lib/router/config-router.ts:214-217`.
 
 **The ip-address 6 → 7 migration** (commit `fba8b83`, "Upgrade ip-address
 package ... semver-major") is why the file has private `isValidIPv4`/`isValidIPv6`
@@ -245,37 +245,37 @@ you construct then call `.isValid()`. The package is now on `^10`, which keeps
 the throwing constructors. If you touch this file, keep every `new Address*`
 behind a validity check or a try/catch.
 
-**Bug worth fixing:** `iputil.js:70` reads
+**Bug worth fixing:** `iputil.ts:70` reads
 ``throw new Error(`Invalid IP address: "addr"`)`` — the `${}` is missing, so the
 message always says the literal string `addr`.
 
-Consumers: `lib/server/server.js:28,84,161` and `lib/router/config-router.js:209,214,310,312`.
+Consumers: `lib/server/server.ts:28,84,161` and `lib/router/config-router.ts:209,214,310,312`.
 `test/iputil.js` is the spec and is worth reading before changing anything here.
 
-## `lib/core/url-util.js`
+## `lib/core/url-util.ts`
 
 One function, `isAppPagePath(path)` (`:14`): true for `/` or a path ending in
-`.Rmd`/`.qmd` (case-insensitive). Sole consumer: `lib/proxy/http.js:136`, to
+`.Rmd`/`.qmd` (case-insensitive). Sole consumer: `lib/proxy/http.ts:136`, to
 decide whether a request that found no worker should render a friendly app-error
 page vs. a plain 404.
 
-## `lib/core/re-quote.js`
+## `lib/core/re-quote.ts`
 
 `module.exports = function(str)` (`:16`): escapes regex metacharacters so a
 literal string can be interpolated into a `new RegExp(...)`. Consumers are the
 routers that build prefix-matching regexes from configured URL paths:
-`lib/router/router.js:26`, `lib/router/user-dirs-router.js:18`,
-`lib/router/directory-router.js:19`. Modern code could use
+`lib/router/router.ts:26`, `lib/router/user-dirs-router.ts:18`,
+`lib/router/directory-router.ts:19`. Modern code could use
 `RegExp.escape`/a library, but this predates them; don't hand-roll a second copy.
 
-## `lib/core/shutdown.js`
+## `lib/core/shutdown.ts`
 
 A one-line module (`:13`) exporting a single mutable boolean, `shuttingDown`.
 It exists purely as a shared mutable cell — requiring it from two modules gives
 them the same object.
 
-The protocol, driven from `lib/main.js` through the handle that
-`lib/server-init.js` returns:
+The protocol, driven from `lib/main.ts` through the handle that
+`lib/server-init.ts` returns:
 1. `SIGINT` / `SIGTERM` / `SIGABRT` / the synthetic `uncaughtException2` event
    route to `gracefulShutdown()`: set `shutdown.shuttingDown = true`, call the
    handle's `stopListening_p()` (which is `Server#destroy()`) and
@@ -284,29 +284,29 @@ The protocol, driven from `lib/main.js` through the handle that
    receive their close messages. Exit code is `128 + signo`. The handle also
    offers `shutdown_p()`, which does both and resolves once the listeners have
    closed; that is what the test harness uses.
-2. `process.on('exit')` runs `lastDitchShutdown` (`main.js:362-374`) — same flag,
+2. `process.on('exit')` runs `lastDitchShutdown` (`main.ts:362-374`) — same flag,
    same registry shutdown, but no timers (they won't fire during `exit`), so no
    client notification.
 3. `needsCleanup` guards against the signal being delivered twice.
 
-The flag's only *reader* is `lib/proxy/sockjs.js:215,225`: it changes the message
+The flag's only *reader* is `lib/proxy/sockjs.ts:215,225`: it changes the message
 shown to the browser from "The application unexpectedly exited" to
 "The server is restarting… refresh the page", and the SockJS close code from
 `APP_EXIT` to `SHUTTING_DOWN` (so shiny-server-client won't treat the session as
 permanently dead).
 
-**Note:** `lib/proxy/http.js:23` requires `shutdown` but never reads it —
+**Note:** `lib/proxy/http.ts:23` requires `shutdown` but never reads it —
 a leftover import.
 
-## `lib/core/connect-util.js`
+## `lib/core/connect-util.ts`
 
 `filterByRegex(pathRegex, app)` (`:16`) returns Connect/Express middleware that
 delegates to `app` only when `url.parse(req.url).path` matches, and otherwise
-calls `next()`. Sole consumer: `lib/server-init.js`, gating the `__assets__/`
+calls `next()`. Sole consumer: `lib/server-init.ts`, gating the `__assets__/`
 static-file handlers. Uses the legacy `url.parse` (deprecated but not removed);
-`lib/server/server.js:155` uses `new url.URL` — the codebase is inconsistent.
+`lib/server/server.ts:155` uses `new url.URL` — the codebase is inconsistent.
 
-## `lib/core/python.ts` / `python.js`
+## `lib/core/python.ts` / `python.ts`
 
 `resolvePython_p(pythonPath, baseDir?)` (`python.ts:15`) turns the configured
 `python` app-default into the pieces needed to spawn a Python Shiny worker.
@@ -332,7 +332,7 @@ values and the env object is built from scratch anyway (nothing to clear).
 Neither appears to break venv support in practice — `exec` and `path_prepend` do
 the real work — but verify before relying on `VIRTUAL_ENV` being set.
 
-## `lib/events/simple-event-bus.js`
+## `lib/events/simple-event-bus.ts`
 
 `SimpleEventBus` (`:17-21`) is an `events.EventEmitter` subclass with an
 **empty prototype body**. It adds nothing; it exists as a named type so that the
@@ -340,16 +340,16 @@ the real work — but verify before relying on `VIRTUAL_ENV` being set.
 
 Exactly one event flows over it: **`vacantSched`**, carrying an `appSpec.getKey()`.
 
-- **Publisher:** `lib/scheduler/scheduler.js:188` — inside the `.fin` on a
+- **Publisher:** `lib/scheduler/scheduler.ts:188` — inside the `.fin` on a
   worker's exit promise, when the last worker for an app has gone away.
 - **Subscribers:**
-  - `lib/scheduler/scheduler-registry.js:38` — deletes the scheduler from
+  - `lib/scheduler/scheduler-registry.ts:38` — deletes the scheduler from
     `$schedulers`, so a future request creates a fresh one.
-  - `lib/config/app-config.js:28` — evicts that app's cached
+  - `lib/config/app-config.ts:28` — evicts that app's cached
     `shiny-server-rules.config` overlay, so per-app config is re-read next time.
 
-The bus is constructed once in `lib/server-init.js` and passed into
-`SchedulerRegistry` (`main.js:133`) and `LocalConfigRouter` → `AppConfig`.
+The bus is constructed once in `lib/server-init.ts` and passed into
+`SchedulerRegistry` (`main.ts:133`) and `LocalConfigRouter` → `AppConfig`.
 Tests construct their own (`test/scheduler.js`, `test/simple-scheduler.js`,
 `test/scheduler-registry.js`, `test/app-config.js`).
 
@@ -361,26 +361,26 @@ synchronously would break the eviction.
 ## `lib/globals.d.ts`
 
 Declares the two ambient globals the `.ts` files rely on:
-`SHINY_SERVER_VERSION` (a `var`, assigned in `lib/core/version.js`, read in
+`SHINY_SERVER_VERSION` (a `var`, assigned in `lib/core/version.ts`, read in
 `lib/worker/app-worker.ts:571`) and `logger` (the log4js logger installed as a
-global by `lib/core/log.js:23`). It also declaration-merges `eat()` and `done()`
+global by `lib/core/log.ts:23`). It also declaration-merges `eat()` and `done()`
 onto Q's `Promise` class (see qutil above). `tsconfig.json` includes
 `lib/**/*.ts`, so this file applies to all TypeScript in the project.
 
 ## Summary: dead or vestigial
 
 - `qutil.withTimeout_p` and `qutil.fapply` — **removed**; they had no consumers.
-- `paths.projectRoot` — exported; used only by `paths.js` itself and the test
+- `paths.projectRoot` — exported; used only by `paths.ts` itself and the test
   harness (`test/support/config.js`).
 - `SimpleEventBus` — a bare `EventEmitter` subclass with an empty prototype
   block; only meaningful as a named type for one event.
-- `lib/proxy/http.js` — requires `shutdown`, `AppSpec`, `Q`, `util` and `http`
+- `lib/proxy/http.ts` — requires `shutdown`, `AppSpec`, `Q`, `util` and `http`
   but reads none of them.
 
 ## Cross-cutting traps
 
-1. **Implicit global installation.** Requiring `lib/core/log.js` installs
-   `global.logger`; requiring `lib/core/qutil.js` installs `Promise.prototype.eat`.
+1. **Implicit global installation.** Requiring `lib/core/log.ts` installs
+   `global.logger`; requiring `lib/core/qutil.ts` installs `Promise.prototype.eat`.
    Modules use both without requiring either. `.mocharc.json` compensates for
    tests. Any new entry point must require both explicitly.
 2. **Q is not a native promise.** `.fail` / `.fin` / `.eat` / `.invoke` /

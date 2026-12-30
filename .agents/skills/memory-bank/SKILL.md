@@ -62,6 +62,6 @@ When creating a new memory-bank file:
 
 Memory-bank documents record the **"why"** — design decisions, invariants,
 gotchas, and the shape of a subsystem — not a line-by-line restatement of the
-code. Prefer pointers into the source (`lib/proxy/http.js:120`) over pasted
+code. Prefer pointers into the source (`lib/proxy/http.ts:120`) over pasted
 code. If a fact is trivially discoverable by reading one function, it probably
 does not belong.

@@ -12,7 +12,7 @@
  */
 
 // Startup, config reload (what SIGHUP does), and shutdown. These are the paths
-// lib/server-init.js and lib/server/server.js own, and the ones a test process
+// lib/server-init.ts and lib/server/server.ts own, and the ones a test process
 // exercises hundreds of times -- so a leak here shows up as flakiness
 // everywhere else.
 

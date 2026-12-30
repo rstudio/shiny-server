@@ -1,5 +1,5 @@
 /*
- * server.js
+ * server.ts
  *
  * Copyright (C) 2009-13 by RStudio, Inc.
  *
@@ -10,27 +10,33 @@
  * AGPL (http://www.gnu.org/licenses/agpl-3.0.txt) for more details.
  *
  */
-var assert = require('assert');
-var events = require('events');
-var http = require('http');
-var util = require('util');
-const url = require('url');
-var Q = require('q');
-var _ = require('underscore');
-const iputil = require('../core/iputil');
-var map = require('../core/map');
+import assert = require('assert');
+import events = require('events');
+import http = require('http');
+import url = require('url');
+import Q = require('q');
+import _ = require('underscore');
+import iputil = require('../core/iputil');
+import map = require('../core/map');
 
 // Convert an address object ({address: 127.0.0.1, port: 80}, for example) to
 // a string that is suitable for indexing into an object (turns out a URL is
 // pretty good for this). We'll use this to index http.Server objects by
 // host/port combinations.
-function addressToKey(address) {
+function addressToKey(address: Address) {
   const protocol = "http";
   const host = iputil.addrToHostname(iputil.normalize(address.address));
   return `${protocol}://${host}:${address.port}`;
 }
 
-module.exports = Server;
+interface Address {
+  address: string;
+  port: number;
+}
+
+/** By key; see addressToKey. */
+type Servers = Record<string, http.Server>;
+
 /**
  * Presents the same events as a regular NodeJS HTTP server, but can listen on
  * multiple host/port combinations at the same time. If distinguishing between
@@ -42,44 +48,46 @@ module.exports = Server;
  * already being listened on are undisturbed; any obsoleted servers are shut
  * down; and any new host/ports have new servers instantiated and started.
  */
-function Server() {
-  var this_Server = this;
-  events.EventEmitter.call(this);
+class Server extends events.EventEmitter {
+  $wildcards: Servers;
+  $hosts: Servers;
+  $eventNames: string[];
 
-  this.$wildcards = map.create();
-  this.$hosts = map.create();
-  this.$eventNames = [];
+  constructor() {
+    super();
+    var this_Server = this;
 
-  // When a caller adds a new listener, we need to see if it's an event name
-  // we've never seen before; if so, we need to make sure this event gets
-  // forwarded by all current and future HTTP server instances.
-  this.on('newListener', function(eventName, listener) {
-    // Never forward newListener, too confusing.
-    if (eventName == 'newListener')
-      return;
+    this.$wildcards = map.create();
+    this.$hosts = map.create();
+    this.$eventNames = [];
 
-    // If this is an event name we've seen before, no need to do anything.
-    if (_.contains(this.$eventNames, eventName))
-      return;
+    // When a caller adds a new listener, we need to see if it's an event name
+    // we've never seen before; if so, we need to make sure this event gets
+    // forwarded by all current and future HTTP server instances.
+    this.on('newListener', function(this: Server, eventName) {
+      // Never forward newListener, too confusing.
+      if (eventName == 'newListener')
+        return;
 
-    // Make all current servers forward this event.
-    _.each(_.values(this.$wildcards).concat(_.values(this.$hosts)),
-      function(server) {
-        forwardEvent(server, this_Server, eventName);
-      }
-    );
+      // If this is an event name we've seen before, no need to do anything.
+      if (_.contains(this.$eventNames, eventName))
+        return;
 
-    // Ensure all future servers forward this event.
-    this.$eventNames.push(eventName);
-  });
-}
+      // Make all current servers forward this event.
+      _.each(_.values(this.$wildcards).concat(_.values(this.$hosts)),
+        function(server) {
+          forwardEvent(server, this_Server, eventName);
+        }
+      );
 
-util.inherits(Server, events.EventEmitter);
+      // Ensure all future servers forward this event.
+      this.$eventNames.push(eventName);
+    });
+  }
 
-(function() {
-  this.setAddresses = function(addresses) {
-    var wildcardKeys = [];
-    var hostKeys = [];
+  setAddresses(addresses: Address[]): Q.Promise<any[]> {
+    var wildcardKeys: string[] = [];
+    var hostKeys: string[] = [];
     _.each(addresses, function(address) {
       const key = addressToKey(address);
       if (iputil.isWildcard(address.address)) {
@@ -124,7 +132,7 @@ util.inherits(Server, events.EventEmitter);
     return opened_p.then(function(results) {
       return _.flatten(results, true);
     });
-  };
+  }
 
   /**
    * The addresses we are actually bound to, as returned by
@@ -132,34 +140,34 @@ util.inherits(Server, events.EventEmitter);
    * null from address(), and are omitted. Mostly useful for discovering the
    * port when the config asked for an ephemeral one (`listen 0`).
    */
-  this.addresses = function() {
+  addresses() {
     return _.chain(_.values(this.$wildcards).concat(_.values(this.$hosts)))
       .map(function(server) { return server.address(); })
       .filter(function(address) { return !!address; })
       .value();
-  };
+  }
 
-  this.destroy = function() {
+  destroy() {
     return Q.all([
       this.$close(this.$wildcards, _.keys(this.$wildcards)),
       this.$close(this.$hosts, _.keys(this.$hosts))
     ]).then(function() {});
-  };
+  }
 
-  this.$close = function(table, keys) {
-    function doClose(server, key) {
-      return Q.Promise(function(resolve) {
+  $close(table: Servers, keys: string[]) {
+    function doClose(server: http.Server, key: string) {
+      return Q.Promise<void>(function(resolve) {
         function closeNow() {
           logger.info('Stopping listener on ' + key);
           try {
-            server.close(function(err) {
+            server.close(function(err: any) {
               if (err && err.code !== 'ERR_SERVER_NOT_RUNNING') {
                 logger.error(
                   'Error closing HTTP listener at ' + key + ': ' + err.message);
               }
               resolve();
             });
-          } catch(ex) {
+          } catch (ex: any) {
             logger.error(
               'Error closing HTTP listener at ' + key + ': ' + ex.message);
             resolve();
@@ -182,7 +190,7 @@ util.inherits(Server, events.EventEmitter);
       });
     }
 
-    var server;
+    var server: http.Server;
     var promises = _.map(keys, function(key) {
       assert(_.has(table, key));
       server = table[key];
@@ -192,7 +200,7 @@ util.inherits(Server, events.EventEmitter);
     });
 
     return Q.all(promises);
-  };
+  }
 
   /**
    * Starts a listener for each of `keys`. Returns a promise of an array of
@@ -203,13 +211,13 @@ util.inherits(Server, events.EventEmitter);
    * 'error' event exactly as it always was, and it is up to the caller to
    * decide whether that is fatal.
    */
-  this.$open = function(table, keys) {
+  $open(table: Servers, keys: string[]) {
     var this_Server = this;
 
-    function doOpen(table, key) {
+    function doOpen(table: Servers, key: string) {
       assert(!_.has(table, key));
 
-      let parsedUrl;
+      let parsedUrl!: url.URL;
       try {
         // We use url.URL here instead of url.parse because it's more strict
         // (url.parse will happily accept "Foo" as a URL and just treat it as
@@ -241,7 +249,7 @@ util.inherits(Server, events.EventEmitter);
         // If the server closes, delete it from its table
         removeFromTable(table, key, server);
       });
-      server.on('error', function(err) {
+      server.on('error', function(err: any) {
         if (!server.listening) {
           // If server errored before successfully binding, we won't ever get a
           // close event and need to delete now.
@@ -265,10 +273,7 @@ util.inherits(Server, events.EventEmitter);
       logger.info('Starting listener on ' + key);
       logger.debug(`Actual addr: ${addr}`);
       logger.debug(`Actual port: ${port}`);
-      server.listen(port, addr, function(err) {
-        if (err)
-          logger.error('Error listening on ' + key + ': ' + err.message);
-      });
+      server.listen(port, addr);
       table[key] = server;
 
       return bound_p;
@@ -279,31 +284,28 @@ util.inherits(Server, events.EventEmitter);
     })).then(function(results) {
       return _.filter(results, function(err) { return !!err; });
     });
-  };
+  }
 
-  function removeFromTable(table, key, server) {
-    if (table[key] === server)
-      delete table[key];
-  };
-
-  this.$forwardAll = function(server) {
+  $forwardAll(server: http.Server) {
     var this_Server = this;
-
-    function emitter(evt) {
-      this.emit.apply(this, arguments);
-    }
 
     _.each(this.$eventNames, function(eventName) {
       forwardEvent(server, this_Server, eventName);
     });
-  };
-}).call(Server.prototype);
+  }
+}
 
+function removeFromTable(table: Servers, key: string, server: http.Server) {
+  if (table[key] === server)
+    delete table[key];
+}
 
-function forwardEvent(from, to, eventName) {
-  function emitter(evt) {
+function forwardEvent(from: http.Server, to: Server, eventName: string) {
+  function emitter(this: any) {
     this.emit.apply(this, arguments);
   }
   
   from.on(eventName, _.bind(emitter, to, eventName));
 }
+
+export = Server;

@@ -13,7 +13,7 @@
 
 // SockJS connection tokens, end to end: a connection that can't show a token
 // from __token__ must never reach an app, on any transport. See
-// lib/proxy/sockjs-token.js.
+// lib/proxy/sockjs-token.ts.
 
 var assert = require('assert');
 var crypto = require('crypto');

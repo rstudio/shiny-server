@@ -15,50 +15,50 @@ hands the same address to both sides (the proxy and the R/Python process).
 
 There are exactly two objects.
 
-**`Transport`** is a long-lived singleton, created once in `lib/server-init.js` and
+**`Transport`** is a long-lived singleton, created once in `lib/server-init.ts` and
 pushed down to every scheduler via `SchedulerRegistry.setTransport()`
-(`lib/server-init.js`, `lib/scheduler/scheduler-registry.js:48-53`). It has two
+(`lib/server-init.ts`, `lib/scheduler/scheduler-registry.ts:48-53`). It has two
 methods:
 
 - `setSocketDir(path)` — called on every config (re)load from
-  `lib/server-init.js`. TCP ignores it (`lib/transport/tcp.js:27-29`).
+  `lib/server-init.ts`. TCP ignores it (`lib/transport/tcp.ts:27-29`).
 - `alloc_p()` — returns a promise of a fresh `Endpoint`. Called once per worker
-  launch at `lib/scheduler/scheduler.js:164`.
+  launch at `lib/scheduler/scheduler.ts:164`.
 
 **`Endpoint`** is per-worker and carries the address plus a per-worker secret.
 Its contract (hand-declared in `lib/transport/tcp.d.ts:3-15`):
 
 | Member | Purpose | Consumed at |
 |---|---|---|
-| `getSharedSecret()` | 16 random bytes, hex | `lib/proxy/http.js:204` |
-| `connect_p()` | resolves `true`/`false` — is anything listening yet? | `lib/scheduler/scheduler.js:90` (startup poll loop) |
-| `getHttpProxyTarget()` | `target` option for http-proxy | `lib/proxy/http.js:237` |
-| `createWebSocketClient(path, headers)` | faye-websocket client aimed at the worker | `lib/proxy/sockjs.js:167` |
+| `getSharedSecret()` | 16 random bytes, hex | `lib/proxy/http.ts:204` |
+| `connect_p()` | resolves `true`/`false` — is anything listening yet? | `lib/scheduler/scheduler.ts:90` (startup poll loop) |
+| `getHttpProxyTarget()` | `target` option for http-proxy | `lib/proxy/http.ts:237` |
+| `createWebSocketClient(path, headers)` | faye-websocket client aimed at the worker | `lib/proxy/sockjs.ts:167` |
 | `getAppWorkerPort()` | string handed to the worker as its listen address | `lib/worker/app-worker.ts:568` |
-| `getLogFileSuffix()` | disambiguates worker log filenames | `lib/scheduler/scheduler.js:287` |
+| `getLogFileSuffix()` | disambiguates worker log filenames | `lib/scheduler/scheduler.ts:287` |
 | `toString()` / `ToString()` | log messages; differ only in capitalization | throughout |
-| `free()` | release the address | `lib/scheduler/scheduler.js:190` (worker-exit `fin`) |
+| `free()` | release the address | `lib/scheduler/scheduler.ts:190` (worker-exit `fin`) |
 
 `free()` is a no-op in **both** implementations
-(`lib/transport/tcp.js:165`, `lib/transport/unix-socket.js:126`). The comment at
-`lib/transport/tcp.js:36-39` explains why it exists anyway: keeping the
+(`lib/transport/tcp.ts:165`, `lib/transport/unix-socket.ts:126`). The comment at
+`lib/transport/tcp.ts:36-39` explains why it exists anyway: keeping the
 alloc/free discipline preserves the option of switching to a preallocated
 address pool later.
 
-`BaseEndpoint` (`lib/transport/shared.js:18-23`) is the only shared code: it
+`BaseEndpoint` (`lib/transport/shared.ts:18-23`) is the only shared code: it
 generates the shared secret. Both `Endpoint` classes `util.inherits` from it.
 
 ## The shared secret is the actual access control
 
-The comment at `lib/transport/shared.js:19-21` states the purpose plainly: make
+The comment at `lib/transport/shared.ts:19-21` states the purpose plainly: make
 the app respond only to the process that spawned it. This matters because a
 worker is, at the OS level, a normal local HTTP server — anything that can reach
 the socket can speak to the app.
 
 - Server side: the header is injected on every proxied HTTP request
-  (`lib/proxy/http.js:204`) and baked into the WebSocket client's headers by the
-  transport itself (`lib/transport/tcp.js:127`,
-  `lib/transport/unix-socket.js:103`) — note `lib/proxy/sockjs.js:167` passes no
+  (`lib/proxy/http.ts:204`) and baked into the WebSocket client's headers by the
+  transport itself (`lib/transport/tcp.ts:127`,
+  `lib/transport/unix-socket.ts:103`) — note `lib/proxy/sockjs.ts:167` passes no
   headers, so the transport default is what protects the WebSocket path.
 - R side: `options(shiny.sharedSecret = ...)` at `R/SockJSAdapter.R:176`, from
   the `SHINY_SHARED_SECRET` env var set at `R/SockJSAdapter.R:93`. httpuv/shiny
@@ -72,7 +72,7 @@ The secret is fresh per `Endpoint`, i.e. per worker process, not per server.
 
 ## TCP transport (the default, and the only one wired up)
 
-`lib/server-init.js` hardcodes `new TcpTransport()` (or whatever
+`lib/server-init.ts` hardcodes `new TcpTransport()` (or whatever
 `createServer_p`'s `options.transport` supplies, which exists for tests).
 `UnixSocketTransport` is **never instantiated** — the Unix-socket implementation
 is live code that nothing currently selects, and the dead import of it has been
@@ -85,17 +85,17 @@ more stable", so TCP won and the transport interface was extracted specifically
 so the two could be swapped again cheaply. The instability was never root-caused
 in the commit message.
 
-**Allocation** (`lib/transport/tcp.js:41-83`) does not maintain a pool. It asks
+**Allocation** (`lib/transport/tcp.ts:41-83`) does not maintain a pool. It asks
 the OS for an ephemeral port by `server.listen(0, '127.0.0.1')`
-(`lib/transport/tcp.js:72`), reads `server.address().port`, immediately closes
+(`lib/transport/tcp.ts:72`), reads `server.address().port`, immediately closes
 the listener, and hands the bare number to the worker. On `EADDRINUSE` it
-retries, giving up after 5 tries (`lib/transport/tcp.js:57-64`).
+retries, giving up after 5 tries (`lib/transport/tcp.ts:57-64`).
 
 > **Gotcha / known race:** uniqueness is only as good as the gap between
 > "close the probe listener" and "the worker actually binds". Another process
 > on the box can win that race; the retry logic only covers failures *during*
 > allocation, not after. The startup poll (`connect_p` in
-> `lib/scheduler/scheduler.js:90`) will happily report success against a
+> `lib/scheduler/scheduler.ts:90`) will happily report success against a
 > squatter — the shared secret is what stops that from being exploitable.
 
 **Reachability:** the port is bound to `127.0.0.1` only, so it's not reachable
@@ -103,29 +103,29 @@ off-box. But it *is* reachable by every local user on the machine. That is the
 central security tradeoff versus Unix sockets, and the reason the shared secret
 is not optional.
 
-`createWebSocketClient` (`lib/transport/tcp.js:123-146`) also sets
+`createWebSocketClient` (`lib/transport/tcp.ts:123-146`) also sets
 `maxLength: 0x1fffffe8` — the largest frame the server will accept *from the R
-process*. The comment at `lib/transport/tcp.js:132-142` explains: this is the
+process*. The comment at `lib/transport/tcp.ts:132-142` explains: this is the
 ceiling before Node's max string length crashes the process, and the risk of
 allowing it is accepted because the only party who could abuse it is the app
 author. The **client→server** direction is unchanged (~64MB default) and would
 have to be raised via `faye_server_options: { maxLength }` on the
-`sockjs.createServer()` call in `lib/proxy/sockjs.js`.
+`sockjs.createServer()` call in `lib/proxy/sockjs.ts`.
 
-Log-file suffix is just the port number (`lib/transport/tcp.js:152-154`), which
+Log-file suffix is just the port number (`lib/transport/tcp.ts:152-154`), which
 is why worker logs are named `<app>-<user>-<timestamp>-<port>.log`
-(`lib/scheduler/scheduler.js:281-289`).
+(`lib/scheduler/scheduler.ts:281-289`).
 
 ## Unix socket transport (present, unused)
 
-`lib/transport/unix-socket.js` allocates by generating 16 random bytes and using
+`lib/transport/unix-socket.ts` allocates by generating 16 random bytes and using
 the hex as a filename, `<socketDir>/<hex>.sock`
-(`lib/transport/unix-socket.js:51-58`, `:65`). Uniqueness is probabilistic
+(`lib/transport/unix-socket.ts:51-58`, `:65`). Uniqueness is probabilistic
 (128 bits) rather than checked. The log-file suffix and `toString()` use only
-the first 12 hex chars (`lib/transport/unix-socket.js:66`, `:113-119`), so the
+the first 12 hex chars (`lib/transport/unix-socket.ts:66`, `:113-119`), so the
 full path never lands in log filenames.
 
-**Socket directory** (`lib/transport/unix-socket.js:32-46`): defaults to
+**Socket directory** (`lib/transport/unix-socket.ts:32-46`): defaults to
 `/var/shiny-server/sockets`, created if absent with mode `0733` (a `chmodSync`
 follows the `mkdirSync` because the mode argument "doesn't have the desired
 effect" — likely umask). `0733` = owner rwx, group/other **wx but not r**:
@@ -153,17 +153,17 @@ leaked socket files would accumulate across worker exits and server restarts.
 Declared in `config/shiny-server-rules.config:16-22`. Root-level (`at $`),
 one `String path` param, and marked `undocumented` — consistent with the
 transport being unreachable. It is read into `ConfigRouter.socketDir`
-(`lib/router/config-router.js:106`) and passed to `transport.setSocketDir()` at
-`lib/server-init.js` on every config load; the TCP transport discards it. The
+(`lib/router/config-router.ts:106`) and passed to `transport.setSocketDir()` at
+`lib/server-init.ts` on every config load; the TCP transport discards it. The
 directive's own `desc` says the directory should be root-owned with mode `0333`,
 which differs from the `0733` the code actually creates.
 
 ### Known bug in the unused path
 
-`lib/transport/unix-socket.js:99` builds the URL as
+`lib/transport/unix-socket.ts:99` builds the URL as
 `'ws://127.0.0.1:' + this.$port + path`, but `$port` is never set on the Unix
 `Endpoint` — the URL becomes `ws://127.0.0.1:undefined/...`. In practice the
-`socketPath` option (`lib/transport/unix-socket.js:101`) is what faye actually
+`socketPath` option (`lib/transport/unix-socket.ts:101`) is what faye actually
 dials, so the host/port in the URL may be ignored; but this would need fixing
 (or at least verifying) before the transport could be trusted again.
 
@@ -202,14 +202,14 @@ Both adapters print `==END==` to stdout once they're configured
 (`R/SockJSAdapter.R:347`, `python/SockJSAdapter.py:199`) — the handshake
 `app-worker.ts` watches for before considering startup input consumed. Actual
 readiness, though, is determined by polling `endpoint.connect_p()`
-(`lib/scheduler/scheduler.js:89-100`), not by `==END==`.
+(`lib/scheduler/scheduler.ts:89-100`), not by `==END==`.
 
 ## TypeScript coupling to watch
 
 `lib/worker/app-worker.ts:33` does `import { Endpoint } from "../transport/tcp"`.
 Two things follow:
 
-1. `tcp.js` exports only `Transport`, not `Endpoint`. This is a **type-only**
+1. `tcp.ts` exports only `Transport`, not `Endpoint`. This is a **type-only**
    import that survives only because TS erases it. Using `Endpoint` as a runtime
    value there would be `undefined`.
 2. The TypeScript-visible `Endpoint` type is the *TCP* shape — e.g.

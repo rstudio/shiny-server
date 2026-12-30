@@ -21,7 +21,7 @@ var lexer = require('../dist/config/lexer');
 var TT = lexer.TT;
 
 // The lexer's character classes are private, so reproduce the numbering from
-// lib/config/lexer.js rather than exporting it just for the test.
+// lib/config/lexer.ts rather than exporting it just for the test.
 var c_ = 1;
 var C_ALPHA = c_++;
 var C_DIGIT = c_++;

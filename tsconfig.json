@@ -3,8 +3,6 @@
     // lib/ is compiled to dist/, which isn't committed. `npm run build` does it.
     "rootDir": "lib",
     "outDir": "dist",
-    // Files that are not TypeScript yet are copied over by the compiler.
-    "allowJs": true,
     // Not ES modules: the tests replace what a module requires, with rewire.
     "module": "commonjs",
     // Pinned rather than left to the compiler default. Every Node in

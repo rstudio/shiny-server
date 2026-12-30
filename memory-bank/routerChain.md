@@ -1,6 +1,6 @@
 ---
 title: Router Chain And AppSpec Resolution
-description: How Shiny Server turns an incoming HTTP/SockJS URL into an AppSpec (or handles it outright) — the getAppSpec_p contract, the RestartRouter/LocalConfigRouter/SquashRunAsRouter wrapper stack built in main.js, ConfigRouter's server+location tree, DirectoryRouter/SingleAppRouter/UserDirsRouter matching, URL prefix stripping and trailing-slash redirects, ~user expansion, restart.txt, and how AppSpec.getKey() drives scheduler pooling.
+description: How Shiny Server turns an incoming HTTP/SockJS URL into an AppSpec (or handles it outright) — the getAppSpec_p contract, the RestartRouter/LocalConfigRouter/SquashRunAsRouter wrapper stack built in main.ts, ConfigRouter's server+location tree, DirectoryRouter/SingleAppRouter/UserDirsRouter matching, URL prefix stripping and trailing-slash redirects, ~user expansion, restart.txt, and how AppSpec.getKey() drives scheduler pooling.
 ---
 
 # Router Chain And AppSpec Resolution
@@ -13,7 +13,7 @@ aren't obvious from any single file.
 ## The contract
 
 `router.getAppSpec_p(req, res)` returns a Q promise resolving to one of three
-things (documented at `lib/router/router.js:44`):
+things (documented at `lib/router/router.ts:44`):
 
 | Value | Meaning to the caller |
 | --- | --- |
@@ -28,21 +28,21 @@ the `/ping` handler) legitimately finish the request themselves. Collapsing
 
 Both consumers implement the same three-way discrimination:
 
-- `lib/proxy/http.js:102-115` — `true` → return silently; falsy → `error404` using
+- `lib/proxy/http.ts:102-115` — `true` → return silently; falsy → `error404` using
   `req.templateDir`; otherwise proceed.
-- `lib/proxy/sockjs.js:77-91` — same, plus a `reconnect` check.
+- `lib/proxy/sockjs.ts:77-91` — same, plus a `reconnect` check.
 
 **`res` may be undefined.** For SockJS, `req` is a SockJS *connection* object and
-there is no `res` at all (`lib/proxy/sockjs.js:76` calls `getAppSpec_p(conn)` with one
+there is no `res` at all (`lib/proxy/sockjs.ts:76` calls `getAppSpec_p(conn)` with one
 arg). Any router that wants to write a response must tolerate this.
-`SingleAppRouter` handles it explicitly (`lib/router/router.js:230-233`, returns
-`null` instead of redirecting); `RedirectRouter` bails at `lib/router/router.js:321`.
+`SingleAppRouter` handles it explicitly (`lib/router/router.ts:230-233`, returns
+`null` instead of redirecting); `RedirectRouter` bails at `lib/router/router.ts:321`.
 `DirectoryRouter` guards every branch that writes a response: with no `res` it
-returns `null`, so `sockjs.js` treats the URL as unroutable. Until 2026-10 it did
+returns `null`, so `sockjs.ts` treats the URL as unroutable. Until 2026-10 it did
 not, and the 403 branch for hidden/`.`/`..` path elements was reachable: open a
 SockJS session at e.g. `/app/.x/__sockjs__/...`, open channel 0, and
 `render.sendPage(undefined, 403, ...)` threw. The throw was uncaught, so
-`lib/main.js` shut the server down, taking every session with it, from two
+`lib/main.ts` shut the server down, taking every session with it, from two
 unauthenticated requests. (The redirect, index.html and static branches looked
 unreachable, because a SockJS URL always has `/__sockjs__/...` after the app
 directory, but they are guarded too rather than relying on that.)
@@ -57,23 +57,23 @@ including `host`. See `node_modules/sockjs/lib/transport.js:147-175`.
 
 ## Composition
 
-Built once at startup in `lib/server-init.js`:
+Built once at startup in `lib/server-init.ts`:
 
 ```
-SquashRunAsRouter                       (lib/router/squash-run-as-router.js)
- └─ LocalConfigRouter                   (lib/router/local-config-router.js)
-     └─ RestartRouter                   (lib/router/router.js:87)
+SquashRunAsRouter                       (lib/router/squash-run-as-router.ts)
+ └─ LocalConfigRouter                   (lib/router/local-config-router.ts)
+     └─ RestartRouter                   (lib/router/router.ts:87)
          └─ CompositeRouter             (router.join)
              ├─ IndirectRouter ──▶ ConfigRouter   (swapped in on config (re)load)
-             └─ ping()                  (lib/server-init.js)
+             └─ ping()                  (lib/server-init.ts)
 ```
 
-The result, `metarouter`, is handed to both `ShinyProxy` (`lib/server-init.js`)
-and the SockJS server (`lib/server-init.js`) — one router instance serves both
+The result, `metarouter`, is handed to both `ShinyProxy` (`lib/server-init.ts`)
+and the SockJS server (`lib/server-init.ts`) — one router instance serves both
 transports.
 
 `IndirectRouter` exists so config reload can hot-swap the `ConfigRouter`
-(`lib/server-init.js`) without rebuilding the wrapper stack or the proxy. It starts
+(`lib/server-init.ts`) without rebuilding the wrapper stack or the proxy. It starts
 as a `NullRouter`.
 
 **Ordering constraints in this stack are load-bearing:**
@@ -81,46 +81,46 @@ as a `NullRouter`.
 1. `RestartRouter` must be *inside* `LocalConfigRouter`. `LocalConfigRouter` caches
    parsed `.shiny_app.conf` keyed on `appSpec.getKey()`, and `getKey()` includes
    `settings.restart`. So touching `restart.txt` changes the key and invalidates
-   the cached local config. The historical note at `lib/router/local-config-router.js:19-23`
+   the cached local config. The historical note at `lib/router/local-config-router.ts:19-23`
    says this caching is worth 20-30% on connection open.
 2. `SquashRunAsRouter` must be outermost. Inner routers may emit *arrays* of
    `run_as` users containing special placeholders like `:HOME_USER:`;
    `UserDirsRouter` substitutes the URL's username into those placeholders
-   (`lib/router/user-dirs-router.js:59-64`). Squashing collapses the array to the
+   (`lib/router/user-dirs-router.ts:59-64`). Squashing collapses the array to the
    first plain (non-`/^:.*:$/`) string — see `test/squash-run-as-router.js`.
    Squash too early and the placeholder substitution has nothing to work on.
 3. `ConfigRouter` is tried **before** `ping`. A config `location /ping` will shadow
    the built-in health check.
 
-`CompositeRouter` (`lib/router/router.js:167`) accepts bare functions as well as
+`CompositeRouter` (`lib/router/router.ts:167`) accepts bare functions as well as
 routers and `_.compact`s falsy entries, so conditional routers can be passed
 inline. It delegates to `getFirstAppSpec_p` → `qutil.forEachPromise_p`
-(`lib/core/qutil.js:91`), which walks serially and stops at the first truthy
+(`lib/core/qutil.ts:91`), which walks serially and stops at the first truthy
 result — including `true`. A rejection from any router rejects the whole chain.
 Both callers must handle that rejection: `UserDirsRouter` rejects on an
-operational account-lookup failure (e.g. a `getent` timeout). `lib/proxy/http.js`
-turns it into an error response, and `lib/proxy/sockjs.js:97` logs it and closes
-just that channel. Without the latter, `.done()` would rethrow and `lib/main.js`
+operational account-lookup failure (e.g. a `getent` timeout). `lib/proxy/http.ts`
+turns it into an error response, and `lib/proxy/sockjs.ts:97` logs it and closes
+just that channel. Without the latter, `.done()` would rethrow and `lib/main.ts`
 would shut the whole server down (`test/integration/sockjs.js`, "when a router
 rejects").
 
 ## ConfigRouter: servers → locations
 
-`config_router.createRouter_p` (`lib/router/config-router.js:32`) reads the config
+`config_router.createRouter_p` (`lib/router/config-router.ts:32`) reads the config
 against the `shiny-server-rules.config` schema, runs `checkPermissions` (which
 front-loads "you need root for `user_dirs`" style failures at startup rather than
-at request time — `lib/router/config-router.js:42-101`), and builds a
+at request time — `lib/router/config-router.ts:42-101`), and builds a
 `ConfigRouter` holding an array of `ServerRouter`s.
 
-`ConfigRouter` also carries process-wide settings that main.js pulls off it after
+`ConfigRouter` also carries process-wide settings that main.ts pulls off it after
 load (`socketDir`, `httpAllowCompression`, `httpKeepaliveTimeout`,
 `sockjsHeartbeatDelay`, `sockjsDisconnectDelay`, `accessLogSpec`,
-`allowAppOverride`) — see `lib/server-init.js`. It is a router *and* a config
+`allowAppOverride`) — see `lib/server-init.ts`. It is a router *and* a config
 holder; that dual role is why reload has to touch several subsystems at once.
 
 ### Server selection is scored, not first-match
 
-`ServerRouter.getScore` (`lib/router/config-router.js`) is close to nginx's
+`ServerRouter.getScore` (`lib/router/config-router.ts`) is close to nginx's
 virtual-host resolution: port must match exactly (else fail), wildcard host = 1
 point, exact host = 2, matching `server_name` = 3 more, mismatched `server_name` =
 fail. Only the server with the highest score is asked (the first one, if they tie).
@@ -128,7 +128,7 @@ If it has no answer, the request gets a 404; it doesn't go to the next server,
 which may have another `run_as`.
 
 `ServerRouter.getAppSpec_p` mutates the request: `req.templateDir = this.$templateDir`
-(`lib/router/config-router.js`). This is the only way `lib/proxy/http.js:113`
+(`lib/router/config-router.ts`). This is the only way `lib/proxy/http.ts:113`
 can render a branded 404 page when there is *no* `AppSpec` to read
 `settings.templateDir` from.
 
@@ -163,7 +163,7 @@ Known limit: where account names ignore case (some Active Directory setups),
 `/users/ALICE` reaches the same home directory as `/users/alice`, but not a nested
 `location /alice`. The outer location answers.
 
-`deriveLocationPath` (`lib/router/config-router.js`) walks up the `location`
+`deriveLocationPath` (`lib/router/config-router.ts`) walks up the `location`
 ancestor chain joining path segments, so `location /a { location /b { } }` yields
 `/a/b`.
 
@@ -173,13 +173,13 @@ The subtle part is the `locPath` vs `rootPath` distinction in `createSiteDir`,
 - `locPath` = the path of the `location` node being turned into a router.
 - `rootPath` = the path of the location that *declared* the hosting directive.
   Config lookups use `getOne`/`getValues` with `inherit=true` by default
-  (`lib/config/config.js:112,133`), so a nested location can inherit `site_dir` from
+  (`lib/config/config.ts:112,133`), so a nested location can inherit `site_dir` from
   an ancestor.
 
 When they differ, the real router is built with `rootPath` as its prefix (so path
 resolution stays relative to where `site_dir` was declared) and then wrapped in a
 `PrefixFilterRouter` on `locPath` so only URLs under the nested location reach it
-(`lib/router/config-router.js:382-386`). `PrefixFilterRouter` (`lib/router/router.js:137`)
+(`lib/router/config-router.ts:382-386`). `PrefixFilterRouter` (`lib/router/router.ts:137`)
 is a pure gate — it matches the prefix and delegates, contributing nothing to the
 `AppSpec`.
 
@@ -188,21 +188,21 @@ inherits `site_dir /srv/shiny-server` from `/a` but overrides `directory_index`,
 it becomes `PrefixFilterRouter(/a/d) → DirectoryRouter(root=/srv/shiny-server, prefix=/a)`.
 
 `app_dir` is the exception: it **may not be inherited**, enforced by the depth
-check at `lib/router/config-router.js:390-392` (`locNode.depth !== node.depth - 1`
+check at `lib/router/config-router.ts:390-392` (`locNode.depth !== node.depth - 1`
 throws). `createAppDir` returns a bare `SingleAppRouter` with no
 `PrefixFilterRouter`, because `SingleAppRouter` already anchors on `locPath`.
 
 A `location` with no hosting directive and no child locations is a config error;
 one with child locations returns `null` and is compacted out
-(`lib/router/config-router.js:485-493`).
+(`lib/router/config-router.ts:485-493`).
 
 ### Settings assembly
 
-`createLocation` (`lib/router/config-router.js:481`) builds the `settings` object
+`createLocation` (`lib/router/config-router.ts:481`) builds the `settings` object
 once, at config-parse time — `gaTrackingId`, `logAsUser`, `templateDir`, then
 `configRouterUtil.parseApplication(settings, locNode, true)`.
 
-`parseApplication` (`lib/router/config-router-util.js:50`) is shared between the
+`parseApplication` (`lib/router/config-router-util.ts:50`) is shared between the
 global config and per-app `.shiny_app.conf` files; the `provideDefaults` flag is
 what distinguishes them. With `provideDefaults=false` (the local-config path) it
 emits *only* what the file actually specifies, so the merge in
@@ -212,21 +212,21 @@ Two things worth knowing:
 
 - `disable_protocols` expands meta-protocols (`streaming`, `polling`) and then
   conservatively also disables `htmlfile`/`eventsource` whenever their
-  `iframe-*` siblings are disabled (`lib/router/config-router-util.js:128-133`). The
+  `iframe-*` siblings are disabled (`lib/router/config-router-util.ts:128-133`). The
   comment explains why: admins who whitelisted transports before SockJS 1.x
   shouldn't silently gain new ones. Side effect: you cannot disable the iframe
   variants while keeping the non-iframe ones.
 - `settings.scheduler` always ends up set — `{simple: {maxRequests: 100}}` if no
-  `simple_scheduler` directive (`lib/router/config-router-util.js:149-155`). Because
+  `simple_scheduler` directive (`lib/router/config-router-util.ts:149-155`). Because
   it's part of `settings`, it's part of `getKey()`.
 
 ## The leaf routers
 
-### `SingleAppRouter` (`lib/router/router.js:198`) — `app_dir`
+### `SingleAppRouter` (`lib/router/router.ts:198`) — `app_dir`
 
 Matches `^prefix(?:(/)|$)`. If the trailing slash is missing and `res` exists,
 301-redirects to add it, preserving the query string; the app's `prefix` always
-ends in `/` (`lib/router/router.js:206`). Then it reads the app directory to decide
+ends in `/` (`lib/router/router.ts:206`). Then it reads the app directory to decide
 `settings.mode`: `server.R`/`app.R` → `shiny`, `app.py` → `shiny-python`, any
 `*.Rmd`/`*.qmd` → `rmd`, in that order (the same order `DirectoryRouter` uses).
 `app.py` beats documents because its name is specific, and because `quarto render`
@@ -239,23 +239,23 @@ Gotchas:
 - If no app is found at all, `settings.mode` is left `undefined` and the `AppSpec`
   is still returned — the failure surfaces later, in the worker. `DirectoryRouter`
   by contrast returns falsy and falls through to static serving.
-- The `index.html`-instead-of-`index.Rmd` special case (`lib/router/router.js:277-298`)
+- The `index.html`-instead-of-`index.Rmd` special case (`lib/router/router.ts:277-298`)
   writes the response itself and returns `true`. Note it compares
   `self.$prefix === req.url`, i.e. it only fires on the exact bare app URL with no
   query string.
-- Settings are `_.clone`d — **shallow** (`lib/router/router.js:239`). See the
+- Settings are `_.clone`d — **shallow** (`lib/router/router.ts:239`). See the
   aliasing hazard under "Gotchas" below.
 
-### `DirectoryRouter` (`lib/router/directory-router.js`) — `site_dir`
+### `DirectoryRouter` (`lib/router/directory-router.ts`) — `site_dir`
 
 The workhorse. Given a URL suffix under the prefix, `extractUnescapedDirs`
-(`lib/router/directory-router.js:415`) produces the list of progressively deeper
+(`lib/router/directory-router.ts:415`) produces the list of progressively deeper
 candidate directories, carrying both the decoded filesystem `path` and the
 original escaped `rawPath` so the resulting `AppSpec.prefix` is expressed in the
 *URL's* encoding. It refuses `..`, escaped slashes, and whitespace-only segments
 by returning `null` (path-traversal defense #1); `getAppSpec_p` separately rejects
 any path containing `/.` and anything matching the optional `blacklist` regex with
-a 403 (`lib/router/directory-router.js:80-85`). The blacklist is tested against
+a 403 (`lib/router/directory-router.ts:80-85`). The blacklist is tested against
 `path.normalize(url_util.decodePath(suffix))`, the path the file system will see, so
 `/%6Cog/` and `//log/` can't spell their way past it (GHSA-jqhf-mcc4-g636).
 
@@ -276,17 +276,17 @@ other error, such as `EMFILE`, the answer is a 404 (`isHidden`).
 Three outcomes:
 
 1. App found, but the URL stopped exactly at the app dir with no trailing slash →
-   301 redirect, return `true` (`lib/router/directory-router.js:92-99`).
+   301 redirect, return `true` (`lib/router/directory-router.ts:92-99`).
 2. App found → `AppSpec` with `prefix = urlPrefix + rawPath` and
    `settings.mode` set from the detected type. Settings are **deep**-cloned via a
-   JSON round-trip (`lib/router/directory-router.js:127`).
+   JSON round-trip (`lib/router/directory-router.ts:127`).
 3. No app → `$staticServe_p`, which uses `send` to serve files, 301s directories
    missing a trailing slash, serves `index.html` if present, and otherwise either
    renders the auto-index (if `directory_index on`) or resolves `null`. A 404 from
    `send` also resolves `null`, so that `ShinyProxy` renders the 404 page. No other
    location is asked (see "Locations" above).
 
-### `UserDirsRouter` (`lib/router/user-dirs-router.js`) — `user_apps` / `user_dirs`
+### `UserDirsRouter` (`lib/router/user-dirs-router.ts`) — `user_apps` / `user_dirs`
 
 Matches `^prefix/([^/]+)(?=/|$)` to pull the username out of the URL. Note the
 config-level path is `/users` or similar; the `~user` form is produced by whatever
@@ -302,7 +302,7 @@ the URL spells it (see the decoding note above). The pattern is unanchored at th
 end, so it also blocks any top-level name starting with `log` (`logo.png`).
 
 `run_as` handling encodes the historical split between the two directives
-(`lib/router/config-router.js:417-434`): `user_apps` passes no `runas`, so the app
+(`lib/router/config-router.ts:417-434`): `user_apps` passes no `runas`, so the app
 runs as the URL's user; `user_dirs` passes the configured `run_as` list, in which
 `:HOME_USER:` placeholders are replaced with the URL's username.
 
@@ -311,7 +311,7 @@ may only read from it what the user could.** `UserDirsRouter` passes the
 username to the `DirectoryRouter` as `readFilesAs`, which routes every file
 read, listing and static response through `lib/core/read-as-user.ts`. The
 `FileUser` (uid, gid, groups) is looked up lazily by `$fileUser_p`, and kept for a
-minute by `user-db.js`, only when something is about to be read: the lookup runs two commands and, with LDAP, is
+minute by `user-db.ts`, only when something is about to be read: the lookup runs two commands and, with LDAP, is
 a network call, so app and websocket traffic must not wait on it or fail with
 it. It also marks the per-request settings clone with
 `settings.readFilesAs = username`, so code that only sees the `AppSpec` acts as
@@ -337,9 +337,9 @@ works the same way, as the `run_as` account, when the server is root on Linux
 `nativePrivileges.md`).
 
 One dead spot here: the module imports `app-spec` without destructuring
-(`lib/router/user-dirs-router.js:17`) and never uses it.
+(`lib/router/user-dirs-router.ts:17`) and never uses it.
 
-### `RestartRouter` (`lib/router/router.js:87`)
+### `RestartRouter` (`lib/router/router.ts:87`)
 
 Stats `$APPDIR/restart.txt` and, if present, writes
 `appSpec.settings.restart = mtime.getTime()`. That's the whole mechanism:
@@ -348,12 +348,12 @@ because `restart` lives in `settings` and `settings` is JSON-stringified into
 means a fresh worker process. `touch restart.txt` is a per-app restart. Errors
 are logged and swallowed — a stat failure must not break the request.
 
-### `LocalConfigRouter` (`lib/router/local-config-router.js`)
+### `LocalConfigRouter` (`lib/router/local-config-router.ts`)
 
 Only active when `allow_app_override` is enabled (`$allowAppOverride`, set from
-config at `lib/server-init.js`). Reads `.shiny_app.conf` from the app dir
-(`lib/config/app-config.js:92`), parses it with `parseApplication(..., /* no defaults */)`,
-and merges. `addLocalConfig` (`lib/config/app-config.js:67`) whitelists the mergeable
+config at `lib/server-init.ts`). Reads `.shiny_app.conf` from the app dir
+(`lib/config/app-config.ts:92`), parses it with `parseApplication(..., /* no defaults */)`,
+and merges. `addLocalConfig` (`lib/config/app-config.ts:67`) whitelists the mergeable
 keys to `appDefaults`, `scheduler`, `frame_options` — a local config explicitly
 **cannot** change `runAs`, `appDir`, `logDir`, or `prefix`.
 
@@ -374,8 +374,8 @@ keys to `appDefaults`, `scheduler`, `frame_options` — a local config explicitl
 `getKey()` (`lib/worker/app-spec.ts:29`) is a newline-joined concatenation of all
 five fields, with `settings` JSON-stringified. It is **the** identity of an app for
 pooling purposes: `SchedulerRegistry.getWorker` uses it to find-or-create a
-`SimpleScheduler` (`lib/scheduler/scheduler-registry.js:66-77`), and schedulers emit
-`vacantSched` with the same key to deregister (`lib/scheduler/scheduler.js:188`).
+`SimpleScheduler` (`lib/scheduler/scheduler-registry.ts:66-77`), and schedulers emit
+`vacantSched` with the same key to deregister (`lib/scheduler/scheduler.ts:188`).
 
 Consequences to keep in mind when touching routers:
 
@@ -392,18 +392,18 @@ Consequences to keep in mind when touching routers:
 
 ## Gotchas and invariants
 
-**`ShinyProxy` strips the prefix, and it must match.** `lib/proxy/http.js:123-131`
+**`ShinyProxy` strips the prefix, and it must match.** `lib/proxy/http.ts:123-131`
 asserts `req.url.indexOf(appSpec.prefix) === 0` (logging "Bad router returned
 invalid prefix" and 404ing otherwise), then rewrites `req.url` to the remainder.
 So a router's `prefix` must be a literal, byte-exact prefix of the *unmodified*
 `req.url` — this is why `DirectoryRouter` builds the prefix from `rawPath` (escaped)
-rather than the decoded path. SockJS does the same slice at `lib/proxy/sockjs.js:159`,
+rather than the decoded path. SockJS does the same slice at `lib/proxy/sockjs.ts:159`,
 but **without** the check, so a SockJS prefix that isn't a real prefix of `conn.url`
 silently produces a garbled worker path instead of a 404.
 
 **Routers must parse URLs literally; never with `new URL()`.** Every router (and
 `/ping`, and the `__assets__` filter) parses with `url_util.parseRequestUrl`
-(`lib/core/url-util.js`), which is Node's legacy `Url.prototype.parse`. That is the
+(`lib/core/url-util.ts`), which is Node's legacy `Url.prototype.parse`. That is the
 parser `url.parse()` uses, minus the wrapper that emits the DEP0169 warning. The
 legacy parser keeps the path as sent. The WHATWG parser resolves `.`/`..` segments
 (including `%2e%2e`) and reads a leading `//x` as a host. Routing on the normalized
@@ -416,20 +416,20 @@ upstream proxy applies by path prefix. A real WHATWG migration would have to
 normalize once, up front, and route and forward that same normalized path.
 
 **Shallow clone in `SingleAppRouter` aliases nested settings.**
-`lib/router/router.js:239` does `_.clone(self.$settings)`, so `settings.appDefaults`
+`lib/router/router.ts:239` does `_.clone(self.$settings)`, so `settings.appDefaults`
 is the *same object* as the router's long-lived one. `LocalConfigRouter` →
-`AppConfig.addLocalConfig` → `merge` (`lib/config/app-config.js:104`) recurses into
+`AppConfig.addLocalConfig` → `merge` (`lib/config/app-config.ts:104`) recurses into
 nested objects and assigns into the target, i.e. it writes through into the shared
 `appDefaults`. With `allow_app_override` on and an `app_dir` location, a
 `.shiny_app.conf` therefore appears to leak into the router's baseline settings
 for subsequent requests. `DirectoryRouter` is immune because it deep-clones
-(`lib/router/directory-router.js:127`). If you touch either clone, keep the deep one.
+(`lib/router/directory-router.ts:127`). If you touch either clone, keep the deep one.
 
 **`LocalConfigRouter`'s cache key and the scheduler's key are not the same key.**
 `AppConfig.readConfig_p` computes `appSpec.getKey()` *before* the local settings are
 merged and *before* `SquashRunAsRouter` collapses `runAs`
-(`lib/config/app-config.js:35`). The `vacantSched` eviction hook
-(`lib/config/app-config.js:28-30`) receives the scheduler's key, computed *after* both.
+(`lib/config/app-config.ts:35`). The `vacantSched` eviction hook
+(`lib/config/app-config.ts:28-30`) receives the scheduler's key, computed *after* both.
 They coincide only when no local config was merged and the `runAs` array stringifies
 to the squashed value (true for a single-user `run_as`). For an app that actually
 has a `.shiny_app.conf`, the cache entry is effectively never evicted — stale local
@@ -443,7 +443,7 @@ filesystem probing in `DirectoryRouter.$findShinyDir_p` (one `readdir` per candi
 directory) is on the hot path. That's the reason `LocalConfigRouter` caches at all.
 
 **`req` mutation summary.** `ServerRouter` sets `req.templateDir`. `ShinyProxy`
-rewrites `req.url` (after routing). `lib/server-init.js` rewrites `req.url` for
+rewrites `req.url` (after routing). `lib/server-init.ts` rewrites `req.url` for
 `__assets__` requests before the proxy ever sees them. Nothing else in the router
 layer mutates `req`.
 

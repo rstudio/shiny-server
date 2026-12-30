@@ -1,5 +1,5 @@
 /*
- * robust-sockjs.js
+ * robust-sockjs.ts
  *
  * Copyright (C) 2009-13 by RStudio, Inc.
  *
@@ -11,22 +11,20 @@
  *
  */
 
-var assert = require('assert');
-var util = require('util');
-var events = require('events');
-var crypto = require('crypto');
-var _ = require('underscore');
+import assert = require('assert');
+import util = require('util');
+import events = require('events');
 
-var MessageBuffer = require("shiny-server-client/common/message-buffer");
-var MessageReceiver = require("shiny-server-client/common/message-receiver");
-var message_utils = require("shiny-server-client/common/message-utils");
-var pathParams = require("shiny-server-client/common/path-params");
+import MessageBuffer = require("shiny-server-client/common/message-buffer");
+import MessageReceiver = require("shiny-server-client/common/message-receiver");
+import message_utils = require("shiny-server-client/common/message-utils");
+import pathParams = require("shiny-server-client/common/path-params");
 
-var map = require('../core/map');
-var errorcode = require("./errorcode");
+import map = require('../core/map');
+import errorcode = require("./errorcode");
 
 // If not a robust URL (missing 'n' or 'o' path param), returns falsy.
-function getInfo(conn){
+function getInfo(conn: any){
   var params = pathParams.extractParams(conn.url);
   // Look for 'n' (new) or 'o' (open) path param.
   if (params.n) {
@@ -38,10 +36,9 @@ function getInfo(conn){
   }
 }
 
-module.exports = RobustSockJSRegistry;
 // @param timeout The number of seconds to retain an abruptly closed connection
 //   before passing along its closed and/or end events.
-function RobustSockJSRegistry(timeout){
+function RobustSockJSRegistry(this: any, timeout?: number){
   if (!timeout){
     // The browser has the same default (reconnectTimeout in shiny-server-client).
     timeout = 15;
@@ -57,7 +54,7 @@ function RobustSockJSRegistry(timeout){
   //
   // If not a robust connection (getInfo returns falsy), just return the
   // original connection unchanged.
-	this.robustify = function(conn){
+	this.robustify = function(conn: any){
     var info = getInfo(conn);
     if (!info) {
       // Not robust.
@@ -119,7 +116,7 @@ function RobustSockJSRegistry(timeout){
 
   // We can't create a wholly new object, or we lose the references we've established
   // on this obj elsewhere.
-  this.RobustConn = function(conn, id) {
+  this.RobustConn = function(this: any, conn: any, id: any) {
     // Extend eventEmitter
     events.EventEmitter.call(this);
 
@@ -137,7 +134,7 @@ function RobustSockJSRegistry(timeout){
 
     this._messageBuffer = new MessageBuffer();
     this._messageReceiver = new MessageReceiver();
-    this._messageReceiver.onacktimeout = function(e) {
+    this._messageReceiver.onacktimeout = function(e: any) {
       if (robustConn._conn && robustConn._conn.readyState === 1) {
         // logger.debug("Sending " + robustConn._messageReceiver.ACK());
         robustConn._conn.write(robustConn._messageReceiver.ACK());
@@ -152,10 +149,10 @@ function RobustSockJSRegistry(timeout){
     // this to drop connections that ask for robustness but whose apps
     // have reconnect disabled.
     this.robust = true;
-    this.close = function(code, reason){
+    this.close = function(code: any, reason: any){
       robustConn._conn.close(code, reason);
     };
-    this.write = function(){
+    this.write = function(this: any){
       // Records the message in our buffer, and tags it with a message id.
       arguments[0] = this._messageBuffer.write(arguments[0]);
 
@@ -197,7 +194,7 @@ function RobustSockJSRegistry(timeout){
     //   case, we're not going to receive any CONTINUE message and we should
     //   not send one, but act as if an implicit CONTINUE 0 message was
     //   received.
-    this.set = function(conn, resume){
+    this.set = function(this: any, conn: any, resume: boolean){
       if (robustConn._conn) {
         // Retire old connection
 
@@ -266,8 +263,8 @@ function RobustSockJSRegistry(timeout){
       // Override the underlying connection's emit so we can echo from our
       // RobustConn.
       conn._oldEmit = conn.emit;
-      conn.emit = function(type) {
-        function doEmit(){
+      conn.emit = function(type: string, ..._data: any[]) {
+        function doEmit(..._args: any[]){
           // We need to emit on the connections[id] object.
           robustConn.emit.apply(robustConn, arguments);
           conn._oldEmit.apply(conn, arguments);
@@ -349,7 +346,7 @@ function RobustSockJSRegistry(timeout){
             return;
           }
 
-          doEmit.apply(null, arguments);
+          doEmit.apply(null, arguments as any);
         } else if (type === 'end' || type === 'close'){
           logger.trace("Withholding event '" + type + "' from robust connection " + id);
           robustConn._withheld.events.push({arg: arguments});
@@ -367,7 +364,7 @@ function RobustSockJSRegistry(timeout){
             }, self._timeout);
           }
         } else {
-          doEmit.apply(null, arguments);
+          doEmit.apply(null, arguments as any);
         }
       };
     };
@@ -376,3 +373,13 @@ function RobustSockJSRegistry(timeout){
   };
   util.inherits(this.RobustConn, events.EventEmitter);
 }
+
+interface Registry {
+  /**
+   * The connection to use for `conn`; or undefined if it now belongs to an
+   * existing robust connection, or was closed.
+   */
+  robustify(conn: any): any;
+}
+
+export = RobustSockJSRegistry as unknown as new (timeout?: number) => Registry;

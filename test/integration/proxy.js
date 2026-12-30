@@ -49,7 +49,7 @@ describe('proxy', function() {
     });
 
     it('reads the query string via req._parsedUrl and forwards it intact', function() {
-      // lib/proxy/http.js:117 does qs.parse(req._parsedUrl.query).w.
+      // lib/proxy/http.ts:117 does qs.parse(req._parsedUrl.query).w.
       // req._parsedUrl only exists as a side effect of parseurl caching inside
       // Express's router, so it is a private-API dependency that an Express
       // upgrade could remove. If it disappeared, that line would throw a

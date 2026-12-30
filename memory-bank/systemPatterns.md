@@ -1,72 +1,39 @@
 ---
 title: System Patterns and Code Conventions
-description: The recurring code idioms in this codebase — the IIFE prototype block, the three coexisting inheritance styles, the global `logger`, the `_p` promise convention and Q usage, the null-prototype `map` object, the license header, and how TypeScript in `lib/` is compiled to `dist/`. Read before writing or reviewing code in `lib/`.
+description: The recurring code idioms in this codebase — classes and their `$private` members, how modules import and export, the global `logger`, the `_p` promise convention and Q usage, the null-prototype `map` object, the license header, and how TypeScript in `lib/` is compiled to `dist/`. Read before writing or reviewing code in `lib/`.
 ---
 
 # System Patterns and Code Conventions
 
-Shiny Server's `lib/` tree is roughly 8,000 lines of Node.js written mostly
-between 2012 and 2014, with newer TypeScript grafted on at a few points. The
-style is consistent and idiosyncratic. **Match it.** A modern refactor of one
-file makes the codebase harder to read, not easier, because the reader loses the
-ability to pattern-match across files.
+Shiny Server's `lib/` tree is roughly 8,000 lines of TypeScript. Most of it was
+written as JavaScript between 2012 and 2014 and converted in 2026-12, so the
+types are strict but the code inside the functions is often older in style.
 
 This document is about *how the code is written*. For what it does, see
 `projectbrief.md` and the per-subsystem docs.
 
-## The IIFE prototype block
+## Classes
 
-The signature idiom. A constructor is exported by name, then its prototype is
-filled in by an immediately-invoked function applied to the prototype:
+Everything with methods is an ES `class`, and inherits with `extends`:
 
-```js
-exports.NullRouter = NullRouter;
-function NullRouter() {
-}
-(function() {
-  this.getAppSpec_p = function(req, res) {
+```ts
+export class NullRouter implements Router {
+  getAppSpec_p(req: Request, res?: Response) {
     return Q.resolve(null);
-  };
-}).call(NullRouter.prototype);
+  }
+}
 ```
 
-`lib/router/router.js:29` is the smallest example. **22 of the ~30 non-trivial
-modules in `lib/` use this form** — every router, every scheduler, the config
-parser and lexer, the proxy, the transports, `Server`, and `AppWorkerHandle`.
+- **`$name` marks a private member** (`$schedulers`, `$listDirectory_p`). It is
+  only a convention: the tests do reach in.
+- **Fields are declared without a value, and set in the constructor.**
+  `useDefineForClassFields` is off, so a declared field isn't on the object until
+  something assigns it.
+- **The exception is `lib/proxy/robust-sockjs.ts`**, which still uses constructor
+  functions: `RobustConn` is built by changing an object that SockJS made.
 
-The payoff is that `this` inside the block is the prototype, so methods can be
-declared as plain `this.foo = function() {}` without repeating the constructor
-name. It also gives a natural scope for private helpers shared by the methods.
-The cost is that the class's methods are invisible to a naive grep for
-`Foo.prototype.` — search for the constructor name and read the block below it.
-
-Note the deliberate blank line placement: `exports.X = X;` sits directly *above*
-the `function X` declaration, so a reader scanning for exports finds them
-adjacent to their definitions rather than collected at the bottom.
-
-## Three inheritance styles, all live
-
-There is no single convention. All three of these appear, and none is being
-migrated away from:
-
-1. **`util.inherits(Sub, Base)`** — the most common. `lib/transport/tcp.js:92`,
-   `lib/proxy/multiplex.js:108`, `lib/worker/app-worker-handle.js:28`,
-   `lib/core/errors.js:11`, `lib/scheduler/simple-scheduler.js:27`.
-2. **Direct `__proto__` assignment** — `Scheduler.prototype.__proto__ =
-   events.EventEmitter.prototype` at `lib/scheduler/scheduler.js:44`, and the
-   same at `lib/scheduler/scheduler-registry.js:43` and
-   `lib/events/simple-event-bus.js:20`. Functionally equivalent to
-   `util.inherits` here; historically it predates it.
-3. **ES `class ... extends`** — only in the newest file,
-   `lib/scheduler/worker-entry.js:37` (`class WorkerEntry extends
-   EventEmitter`). This is where the codebase would go if it were being
-   modernized, but it is a single data point, not a trend.
-
-In cases 1 and 2 the constructor must still call the base constructor
-explicitly: `events.EventEmitter.call(this)` as the first statement.
-
-**When adding a class:** follow the file you're in. Don't convert a file's
-existing style as a side effect of an unrelated change.
+Until 2026-12 `lib/` was JavaScript, and used `(function() { this.foo = ... })
+.call(Foo.prototype)` instead. `git log` and older pull requests show that form.
 
 ## EventEmitter as the default extension seam
 
@@ -90,14 +57,14 @@ important naming convention in the codebase: `getAppSpec_p`, `connectEndpoint_p`
 `forEachPromise_p`. A function without `_p` is synchronous or callback-based.
 Preserve the convention on any new function.
 
-`lib/core/qutil.js` holds the shared promise helpers, and also monkey-patches
+`lib/core/qutil.ts` holds the shared promise helpers, and also monkey-patches
 Q's prototype:
 
-- **`promise.eat()`** (`lib/core/qutil.js:20`) — swallow a rejection. Attached
+- **`promise.eat()`** (`lib/core/qutil.ts:20`) — swallow a rejection. Attached
   to `Q.makePromise.prototype`, so it is available on *every* Q promise in the
   process, in any file, with no import. Seeing a bare `.eat()` on a promise is
   not a typo.
-- **`qutil.serialized(func)`** (`lib/core/qutil.js:25`) — wraps a
+- **`qutil.serialized(func)`** (`lib/core/qutil.ts:25`) — wraps a
   promise-returning function so that concurrent invocations queue rather than
   overlap. Used where reentrancy would corrupt state.
 
@@ -108,31 +75,31 @@ TypeScript files can see the monkey-patched methods.
 
 Errors are usually distinguished by a string `code` property (`'ETIMEOUT'`,
 `'ENOTFOUND'`, Node's own `errno` codes) rather than by `instanceof`.
-`lib/core/errors.js` defines only a small hierarchy (`AbstractError`,
+`lib/core/errors.ts` defines only a small hierarchy (`AbstractError`,
 `OutOfCapacityError`). See `loggingAndErrors.md`.
 
 ## The global `logger`
 
-`lib/core/log.js:23` assigns `global.logger = log4js.getLogger('shiny-server')`.
+`lib/core/log.ts:23` assigns `global.logger = log4js.getLogger('shiny-server')`.
 **Every module uses a bare `logger.info(...)` with no import.** Seventeen files
 call `logger.*` without requiring anything.
 
 Two consequences worth knowing:
 
 - Any module that touches `logger` at load time depends on `lib/core/log` having
-  been required first. `main.js` requires it early, and `.mocharc.json`
+  been required first. `main.ts` requires it early, and `.mocharc.json`
   auto-requires it for tests — that's *why* the test config requires it.
-- `SHINY_SERVER_VERSION` is a second global, set in `lib/core/version.js`. Both are
+- `SHINY_SERVER_VERSION` is a second global, set in `lib/core/version.ts`. Both are
   declared in `lib/globals.d.ts` for TypeScript's benefit.
 
-Log level comes from `SHINY_LOG_LEVEL` (`lib/core/log.js:29`), defaulting to
+Log level comes from `SHINY_LOG_LEVEL` (`lib/core/log.ts:29`), defaulting to
 `INFO`.
 
 ## `map` — the null-prototype object
 
-`lib/core/map.js` provides the codebase's dictionary type, and it is used
+`lib/core/map.ts` provides the codebase's dictionary type, and it is used
 wherever keys come from user input or the filesystem: the config schema, the
-scheduler registry, `app-config.js`, `render.js`, `server.js`,
+scheduler registry, `app-config.ts`, `render.ts`, `server.ts`,
 `app-worker.ts`. Reach for it instead of `{}` when the keys are not
 hardcoded — that is the whole point of it. `coreUtilities.md` covers the
 details.
@@ -149,12 +116,12 @@ plain ES methods don't do.
 
 Every source file in `lib/` opens with a block comment: the filename, a
 `Copyright (C) 2009-13 by RStudio, Inc.` line, and the AGPL notice. 45 files
-carry it verbatim; only `lib/core/errors.js`, `lib/core/python.ts` /
-`python.js`, and the `.d.ts` files lack it.
+carry it verbatim; only `lib/core/errors.ts`, `lib/core/python.ts` /
+`python.ts`, and the `.d.ts` files lack it.
 
 **New files in `lib/` should carry the header**, copied from a neighbor with the
 filename line updated. Note that the header on `lib/worker/app-worker.ts` still
-says `app-worker.js` — the convention is copy-paste, and nobody has been strict
+says `app-worker.ts` — the convention is copy-paste, and nobody has been strict
 about it. The copyright year is left at `2009-13`; don't "helpfully" update it,
 since the year range is a legal statement, not a modification timestamp.
 
@@ -162,40 +129,44 @@ since the year range is a legal statement, not a modification timestamp.
 
 `npm run build` compiles `lib/` to `dist/` with the same folders below it.
 `dist/` is what runs, what the tests load, and what the package installs. It is
-not committed. Files in `lib/` that are still `.js` go through the compiler too.
+not committed.
 
 - **After editing `lib/`, run `npm run build`** before `bin/shiny-server` or a
   bare `npx mocha`. `npm test`, `npm start` and `npm run dev` do it for you.
-- **The output is strict mode** (`"use strict"`), for `.js` files as well: an
-  undeclared variable throws, and `this` is `undefined` in a plain function call.
+- **The output is CommonJS**, not ES modules, because the tests replace what a
+  module requires (with `rewire`).
 - Paths from `__dirname` start in `dist/`. Use `paths.projectFile()`.
 - The ready-built C++ stays in `lib/native`, and is loaded from there.
 
-`lib/globals.d.ts`, `lib/core/fsutil.d.ts` and `lib/transport/tcp.d.ts` are
-written by hand.
+Types that several folders share (`Request`, `Router`, `Transport`) are in
+`lib/types.ts`. Packages without types are listed in `lib/modules.d.ts`, and the
+globals are in `lib/globals.d.ts`.
 
-### The TS/JS interop style
+### Imports and exports
 
-Inside a `.ts` file you'll see `import` and `require` mixed on purpose
-(`lib/worker/app-worker.ts:23-35`): ES-style `import` for modules with real
-types (`child_process`, `fs/promises`, `./app-spec`, `../transport/tcp`), and
-`var x = require(...)` for the untyped legacy JS modules (`bash`, `paths`,
-`permissions`, `map`). This is not sloppiness — it is
-how the strict compiler is kept happy without writing declarations for every
-legacy module.
+- **`import x = require('./x')`** is the usual form. It keeps the name `x` in the
+  compiled file, which is how `rewire` finds it: the tests call
+  `Scheduler.__set__('userDb', ...)`. `import x from './x'` or
+  `import { a } from './x'` would compile to another name.
+- **`export =`** where the module is one class or function, and `export` on each
+  declaration otherwise.
+- **`import type`** for what is only used as a type. It is gone after compiling,
+  so it can't cause a circular require.
+- **`any` is where the outside world is untyped**: parsed configs, SockJS
+  connections, http-proxy events, caught errors.
 
-Likewise, promises are mixed by design: **native `async`/`await` inside**, but
-**`Q.Promise` at the public seam** that JS callers touch. `launchWorker_p` at
+### Promises at the seams
+
+Promises are mixed by design: **native `async`/`await` inside**, but
+**`Q.Promise` at the public seam** that callers touch. `launchWorker_p` at
 `lib/worker/app-worker.ts:123` returns `Q.Promise<AppWorker>` while its body is
-`await`-based. Keep that boundary — JS callers expect to call `.fin()` and
+`await`-based. Keep that boundary — callers expect to call `.fin()` and
 `.eat()` on what they get back.
 
 ## Things that are *not* conventions here
 
-- **No linter or formatter is configured.** There is no ESLint or Prettier
-  config in the repo. Formatting is by hand and by imitation. The TypeScript
-  files happen to be Prettier-shaped (double quotes, trailing commas); the JS
-  files are not (single quotes, 2-space indent, no trailing commas).
-- **No `use strict` pragma** in the legacy JS files; the compiler adds it.
-- **`var`, not `let`/`const`**, in legacy JS. The newer files use `const`. Match
-  the file.
+- **No linter or formatter is configured.** Formatting is by hand and by
+  imitation. Some files are Prettier-shaped (double quotes, trailing commas);
+  most are not (single quotes, 2-space indent, no trailing commas).
+- **`var`, not `let`/`const`**, in the older code. The newer files use `const`.
+  Match the file.

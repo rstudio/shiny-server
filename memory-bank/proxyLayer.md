@@ -1,11 +1,11 @@
 ---
 title: Proxy Layer
-description: How Shiny Server moves bytes between browsers and worker processes — ShinyProxy/http-proxy-3 for plain HTTP, the SockJS server (native WebSocket + XHR/streaming/polling fallbacks) relayed to workers as faye-websocket clients, the __token__ connection tokens that stop cross-site WebSocket hijacking, the robust-sockjs reconnection state machine, the multiplex channel protocol, SockJS close codes in errorcode.js, connection accounting (acquire/release of http/sock/pending), injected headers (shiny-shared-secret, x-frame-options), and the error pages users see.
+description: How Shiny Server moves bytes between browsers and worker processes — ShinyProxy/http-proxy-3 for plain HTTP, the SockJS server (native WebSocket + XHR/streaming/polling fallbacks) relayed to workers as faye-websocket clients, the __token__ connection tokens that stop cross-site WebSocket hijacking, the robust-sockjs reconnection state machine, the multiplex channel protocol, SockJS close codes in errorcode.ts, connection accounting (acquire/release of http/sock/pending), injected headers (shiny-shared-secret, x-frame-options), and the error pages users see.
 ---
 
 # Proxy Layer
 
-Covers `lib/proxy/*` plus the parts of `lib/main.js` and `lib/transport/*` needed to
+Covers `lib/proxy/*` plus the parts of `lib/main.ts` and `lib/transport/*` needed to
 understand how a request gets from the browser to an R/Python worker and back.
 
 ## The shape of the thing
@@ -14,35 +14,35 @@ Shiny Server terminates browser connections in its own Node process, then opens 
 *separate* connection to a worker process for each one. There are exactly two kinds
 of upstream connection:
 
-1. **HTTP** — proxied by `http-proxy` (`lib/proxy/http.js`), one `ProxyServer`
+1. **HTTP** — proxied by `http-proxy` (`lib/proxy/http.ts`), one `ProxyServer`
    instance cached per worker.
 2. **WebSocket** — a `faye-websocket` client created by the transport endpoint
-   (`lib/transport/tcp.js:123`), one per Shiny session.
+   (`lib/transport/tcp.ts:123`), one per Shiny session.
 
 Everything the browser does maps onto one of those two. Notably there is **no raw
 WebSocket proxying**: `http-proxy`'s `proxy.ws()` is never called anywhere in the
 codebase (the only mention of `proxyReqWs` is in the `knownEvents` list at
-`lib/proxy/http.js:66`). Browser WebSockets are terminated by the SockJS server
-(`server.on('upgrade')` → `sockjsHandler.upgrade` at `lib/server-init.js`), and the
+`lib/proxy/http.ts:66`). Browser WebSockets are terminated by the SockJS server
+(`server.on('upgrade')` → `sockjsHandler.upgrade` at `lib/server-init.ts`), and the
 worker-side WebSocket is a brand-new client connection. So "native WebSocket" and
 "SockJS fallback" are not two code paths in Shiny Server — they're two SockJS
-*transports* that converge on the same `lib/proxy/sockjs.js` code.
+*transports* that converge on the same `lib/proxy/sockjs.ts` code.
 
 ```
-browser --HTTP------------> express (main.js) --> ShinyProxy.httpListener --> http-proxy --> worker :port
+browser --HTTP------------> express (main.ts) --> ShinyProxy.httpListener --> http-proxy --> worker :port
 browser --WS upgrade------> sockjs server (upgrade handler)  \
 browser --xhr/polling/...-> sockjs server (express middleware)/ --> RobustSockJS --> MultiplexSocket --> faye ws client --> worker :port/websocket/
 ```
 
-## ShinyProxy (`lib/proxy/http.js`)
+## ShinyProxy (`lib/proxy/http.ts`)
 
-Constructed once in `lib/server-init.js` with `(metarouter, schedulerRegistry)` and
-installed as the last express middleware (`lib/server-init.js`). It is not really a
+Constructed once in `lib/server-init.ts` with `(metarouter, schedulerRegistry)` and
+installed as the last express middleware (`lib/server-init.ts`). It is not really a
 class — all the behavior lives in the closure-scoped `httpListener`
-(`lib/proxy/http.js:93-227`); the prototype block at `lib/proxy/http.js:281-283` is
+(`lib/proxy/http.ts:93-227`); the prototype block at `lib/proxy/http.ts:281-283` is
 empty.
 
-Per-request flow (`lib/proxy/http.js:93-227`):
+Per-request flow (`lib/proxy/http.ts:93-227`):
 
 1. `req.pause()` immediately (`:97`) so no body bytes are lost while the router is
    consulted asynchronously; `req.resume()` only after `proxy.web()` is called
@@ -62,13 +62,13 @@ Per-request flow (`lib/proxy/http.js:93-227`):
 
 `worker` comes from the **query string** (`qs.parse(req._parsedUrl.query).w`,
 `:117`). It's forwarded to the scheduler but `SimpleScheduler.acquireWorker` only
-accepts `(appSpec, url)` (`lib/scheduler/simple-scheduler.js:34`), so in the
+accepts `(appSpec, url)` (`lib/scheduler/simple-scheduler.ts:34`), so in the
 open-source build it is silently ignored. Its presence still matters: `!worker` is
 part of the `isAppPage` test (`:136`).
 
 ### The per-worker proxy object
 
-`createHttpProxy` (`lib/proxy/http.js:234-278`) makes one `createProxyServer` per
+`createHttpProxy` (`lib/proxy/http.ts:234-278`) makes one `createProxyServer` per
 `AppWorkerHandle`, targeting `endpoint.getHttpProxyTarget()` (`{host, port}` for TCP,
 `{host, socketPath}` for unix sockets). The comment at `:229-233` explains why it
 isn't a shared routing proxy: node-http-proxy's `RoutingProxy` leaked proxies forever.
@@ -87,7 +87,7 @@ Two handlers are attached:
 - `proxyRes` (`:252-259`) — sets `res.proxySuccess` (2xx) for the pending-connection
   accounting, and applies the configured `x-frame-options` response header.
 - `error` (`:261-266`) — renders the 500 page. Note it passes `req.templateDir`, which
-  is attached by `ServerRouter` at `lib/router/config-router.js:339`, *not*
+  is attached by `ServerRouter` at `lib/router/config-router.ts:339`, *not*
   `appSpec.settings.templateDir`.
 
 ### Version-sensitive notes
@@ -98,7 +98,7 @@ Two handlers are attached:
   keepalive requests on the same socket. If that test ever fails, Shiny Server must add
   its own header munging.
 - `isKeepalive` and `stripConnectionHeaders` used to sit at the bottom of
-  `lib/proxy/http.js`, called by nothing and exported by nothing; they have been
+  `lib/proxy/http.ts`, called by nothing and exported by nothing; they have been
   **removed**. The `shutdown`, `AppSpec`, `Q`, `util` and `http` requires at the
   top of the file are still unused.
 
@@ -116,7 +116,7 @@ replaced with `http-proxy-3`, an API-compatible maintained fork (1.23.x):
   `options.fetchOptions`, or `FORCE_FETCH_PATH=true` is set. Shiny Server sets none of
   those, so the classic `http.request` path stays in force. Don't enable it casually;
   the `proxyRes`/`error` event shapes differ.
-- The comment at `lib/proxy/http.js:205-206` ("we will null out req and res in the
+- The comment at `lib/proxy/http.ts:205-206` ("we will null out req and res in the
   proxy") **becomes stale** under the fork: `http-proxy-3` does not null `req`/`res`,
   and grep finds no `req = null` in the package. Unverified for `http-proxy` 1.x, so
   the comment may still be accurate today.
@@ -127,18 +127,18 @@ What actually crosses the proxy boundary, verified rather than assumed:
 
 | Header | Direction | Where |
 |---|---|---|
-| `shiny-shared-secret` | to worker (HTTP) | `lib/proxy/http.js:204` |
-| `shiny-shared-secret` | to worker (WS) | `lib/transport/tcp.js:127`, `lib/transport/unix-socket.js:103` |
+| `shiny-shared-secret` | to worker (HTTP) | `lib/proxy/http.ts:204` |
+| `shiny-shared-secret` | to worker (WS) | `lib/transport/tcp.ts:127`, `lib/transport/unix-socket.ts:103` |
 | `connection: close` | to worker | forced by http-proxy (agent=false) |
-| `x-frame-options` | to browser | `lib/proxy/http.js:257`, from `appDefaults.frameOptions` |
-| `X-Powered-By: <serverName>` | to browser | `lib/server-init.js` (express's own is disabled) |
+| `x-frame-options` | to browser | `lib/proxy/http.ts:257`, from `appDefaults.frameOptions` |
+| `X-Powered-By: <serverName>` | to browser | `lib/server-init.ts` (express's own is disabled) |
 
 **There are no `X-Forwarded-*` headers.** `http-proxy` only adds them when
 `options.xfwd` is set (`passes/web-incoming.js:72`), and Shiny Server never sets it.
 Everything else in `req.headers` is forwarded verbatim (minus `trailer`), including
 `Host` and cookies.
 
-The shared secret is per-`Endpoint` random 16 bytes (`lib/transport/shared.js:22`); it
+The shared secret is per-`Endpoint` random 16 bytes (`lib/transport/shared.ts:22`); it
 exists so a worker listening on `127.0.0.1:<port>` only answers the server that
 spawned it. There is no `Shiny-Server-*` header — the equivalent information
 (`workerId`, `mode`, `disableProtocols`, `reconnect`, `sanitizeErrors`, …) is handed
@@ -166,51 +166,51 @@ reintroduce it looking for a session cookie that never existed.
 
 ## Connection accounting (get this right)
 
-Three independent counters live on `WorkerEntry` (`lib/scheduler/worker-entry.js`):
+Three independent counters live on `WorkerEntry` (`lib/scheduler/worker-entry.ts`):
 `httpConn`, `sockConn`, `pendingConn`. Invariants:
 
-- `sessionCount() = sockConn + pendingConn` (`worker-entry.js:87-89`) — this is what
+- `sessionCount() = sockConn + pendingConn` (`worker-entry.ts:87-89`) — this is what
   `SimpleScheduler` compares against `simple_scheduler maxRequests` (default 100).
 - The idle-reap timer starts only when **all three** are zero
-  (`worker-entry.js:150-161`). `acquire()` cancels any running idle timer
-  (`worker-entry.js:108-111`).
-- `release()` is a no-op once the entry is `closed` (`worker-entry.js:119-122`), and
+  (`worker-entry.ts:150-161`). `acquire()` cancels any running idle timer
+  (`worker-entry.ts:108-111`).
+- `release()` is a no-op once the entry is `closed` (`worker-entry.ts:119-122`), and
   `release("pending")` on a zero count logs and returns rather than going negative
-  (`worker-entry.js:131-135`). `http`/`sock` are floored at 0.
+  (`worker-entry.ts:131-135`). `http`/`sock` are floored at 0.
 
 ### http
 
-`wrk.acquire("http")` at `lib/proxy/http.js:156`, released by the `_.once`-wrapped
+`wrk.acquire("http")` at `lib/proxy/http.ts:156`, released by the `_.once`-wrapped
 `cleanup` registered on both `res.on("finish")` and `res.on("close")`
-(`lib/proxy/http.js:161-176`). Both events are registered because either can be the
+(`lib/proxy/http.ts:161-176`). Both events are registered because either can be the
 one that fires; `_.once` makes the pair idempotent.
 
 ### pending — the reservation mechanism
 
-The tricky one. Rationale is written out at length in `worker-entry.js:54-84`; the
+The tricky one. Rationale is written out at length in `worker-entry.ts:54-84`; the
 short version: an HTTP request for an *app page* is a strong predictor that a SockJS
 session is about to arrive, so we reserve capacity for it up front rather than letting
 100 people load the page and then discover there's no room.
 
 - "App page" = `url_util.isAppPagePath(pathname)`, i.e. exactly `/` or a path ending
-  in `.rmd`/`.qmd` (case-insensitive) — `lib/core/url-util.js:14-16` — *and* no `w`
-  query param (`lib/proxy/http.js:136`).
-- `wrk.acquire("pending")` happens at request *start* (`lib/proxy/http.js:157-159`),
+  in `.rmd`/`.qmd` (case-insensitive) — `lib/core/url-util.ts:14-16` — *and* no `w`
+  query param (`lib/proxy/http.ts:136`).
+- `wrk.acquire("pending")` happens at request *start* (`lib/proxy/http.ts:157-159`),
   not at completion, deliberately.
-- At `cleanup` (`lib/proxy/http.js:161-174`): if `res.proxySuccess` is falsy, release
+- At `cleanup` (`lib/proxy/http.ts:161-174`): if `res.proxySuccess` is falsy, release
   immediately (no session is coming). If truthy, don't release — instead
   `pushPendingReleaseTimer(45 * 1000)`, a FIFO queue of timers that will release the
   reservation if the SockJS connection never shows up.
-- On the SockJS side, `lib/proxy/sockjs.js:145-146` does
+- On the SockJS side, `lib/proxy/sockjs.ts:145-146` does
   `shiftPendingReleaseTimer(); release("pending");` — cancel the *oldest* timer and
   redeem one reservation. There is no matching of a specific request to a specific
   connection; it's a bare counter.
 
-**Gotcha:** the 45s pending timeout in `lib/proxy/http.js:171` is hardcoded, unrelated
+**Gotcha:** the 45s pending timeout in `lib/proxy/http.ts:171` is hardcoded, unrelated
 to any config directive.
 
 **Gotcha:** `SimpleScheduler`'s capacity check special-cases only `url === 'ws'` and
-`url === '/'` (`lib/scheduler/simple-scheduler.js:53`), while `isAppPagePath` also
+`url === '/'` (`lib/scheduler/simple-scheduler.ts:53`), while `isAppPagePath` also
 counts `.Rmd`/`.qmd`. So an `.Rmd` request acquires a `pending` reservation but is
 *not* subject to the `maxRequests` gate, and can push `sessionCount()` past the limit.
 
@@ -220,25 +220,25 @@ underflow.
 
 ### sock
 
-`wrk.acquire("sock")` at `lib/proxy/sockjs.js:148`, released from an `_.once`'d
+`wrk.acquire("sock")` at `lib/proxy/sockjs.ts:148`, released from an `_.once`'d
 `conn.on("close")` (`:149-152`). The `conn` here is a **MultiplexChannel**, so the
 count is per Shiny session, not per browser tab's transport. Because the channel's
 `close` is only emitted after `RobustConn` stops withholding it (see below), a
 disconnected-but-resumable session keeps holding its `sock` count for the robust
 timeout — which is exactly the behavior the `reconnect` config directive documents.
 
-## SockJS server (`lib/proxy/sockjs.js`)
+## SockJS server (`lib/proxy/sockjs.ts`)
 
-Created lazily, after the config is parsed (`lib/server-init.js`), because the
+Created lazily, after the config is parsed (`lib/server-init.ts`), because the
 heartbeat/disconnect delays are config-driven. Two entry points into the same server:
-the express middleware (`lib/server-init.js`, returns truthy if it handled the
-request) and the `upgrade` handler (`lib/server-init.js`).
+the express middleware (`lib/server-init.ts`, returns truthy if it handled the
+request) and the `upgrade` handler (`lib/server-init.ts`).
 
 The SockJS `prefix` is the regex `.*/__sockjs__(?:/[no]=\w+)?(?:/t=\w+)?`
-(`lib/proxy/sockjs.js`) — deliberately greedy, so *any* URL containing
+(`lib/proxy/sockjs.ts`) — deliberately greedy, so *any* URL containing
 `/__sockjs__` anywhere is captured regardless of which app prefix or path params
 precede it. Defaults: heartbeat 25s, disconnect delay 5s
-(`lib/proxy/sockjs.js:26-33`, matching `lib/router/config-router.js:121-129`).
+(`lib/proxy/sockjs.ts:26-33`, matching `lib/router/config-router.ts:121-129`).
 
 The optional robust-session and token groups in that prefix must stay
 **non-capturing**, and in that order: shiny-server-client sorts its path params
@@ -254,8 +254,8 @@ SockJS session (fixed in 2026; regression test:
 
 The sockjs package keeps its HTTP-transport sessions in a plain `{}`, so a session
 id like `constructor` finds an inherited property. `refuseReservedSessionIds()` in
-`lib/proxy/sockjs.js` answers those with a 404 before sockjs sees them. Our own
-tables keyed by client-supplied ids (`robust-sockjs.js`, `multiplex.js`) use
+`lib/proxy/sockjs.ts` answers those with a 404 before sockjs sees them. Our own
+tables keyed by client-supplied ids (`robust-sockjs.ts`, `multiplex.ts`) use
 `map.create()`, which has no inherited properties.
 
 The connection pipeline is three layers deep, outermost first:
@@ -278,7 +278,7 @@ to the still-live `RobustConn`, which is the entire point of the design.
   queue (`:169-179`). Note the replay uses `conn.emit('data', ...)`, i.e. it goes back
   through the (now-rebound) listener.
 - Also uses the `pause` npm module around `getAppSpec_p`
-  (`lib/proxy/sockjs.js:74, 92-96`) for the same reason `req.pause()` exists on the
+  (`lib/proxy/sockjs.ts:74, 92-96`) for the same reason `req.pause()` exists on the
   HTTP side.
 - Worker URL: `conn.url` minus the app prefix, with `/__sockjs__/.*` rewritten to
   `/websocket/` (`:159-167`). For subapp channels the client-supplied relative URL
@@ -291,7 +291,7 @@ to the still-live `RobustConn`, which is the entire point of the design.
   (`:85-89`). (The primary enforcement is client-side, via the `reconnect` flag passed
   to the worker at spawn.)
 
-### Connection tokens (`lib/proxy/sockjs-token.js`)
+### Connection tokens (`lib/proxy/sockjs-token.ts`)
 
 **The threat.** Browsers apply no same-origin policy to WebSockets, and the
 SockJS HTTP transports are no better: sockjs-node reflects any `Origin` into
@@ -374,11 +374,11 @@ attach to a closed session an earlier test left behind
 `wsClient.onclose` (`:191-237`) is the crash-reporting path. If the browser side is
 already closing, stay quiet. Otherwise tail 8KB of the worker's log
 (`fsutil.safeTail_p`) and, unless `sanitizeErrors` is set, push it to the browser as
-a `{custom: {console: ...}}` message (`lib/core/render.js:96-103`) followed by a
+a `{custom: {console: ...}}` message (`lib/core/render.ts:96-103`) followed by a
 `{custom: {alert: ...}}` message (`:110-117`) that Shiny renders as a JS alert. Then
 close with `SHUTTING_DOWN` or `APP_EXIT`.
 
-## robust-sockjs (`lib/proxy/robust-sockjs.js`)
+## robust-sockjs (`lib/proxy/robust-sockjs.ts`)
 
 **Problem it solves:** a SockJS transport can die (laptop sleeps, wifi drops, a proxy
 kills a long-poll) without the Shiny session being dead. `RobustConn` is a stable
@@ -398,7 +398,7 @@ parsed by `pathParams.extractParams` (`:29`). No `n`/`o`, or `id === 'none'`, me
 | `o=` (existing) | `set(conn, true)` → resume, return **falsy** | close `BAD_IDENTIFIER` |
 | `n=` (new) | if nascent: `set(conn, false)`, return falsy; else close `BAD_IDENTIFIER` (collision) | create `RobustConn`, return it |
 
-Returning falsy is the signal to `sockjs.js` "already wired up, do nothing more".
+Returning falsy is the signal to `sockjs.ts` "already wired up, do nothing more".
 
 **Nascent vs. mature** (`:126-134`). A `RobustConn` is *nascent* until it receives its
 first `data` event (`:274-276`). A nascent conn may be re-`set` with `resume=false`.
@@ -420,7 +420,7 @@ hard invariant: `set(conn, false)` on a mature conn is a programming error.
   and not a request/response pair (`:222-227`). Receiving it discards the ACKed
   prefix and replays everything from that id (`:320-337`).
 - The server auto-ACKs on a 2-second idle timer
-  (`MessageReceiver`'s default `_ackTimeout`, wired at `robust-sockjs.js:138-143`).
+  (`MessageReceiver`'s default `_ackTimeout`, wired at `robust-sockjs.ts:138-143`).
 - Anything unexpected where CONTINUE was required → close with `BAD_PROTOCOL`
   (`:322-323`, `:344-348`).
 
@@ -435,7 +435,7 @@ transport churn — deliberately lying about the truth.
 **The window is server-wide, and both ends must agree on it.** `reconnect_timeout` is
 only legal at `$`, because one `RobustSockJSRegistry` holds the connections of every
 app and doesn't know the app when it creates a `RobustConn`. `parseReconnectTimeout`
-(`lib/router/config-router-util.js`) feeds both ends: the registry (through
+(`lib/router/config-router-util.ts`) feeds both ends: the registry (through
 `ConfigRouter.reconnectTimeout`), and the browser (through `appDefaults` → the worker's
 stdin JSON → `reconnectTimeout` in `preShinyInit()`, in **milliseconds**). When the
 directive is absent nothing is sent, and the browser uses the 15 s default of
@@ -462,7 +462,7 @@ one robust id.
 - `_withheld.timer` is never reset to null after firing, so the guard at `:354` would
   block a second timer — harmless only because the entry is gone by then.
 
-## multiplex (`lib/proxy/multiplex.js`)
+## multiplex (`lib/proxy/multiplex.ts`)
 
 **Why:** Shiny apps can embed sub-apps in iframes. Each needs its own Shiny session,
 but browsers cap concurrent connections per host, and each SockJS connection would be
@@ -471,7 +471,7 @@ a separate robust session. So `shiny-server-client`
 over one physical SockJS connection, and the parent frame's multiplexer is what the
 iframes call into (`shiny-server-client/lib/subapp.js`).
 
-**Wire format** (`multiplex.js:29-38`): `channelId|method|data`, parsed by the regex
+**Wire format** (`multiplex.ts:29-38`): `channelId|method|data`, parsed by the regex
 at `:158`. Ids are decimal, unique only within one `MultiplexSocket`.
 
 - `o` — open channel; data is the request URL, **relative** to the physical
@@ -480,7 +480,7 @@ at `:158`. Ids are decimal, unique only within one `MultiplexSocket`.
   Empty payload means "use the physical connection's URL" (that's the primary
   channel). Otherwise the server strips `/__sockjs__/…` from the parent URL and
   `path.join`s (`:79-83`). The result can name any path (`../other/`), so
-  `lib/proxy/sockjs.js` (`routesToSameApp_p`) refuses a channel with
+  `lib/proxy/sockjs.ts` (`routesToSameApp_p`) refuses a channel with
   `ACCESS_DENIED` unless it routes to the same app (`AppSpec.getKey()`) as the
   physical connection's URL. A fronting proxy only sees the physical URL, so
   without this a client let through to one path could reach every app. Subapps
@@ -518,9 +518,9 @@ the physical connection died (`:47-54`).
 - Nothing server-side reads the `s`, `t`, or `w` path params the client adds; only
   `n`/`o` are consumed (by robust-sockjs).
 
-## errorcode.js — what the browser is told
+## errorcode.ts — what the browser is told
 
-`lib/proxy/errorcode.js` encodes a 2-bit policy into the WebSocket close code so
+`lib/proxy/errorcode.ts` encodes a 2-bit policy into the WebSocket close code so
 `shiny-server-client` and Shiny ≥ 0.13 know whether to reconnect, restart, or give up.
 The scheme is documented in the header comment (`:21-41`):
 
@@ -533,44 +533,44 @@ Actual values (verified by evaluating the module):
 
 | Constant | Code | Raised at |
 |---|---|---|
-| `ACCESS_DENIED` | 4500 | `sockjs.js:87` — robust conn to a `reconnect false` app |
-| `OUT_OF_CAPACITY` | 4501 | `sockjs.js:133` — `OutOfCapacityError` on a WS |
-| `SHUTTING_DOWN` | 4702 | `sockjs.js:228` — worker died during server shutdown |
-| `APP_EXIT` | 4503 | `sockjs.js:230` — worker died unexpectedly |
-| `BAD_PROTOCOL` | 4704 | `robust-sockjs.js:346` — robust framing violation |
-| `BAD_IDENTIFIER` | 4705 | `robust-sockjs.js:96, 106` — collision or unknown id |
-| `RETIRED` | 4506 | `robust-sockjs.js:209` — old conn superseded |
+| `ACCESS_DENIED` | 4500 | `sockjs.ts:87` — robust conn to a `reconnect false` app |
+| `OUT_OF_CAPACITY` | 4501 | `sockjs.ts:133` — `OutOfCapacityError` on a WS |
+| `SHUTTING_DOWN` | 4702 | `sockjs.ts:228` — worker died during server shutdown |
+| `APP_EXIT` | 4503 | `sockjs.ts:230` — worker died unexpectedly |
+| `BAD_PROTOCOL` | 4704 | `robust-sockjs.ts:346` — robust framing violation |
+| `BAD_IDENTIFIER` | 4705 | `robust-sockjs.ts:96, 106` — collision or unknown id |
+| `RETIRED` | 4506 | `robust-sockjs.ts:209` — old conn superseded |
 
 The base numbers must stay unique and stable across releases — see the comment at
-`errorcode.js:45-49`. Don't renumber.
+`errorcode.ts:45-49`. Don't renumber.
 
 HTTP-side error surfaces (all rendered from Handlebars templates in `assets/`, with a
 per-server/app `template_dir` override):
 
 - **404** — no route, or `err.code === 'ENOTFOUND'` from the scheduler
-  (`http.js:113, 125, 213`).
-- **503 "Too Many Users"** — `OutOfCapacityError` (`http.js:149`,
-  `render.js:133-141`).
-- **500** — `error500` (`http.js:30-57`) for "The application failed to start"
+  (`http.ts:113, 125, 213`).
+- **503 "Too Many Users"** — `OutOfCapacityError` (`http.ts:149`,
+  `render.ts:133-141`).
+- **500** — `error500` (`http.ts:30-57`) for "The application failed to start"
   (worker never came up; `err.consoleLogFile` is set by
-  `lib/scheduler/scheduler.js:145`), "The application exited unexpectedly" (upstream
+  `lib/scheduler/scheduler.ts:145`), "The application exited unexpectedly" (upstream
   error mid-proxy), "An error occurred while transferring data…" (client-side `req`
   error), and "Invalid application configuration". Each tails 8KB of the worker log
-  and embeds it in the page **unless `sanitizeErrors` is set** (`http.js:42`).
+  and embeds it in the page **unless `sanitizeErrors` is set** (`http.ts:42`).
 
 ## Timeouts, all in one place
 
 | What | Value | Where |
 |---|---|---|
-| Server socket idle timeout | 45s, config `http_keepalive_timeout` | `lib/server-init.js`, `config-router.js:116-119` |
-| SockJS heartbeat | 25s, config `sockjs_heartbeat_delay` | `sockjs.js:44`, `config-router.js:121-124` |
-| SockJS disconnect delay | 5s, config `sockjs_disconnect_delay` | `sockjs.js:45`, `config-router.js:126-129` |
-| Robust reconnect window | 15s, config `reconnect_timeout` | `parseReconnectTimeout` in `config-router-util.js`; default in `robust-sockjs.js` |
+| Server socket idle timeout | 45s, config `http_keepalive_timeout` | `lib/server-init.ts`, `config-router.ts:116-119` |
+| SockJS heartbeat | 25s, config `sockjs_heartbeat_delay` | `sockjs.ts:44`, `config-router.ts:121-124` |
+| SockJS disconnect delay | 5s, config `sockjs_disconnect_delay` | `sockjs.ts:45`, `config-router.ts:126-129` |
+| Robust reconnect window | 15s, config `reconnect_timeout` | `parseReconnectTimeout` in `config-router-util.ts`; default in `robust-sockjs.ts` |
 | Robust auto-ACK | 2s, **hardcoded** | `MessageReceiver` default |
-| Pending-session reservation | 45s, **hardcoded** | `http.js:171` |
-| Worker idle reap | 5s, config `app_idle_timeout` | `scheduler.js:127-137` |
+| Pending-session reservation | 45s, **hardcoded** | `http.ts:171` |
+| Worker idle reap | 5s, config `app_idle_timeout` | `scheduler.ts:127-137` |
 
-The socket timeout deserves a read of the comment at `lib/server-init.js`: Node's
+The socket timeout deserves a read of the comment at `lib/server-init.ts`: Node's
 `socket.setTimeout` starts counting from the last `write()` *call*, not completion, so
 it can fire during genuinely active transfers. It's set deliberately longer than the
 SockJS heartbeat so that polling transports aren't culled.
@@ -578,17 +578,17 @@ SockJS heartbeat so that polling transports aren't culled.
 ## Cross-cutting invariants
 
 - **Every `acquire()` must be matched by exactly one `release()`.** Both call sites say
-  so in caps (`sockjs.js:150`). The `_.once` wrappers are what make the
+  so in caps (`sockjs.ts:150`). The `_.once` wrappers are what make the
   `finish`+`close` and multi-listener patterns safe.
 - **`getWorker()` is synchronous and throws**; `getAppWorkerHandle_p()` is the async
-  part. Conflating them is the bug the TODO comments at `http.js:138-140` and
-  `sockjs.js:122-124` are warning about.
+  part. Conflating them is the bug the TODO comments at `http.ts:138-140` and
+  `sockjs.ts:122-124` are warning about.
 - **`AppWorkerHandle.proxy` is created lazily and closed exactly once**, from
-  `exitPromise` (`http.js:187-192`). If a worker handle is ever created without a
+  `exitPromise` (`http.ts:187-192`). If a worker handle is ever created without a
   resolving/rejecting `exitPromise`, that proxy leaks.
 - **Routers must return a `prefix` that is a real prefix of `req.url`**; violations are
-  logged as `logger.error` and 404'd (`http.js:123-127`).
-- The unix-socket transport is **not wired up** — `lib/server-init.js` always constructs
-  a `TcpTransport`. `lib/transport/unix-socket.js:99` references `this.$port`, which
+  logged as `logger.error` and 404'd (`http.ts:123-127`).
+- The unix-socket transport is **not wired up** — `lib/server-init.ts` always constructs
+  a `TcpTransport`. `lib/transport/unix-socket.ts:99` references `this.$port`, which
   that class never sets, so `createWebSocketClient` would build a malformed URL. Treat
   that file as untested.

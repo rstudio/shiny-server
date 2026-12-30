@@ -13,7 +13,7 @@
 
 // The access log is not middleware. It is a second 'request' listener on the
 // Server facade, registered after the one that calls app.handle
-// (lib/server-init.js). That ordering is load-bearing: by the time morgan runs,
+// (lib/server-init.ts). That ordering is load-bearing: by the time morgan runs,
 // req.url has already been rewritten -- by the __assets__ handler, or by the
 // proxy stripping the app prefix -- so the only way to log what the client
 // actually asked for is req.originalUrl.

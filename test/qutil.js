@@ -280,7 +280,7 @@ describe('qutil.serialized', function() {
   // was queued is handed the outcome of whatever was running ahead of it.
   //
   // This is benign today only because nothing inspects the result: the sole
-  // production user is loadConfig_p in lib/server-init.js, whose queued caller
+  // production user is loadConfig_p in lib/server-init.ts, whose queued caller
   // is the SIGHUP handler, and that does `.eat()`. It is a live trap for the
   // Q-to-async/await port, where the obvious rewrite would silently change this.
   it('reports the *previous* invocation\'s outcome to a queued caller', function() {

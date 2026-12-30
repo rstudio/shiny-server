@@ -11,7 +11,7 @@
  *
  */
 
-// Just enough of a browser-side SockJS client to drive lib/proxy/sockjs.js
+// Just enough of a browser-side SockJS client to drive lib/proxy/sockjs.ts
 // from a test, using the native WebSocket transport.
 //
 // Only the outermost layer -- SockJS's own framing -- is handled here. The two
@@ -19,15 +19,15 @@
 // what the tests are about:
 //
 // - Multiplexing ("<channel>|o|<url>", "<channel>|m|<data>",
-//   "<channel>|c|<json>"), see lib/proxy/multiplex.js. Every message a test
+//   "<channel>|c|<json>"), see lib/proxy/multiplex.ts. Every message a test
 //   sends or receives is a multiplex frame.
 // - Robust reconnection ("<hex-id>#<payload>", ACK, CONTINUE), see
-//   lib/proxy/robust-sockjs.js. RobustSession below implements the client side
+//   lib/proxy/robust-sockjs.ts. RobustSession below implements the client side
 //   of it, the way shiny-server-client's BufferedResendConnection does.
 //
 // Every physical connection also carries a connection token ("/t=<token>"),
 // which a real client fetches from "__token__" first; see
-// lib/proxy/sockjs-token.js. The helpers here do the same, so a test only
+// lib/proxy/sockjs-token.ts. The helpers here do the same, so a test only
 // handles tokens itself when tokens are what it tests.
 //
 // SockJS server frames: "o" (open), "h" (heartbeat), 'a["msg", ...]' (one or
