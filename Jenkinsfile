@@ -32,7 +32,7 @@ def getPathFromBranch(branch_name) {
 }
 
 // Uploads a package that docker/jenkins/get-packages.sh got.
-def s3_upload(os, arch, suffix) {
+def s3_upload(os, arch, suffix, dailies) {
 
   // Derive path components from job name and branch
   def bucket = getBucketFromJobName(env.JOB_NAME)
@@ -52,7 +52,7 @@ def s3_upload(os, arch, suffix) {
     // Publish the uploaded build to the dailies page (only for builds from
     // master)
     withCredentials([usernamePassword(credentialsId: 'posit-jenkins-rstudio', usernameVariable: 'GITHUB_USERNAME', passwordVariable: 'GITHUB_PAT')]) {
-        sh "docker/jenkins/publish-build.sh --platform ${os} --url https://s3.amazonaws.com/${bucket}/${os}/${arch}/${file} --file packaging/build/${file}"
+        sh "docker/jenkins/publish-build.sh --platform ${dailies} --url https://s3.amazonaws.com/${bucket}/${os}/${arch}/${file} --file packaging/build/${file}"
     }
 
   } else {
@@ -66,10 +66,13 @@ def s3_upload(os, arch, suffix) {
 
 try {
     timestamps {
-        // The folders in S3, and the end of the package's name.
+        // The folders in S3, the end of the package's name, and the folder on the
+        // dailies page, which has no level for the processor.
         def packages = [
-          [os: 'ubuntu-20.04', arch: 'x86_64', suffix: 'amd64.deb'],
-          [os: 'centos8', arch: 'x86_64', suffix: 'x86_64.rpm']
+          [os: 'ubuntu-20.04', arch: 'x86_64', suffix: 'amd64.deb', dailies: 'ubuntu-20.04'],
+          [os: 'centos8', arch: 'x86_64', suffix: 'x86_64.rpm', dailies: 'centos8'],
+          [os: 'ubuntu-20.04', arch: 'arm64', suffix: 'arm64.deb', dailies: 'ubuntu-20.04-arm64'],
+          [os: 'centos8', arch: 'aarch64', suffix: 'aarch64.rpm', dailies: 'centos8-aarch64']
         ]
         node('docker') {
             stage('prepare ws') {
@@ -86,7 +89,7 @@ try {
             }
             stage('s3 upload') {
                 for (int i = 0; i < packages.size(); i++) {
-                    s3_upload(packages[i].os, packages[i].arch, packages[i].suffix)
+                    s3_upload(packages[i].os, packages[i].arch, packages[i].suffix, packages[i].dailies)
                 }
             }
         }
