@@ -45,9 +45,15 @@ Python rows in `test/router.js`). Change both together. FreeBSD CI has no
 
 Not mocha: `check.sh` installs a package on a whole machine and uses it as a
 visitor would. CI runs it for the packages that the `package` job built: the .deb
-in `test-package`, the .rpm in `test-package-rpm` and `test-package-sles`. Together
+in `test-package`, the .rpm in `test-package-rpm` (virtual machines, with SELinux)
+and `test-package-rpm-container` (SUSE, and everything on arm64). Together
 they cover every system that the admin guide lists, with Rocky Linux standing in
 for Red Hat. Add new ones there.
+
+On arm64, SELinux and upgrades are not covered: GitHub's arm64 machines can't run
+virtual machines, and there is no arm64 release to upgrade from. Once there is one,
+download it as `old.deb`/`old.rpm` there too. R packages are ready-built there only
+for Ubuntu 24.04 and Red Hat 9 and newer; `install-r.sh` compiles them on the others.
 
 It covers what only shows up on such a machine: apps started as another account
 through `su`, `user_dirs`, `members_of`, bookmarks, the bundled pandoc, and an

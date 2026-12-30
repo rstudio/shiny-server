@@ -176,7 +176,14 @@ jobs:
   # Builds the .deb and the .rpm where there is no compiler, installs the .deb,
   # and gets a page from it.
   package:
-    runs-on: ubuntu-latest
+    name: package (${{ matrix.arch }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: x64, os: ubuntu-latest}
+          - {arch: arm64, os: ubuntu-24.04-arm}
     container: ubuntu:24.04
     env:
       BUILD_NUMBER: ${{ inputs.build_number || '0' }}
@@ -224,14 +231,14 @@ jobs:
           wait "$server" || true
       - uses: actions/upload-artifact@v7
         with:
-          name: deb
+          name: deb-${{ matrix.arch }}
           path: |
             packaging/build/shiny-server-*.deb
             packaging/build/VERSION
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
         with:
-          name: rpm
+          name: rpm-${{ matrix.arch }}
           path: |
             packaging/build/shiny-server-*.rpm
             packaging/build/VERSION
@@ -239,69 +246,74 @@ jobs:
 
   # Installs, upgrades and removes the .deb, with and without systemd.
   package-scripts:
-    name: package scripts (${{ matrix.image }})
+    name: package scripts (${{ matrix.image }}, ${{ matrix.arch }})
     needs: package
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
+        arch: [x64, arm64]
         image: ["ubuntu:20.04", "ubuntu:22.04", "ubuntu:24.04", "ubuntu:26.04"]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
-          name: deb
+          name: deb-${{ matrix.arch }}
           path: new
-      - run: |
+      - name: Get the release to upgrade from
+        # There is none for arm64 yet.
+        if: matrix.arch == 'x64'
+        run: |
           curl -fsS --retry 3 -o old.deb \
             "https://download3.rstudio.org/ubuntu-20.04/x86_64/shiny-server-$OLD_VERSION-amd64.deb"
-          tools/test-package.sh "${{ matrix.image }}" new/*.deb old.deb
+      - run: tools/test-package.sh "${{ matrix.image }}" new/*.deb $(ls old.deb 2>/dev/null)
 
   # Installs that .deb and uses it like a server: real apps in real R, home
   # directories, groups, bookmarks, R Markdown, and an upgrade.
   test-package:
-    name: installed .deb (ubuntu-${{ matrix.version }})
+    name: installed .deb (ubuntu-${{ matrix.version }}, ${{ matrix.arch }})
     needs: package
-    runs-on: ${{ matrix.container && 'ubuntu-latest' || format('ubuntu-{0}', matrix.version) }}
+    runs-on: ubuntu-${{ matrix.version == '20.04' && '24.04' || matrix.version }}${{ matrix.arch == 'arm64' && '-arm' || '' }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # The versions we support. The admin guide lists them.
-          - version: "22.04"
-          - version: "24.04"
-          - version: "26.04"
-          # The oldest one we build on. GitHub has no machines with it, and a
-          # container has no systemd, so this leaves out what the service does.
-          - version: "20.04"
-            container: ubuntu:20.04
+        arch: [x64, arm64]
+        # The versions we support, which the admin guide lists, and 20.04, the
+        # oldest one that the package runs on. GitHub has no machines with that,
+        # and a container has no systemd, so there this leaves out what the
+        # service does.
+        version: ["20.04", "22.04", "24.04", "26.04"]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
-          name: deb
+          name: deb-${{ matrix.arch }}
           path: package
       - name: Prefer Ubuntu archive mirrors
         run: tools/prefer-ubuntu-archive.sh
       - name: Check the package
-        if: ${{ !matrix.container }}
+        if: matrix.version != '20.04'
         run: |
-          curl -fsS --retry 3 -o old.deb \
-            "https://download3.rstudio.org/ubuntu-20.04/x86_64/shiny-server-$OLD_VERSION-amd64.deb"
+          # There is no release for arm64 yet to upgrade from.
+          if [ "${{ matrix.arch }}" = x64 ]; then
+            curl -fsS --retry 3 -o old.deb \
+              "https://download3.rstudio.org/ubuntu-20.04/x86_64/shiny-server-$OLD_VERSION-amd64.deb"
+            upgrade="--upgrade-from old.deb"
+          fi
           sudo test/package/install-r.sh
-          sudo test/package/check.sh --upgrade-from old.deb package/*.deb
+          sudo test/package/check.sh $upgrade package/*.deb
       - name: Check the package in a container
-        if: ${{ matrix.container }}
+        if: matrix.version == '20.04'
         run: |
-          docker run --rm -v "$PWD:/src:ro" -w /src ${{ matrix.container }} sh -c '
+          docker run --rm -v "$PWD:/src:ro" -w /src ubuntu:20.04 sh -c '
             test/package/install-r.sh &&
             test/package/check.sh --no-systemd package/*.deb'
 
   # The same for the .rpm, on virtual machines: that way there is systemd, and
   # SELinux is on, as it is by default on these systems.
   test-package-rpm:
-    name: installed .rpm (rocky-${{ matrix.version }})
+    name: installed .rpm (rocky-${{ matrix.version }}, x64)
     needs: package
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -313,7 +325,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
-          name: rpm
+          name: rpm-x64
           path: package
       - name: Prefer Ubuntu archive mirrors
         run: tools/prefer-ubuntu-archive.sh
@@ -326,32 +338,46 @@ jobs:
             "https://download3.rstudio.org/centos8/x86_64/shiny-server-$OLD_VERSION-x86_64.rpm"
           sudo test/package/check-in-rocky-vm.sh ${{ matrix.version }} package/*.rpm old.rpm
 
-  # SUSE has no public virtual machine images, so this uses its container image,
-  # with systemd added.
-  test-package-sles:
-    name: installed .rpm (sles-15.7)
+  # In a container with systemd added, where there is no virtual machine: SUSE has
+  # no public images for one, and GitHub's arm64 machines can't run them. This has
+  # no SELinux.
+  test-package-rpm-container:
+    name: installed .rpm (${{ matrix.name }}, ${{ matrix.arch }})
     needs: package
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: sles-15.7, arch: x64, image: "registry.suse.com/bci/bci-base:15.7"}
+          - {name: sles-15.7, arch: arm64, image: "registry.suse.com/bci/bci-base:15.7"}
+          - {name: rocky-8, arch: arm64, image: "rockylinux:8"}
+          - {name: rocky-9, arch: arm64, image: "rockylinux:9"}
+          - {name: rocky-10, arch: arm64, image: "rockylinux/rockylinux:10"}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
-          name: rpm
+          name: rpm-${{ matrix.arch }}
           path: package
-      - run: |
+      - name: Get the release to upgrade from
+        # There is none for arm64 yet.
+        if: matrix.arch == 'x64'
+        run: |
           curl -fsS --retry 3 -o old.rpm \
             "https://download3.rstudio.org/centos8/x86_64/shiny-server-$OLD_VERSION-x86_64.rpm"
-          test/package/check-in-container.sh registry.suse.com/bci/bci-base:15.7 package/*.rpm old.rpm
+      - run: test/package/check-in-container.sh "${{ matrix.image }}" package/*.rpm $(ls old.rpm 2>/dev/null)
 
   # The same as package-scripts, for the .rpm.
   package-scripts-rpm:
-    name: package scripts (${{ matrix.image }})
+    name: package scripts (${{ matrix.image }}, ${{ matrix.arch }})
     needs: package
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
+        arch: [x64, arm64]
         image:
           - rockylinux:8
           - rockylinux:9
@@ -361,12 +387,15 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
-          name: rpm
+          name: rpm-${{ matrix.arch }}
           path: new
-      - run: |
+      - name: Get the release to upgrade from
+        # There is none for arm64 yet.
+        if: matrix.arch == 'x64'
+        run: |
           curl -fsS --retry 3 -o old.rpm \
             "https://download3.rstudio.org/centos8/x86_64/shiny-server-$OLD_VERSION-x86_64.rpm"
-          tools/test-package.sh "${{ matrix.image }}" new/*.rpm old.rpm
+      - run: tools/test-package.sh "${{ matrix.image }}" new/*.rpm $(ls old.rpm 2>/dev/null)
 
   licenses:
     name: license check

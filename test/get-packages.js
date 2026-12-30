@@ -75,8 +75,8 @@ describe('docker/jenkins/get-packages.sh', function() {
       // What each look at the run finds.
       states: [['queued', null], ['in_progress', null], ['completed', 'success']],
       artifacts: {
-        deb: zip('deb', {[DEB]: 'the deb', VERSION: '1.2.3.45\n'}),
-        rpm: zip('rpm', {[RPM]: 'the rpm', VERSION: '1.2.3.45\n'})
+        'deb-x64': zip('deb', {[DEB]: 'the deb', VERSION: '1.2.3.45\n'}),
+        'rpm-x64': zip('rpm', {[RPM]: 'the rpm', VERSION: '1.2.3.45\n'})
       }
     };
 
@@ -103,7 +103,7 @@ describe('docker/jenkins/get-packages.sh', function() {
         if (url.startsWith('/runs/7/artifacts'))
           return json({artifacts: Object.keys(github.artifacts).map(name =>
             ({name, archive_download_url: `${base}/artifacts/${name}/zip`}))});
-        const download = /^\/artifacts\/(\w+)\/zip$/.exec(url);
+        const download = /^\/artifacts\/([\w-]+)\/zip$/.exec(url);
         if (download)
           res.writeHead(302, {Location: `http://localhost:${storage.address().port}/${download[1]}`});
         else
@@ -176,14 +176,14 @@ describe('docker/jenkins/get-packages.sh', function() {
   });
 
   it('stops if a package has another version', async function() {
-    github.artifacts.rpm = zip('rpm2', {'shiny-server-1.2.3.0-x86_64.rpm': '', VERSION: '1.2.3.0\n'});
+    github.artifacts['rpm-x64'] = zip('rpm2', {'shiny-server-1.2.3.0-x86_64.rpm': '', VERSION: '1.2.3.0\n'});
     const result = await getPackages();
     assert.notStrictEqual(result.status, 0);
     assert.match(result.stderr, /Expected shiny-server-1\.2\.3\.45-x86_64\.rpm/);
   });
 
   it('stops if a package is missing', async function() {
-    delete github.artifacts.rpm;
+    delete github.artifacts['rpm-x64'];
     assert.notStrictEqual((await getPackages()).status, 0);
   });
 });

@@ -281,15 +281,15 @@ never here, so it can't run from this one. `publish-build.sh` tells the open-sou
 and professional editions apart by `CMakeOverlay.txt`, which CMake includes if it
 exists; that is the Shiny Server Pro hook, and it isn't in this repo.
 
-The `package` job makes both packages on Ubuntu 24.04, without a compiler, and
+The `package` job makes both packages, for x64 and arm64, on Ubuntu 24.04, without a compiler, and
 passes them on. `package-scripts` (.deb) and `package-scripts-rpm`
 install, upgrade and remove them. `test-package` (.deb), `test-package-rpm` and
-`test-package-sles` run real apps in real R;
+`test-package-rpm-container` run real apps in real R;
 see "The installed package" in `testingGuide.md`.
 
 A run that is started by hand or through the API takes a `build_number`, the last
-part of the packages' version; otherwise it is 0. The `deb` and `rpm` files that
-a run keeps have the package and its `VERSION` file.
+part of the packages' version; otherwise it is 0. The files that a run keeps,
+`deb-x64`, `rpm-arm64` and so on, have the package and its `VERSION` file.
 
 ## Developer setup
 
