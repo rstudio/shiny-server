@@ -214,6 +214,8 @@ jobs:
       - run: git config --global --add safe.directory "$PWD"
       - run: packaging/make-package.sh DEB
       - run: packaging/make-package.sh RPM
+      - name: Check how the .rpm is compressed
+        run: test "$(rpm -qp --qf '%{PAYLOADCOMPRESSOR}' packaging/build/shiny-server-*.rpm)" = xz
       # Building must not change a committed file, such as package-lock.json.
       - run: git diff --exit-code
       - run: apt-get install -y --no-install-recommends ./packaging/build/shiny-server-*.deb
