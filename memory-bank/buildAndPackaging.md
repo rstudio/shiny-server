@@ -289,6 +289,14 @@ install, upgrade and remove them. `test-package` (.deb), `test-package-rpm` and
 `test-package-rpm-container` run real apps in real R;
 see "The installed package" in `testingGuide.md`.
 
+**Pull requests skip every job that installs a package on other systems,** including
+`test-browser`, because those more than double the time. They still build both
+packages, and the `package` job gets a page from the installed .deb. The rest runs
+when Jenkins starts `ci.yml`, for `master` and `ci-*` branches. So a problem on one
+system can show up only after merging; nothing is published then. For a change to
+packaging, Node, dependencies, or how apps are started, name the branch `ci-*`, or
+run `gh workflow run ci.yml --ref <branch>` before merging.
+
 A run that is started by hand or through the API takes a `build_number`, the last
 part of the packages' version; otherwise it is 0. The files that a run keeps,
 `deb-x64`, `rpm-arm64` and so on, have the package and its `VERSION` file.
