@@ -8,5 +8,11 @@ dependencies = [
     "matplotlib>=3.11.1",
     "numpy>=2.5.2",
     "scipy>=1.18.1",
-    "shiny>=1.7.0",
+    "shiny>=1.11.0",
 ]
+
+[tool.uv]
+# There is no committed uv.lock, so `uv sync` picks the latest versions. Like
+# min-release-age in .npmrc, this skips releases less than 7 days old, so a bad
+# one has time to be caught. Needs uv 0.9.17 or later.
+exclude-newer = "7 days"

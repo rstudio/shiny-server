@@ -7,3 +7,6 @@ sockets/
 **/app_cache/
 **/__pycache__/
 **/.venv/
+
+# The Python sample app uses the latest packages; `uv sync` writes this file
+**/uv.lock

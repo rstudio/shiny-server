@@ -95,6 +95,9 @@ npm run dev          # nodemon against dev/shiny-server.conf, port 3838
 > uv sync --project dev/apps/py-hello
 > ```
 >
+> `uv.lock` is not committed, so this installs the latest packages that are at
+> least 7 days old. To update them later, add `--upgrade`.
+>
 > `/r-hello/` is unaffected — it needs only R and the `shiny` package.
 >
 > This is deliberately not automated (no `predev` hook, no `uv run` in the
