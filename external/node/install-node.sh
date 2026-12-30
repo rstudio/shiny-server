@@ -62,5 +62,29 @@ download_node () {
   rm ext/node/bin/npm
 }
 
+# There are no FreeBSD downloads on nodejs.org, so use the packages of FreeBSD.
+# Links, because that node needs libraries that are updated together with it.
+link_freebsd_node () {
+  local MAJOR=${NODE_VERSION%%.*}
+  local PREFIX=/usr/local
+  local INSTALLED=$($PREFIX/bin/node --version 2>/dev/null)
+  if [[ "${INSTALLED%%.*}" != "$MAJOR" || ! -d $PREFIX/lib/node_modules/npm ]]
+  then
+    echo "Error: Node $MAJOR and npm are needed. Fix: pkg install node${MAJOR#v} npm-node${MAJOR#v}" >&2
+    exit 1
+  fi
+
+  rm -rf ext/node
+  mkdir -p ext/node/bin ext/node/lib
+  ln -s $PREFIX/bin/node ext/node/bin/node
+  ln -s $PREFIX/bin/node ext/node/bin/shiny-server
+  ln -s $PREFIX/lib/node_modules ext/node/lib/node_modules
+}
+
 check_node_needed
-download_node
+if [ "$(uname -s)" = FreeBSD ]
+then
+  link_freebsd_node
+else
+  download_node
+fi

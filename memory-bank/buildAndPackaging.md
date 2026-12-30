@@ -88,6 +88,10 @@ Notes and invariants:
   symlink is removed. The rationale is not documented in the source.
 - The download requires `wget` and `xz`-capable `tar`.
 
+- **FreeBSD** has no downloads on nodejs.org, so there the script links
+  `ext/node` to the node and npm packages in `/usr/local`, and only the major
+  version must match `.nvmrc`.
+
 ### The `bin/node` / `bin/npm` shims
 
 Both are three-line `sh` scripts that resolve relative to their own directory
@@ -306,6 +310,10 @@ vendoring fetches Linux binaries, and `packaging/make-package.sh` cannot
 produce a package (no `dpkg`/`rpm`, and the generator autodetect at
 `packaging/make-package.sh:11-17` finds neither, so it exits with usage). macOS
 is a *development* platform only; releases are Linux-only.
+
+**FreeBSD**: runs from source, like macOS. Install `bash`, `git`, `node24` and
+`npm-node24`, run `external/node/install-node.sh` and `bin/npm ci`, and start
+`bin/shiny-server`. There is no package, service file or pandoc.
 
 ## Docker
 

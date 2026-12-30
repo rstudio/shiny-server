@@ -386,6 +386,9 @@ see the `checkPermissions` rewire.
   (`tools/test-root.sh`, `docker/root-tests/Dockerfile`) runs them in Docker, on
   any machine and in the `test-root` CI job, and fails if any is skipped. Other
   root-only tests need adding to that Dockerfile's `CMD`.
+- **FreeBSD** has the `freebsd` CI job, in a virtual machine
+  (`tools/test-freebsd.sh`): the normal tests, the real-R tier, and a server
+  started as root with an app that runs as another user.
 - **Floating promises.** `test/app-worker.js:216` calls `assert.rejects(...)` without
   `await`; the assertion effectively doesn't run. Always `await` `assert.rejects`.
 - **Hardcoded ports.** `test/http-proxy.js` binds 9111 and 9112. Pick unused ports if
