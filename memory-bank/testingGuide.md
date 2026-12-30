@@ -51,16 +51,18 @@ They cover what needs a real browser or its files: file upload and download, and
 continuing a session after its connection drops.
 
 `conftest.py` starts the server as the current user, from this checkout or with the
-command in `SHINY_SERVER`. CI sets that to test the installed .deb.
+command in `SHINY_SERVER`. CI sets that to test the installed .deb. That job, like
+those for the installed package below, doesn't run on pull requests: see "CI" in
+`buildAndPackaging.md`.
 
 ## The installed package (`test/package/`)
 
-Not mocha: `check.sh` installs a package on a whole machine and uses it as a
-visitor would. CI runs it for the packages that the `package` job built: the .deb
-in `test-package`, the .rpm in `test-package-rpm` (virtual machines, with SELinux)
-and `test-package-rpm-container` (SUSE, and everything on arm64). Together
-they cover every system that the admin guide lists, with Rocky Linux standing in
-for Red Hat. Add new ones there.
+Not mocha: `check.sh` installs a package on a whole machine and uses it as a visitor
+would. CI (when Jenkins or a person starts it, not on pull requests) runs it for the
+packages that the `package` job built: the .deb in `test-package`, the .rpm in
+`test-package-rpm` (virtual machines, with SELinux) and `test-package-rpm-container`
+(SUSE, and everything on arm64). Together they cover every system that the admin
+guide lists, with Rocky Linux standing in for Red Hat. Add new ones there.
 
 On arm64, SELinux and upgrades are not covered: GitHub's arm64 machines can't run
 virtual machines, and there is no arm64 release to upgrade from. Once there is one,
