@@ -1,5 +1,5 @@
 /*
- * config-router-util.js
+ * config-router-util.ts
  *
  * Copyright (C) 2009-13 by RStudio, Inc.
  *
@@ -10,11 +10,11 @@
  * AGPL (http://www.gnu.org/licenses/agpl-3.0.txt) for more details.
  *
  */
-var _ = require('underscore');
-var map = require('../core/map');
-var throwForNode = require('../config/schema').throwForNode;
+import map = require('../core/map');
+import { throwForNode } from '../config/schema';
+import type { ConfigNode } from '../config/config';
 
-var ALL_PROTOCOLS = {
+var ALL_PROTOCOLS: Record<string, boolean> = {
   "websocket": true,
   "xdr-streaming": true,
   "xhr-streaming": true,
@@ -32,7 +32,7 @@ var ALL_PROTOCOLS = {
 // more, it fires at once.
 var MAX_RECONNECT_TIMEOUT = Math.floor((Math.pow(2, 31) - 1) / 1000);
 
-var META_PROTOCOLS = {
+var META_PROTOCOLS: Record<string, string[]> = {
   "streaming": ["xdr-streaming", "iframe-htmlfile", "htmlfile", "xhr-streaming", "iframe-eventsource", "eventsource"],
   "polling": ["jsonp-polling", "xdr-polling", "iframe-xhr-polling", "xhr-polling"]
 };
@@ -42,12 +42,11 @@ var META_PROTOCOLS = {
 
 /**
  * How long a dropped session can be resumed, in seconds, or undefined if the
- * server's config file doesn't say. Both the server (sockjs.js) and the pages
+ * server's config file doesn't say. Both the server (sockjs.ts) and the pages
  * of apps (via appDefaults) get the value from here, so that they agree.
  * @param node Any node of the server's config.
  */
-exports.parseReconnectTimeout = parseReconnectTimeout;
-function parseReconnectTimeout(node) {
+export function parseReconnectTimeout(node: ConfigNode) {
   var timeoutNode = node.getOne('reconnect_timeout');
   if (!timeoutNode)
     return void 0;
@@ -71,8 +70,7 @@ function parseReconnectTimeout(node) {
  *   for things like timeouts. Otherwise, will not add any fields
  *   to what's found in the config.
  */
-exports.parseApplication = parseApplication;
-function parseApplication(settings, locNode, provideDefaults){
+export function parseApplication(settings: any, locNode: ConfigNode, provideDefaults?: boolean){
   var appSettings = map.create();
 
   if (provideDefaults){
@@ -138,7 +136,7 @@ function parseApplication(settings, locNode, provideDefaults){
   var disableProtocolsNode = locNode.getOne('disable_protocols', true);
   if (disableProtocolsNode && disableProtocolsNode.values.names) {
     appSettings.disableProtocols = disableProtocolsNode.values.names.reduce(
-      (accum, name) => {
+      (accum: string[], name: string) => {
         if (ALL_PROTOCOLS[name]) {
           return accum.concat([name]);
         } else if (META_PROTOCOLS[name]) {
@@ -157,10 +155,10 @@ function parseApplication(settings, locNode, provideDefaults){
     // approach by disabling the new transports if their iframe-assisted
     // siblings are disabled. Note that this makes it impossible to use the
     // new versions but NOT the iframe versions.
-    if (appSettings.disableProtocols.find(x => x === 'iframe-htmlfile')) {
+    if (appSettings.disableProtocols.find((x: string) => x === 'iframe-htmlfile')) {
       appSettings.disableProtocols.push('htmlfile');
     }
-    if (appSettings.disableProtocols.find(x => x === 'iframe-eventsource')) {
+    if (appSettings.disableProtocols.find((x: string) => x === 'iframe-eventsource')) {
       appSettings.disableProtocols.push('eventsource');
     }
   }
@@ -189,8 +187,7 @@ function parseApplication(settings, locNode, provideDefaults){
   return settings;
 }
 
-exports.parseFrameOptions = parseFrameOptions;
-function parseFrameOptions(node) {
+export function parseFrameOptions(node: ConfigNode) {
   if (!node)
     return void 0;
 
@@ -198,7 +195,7 @@ function parseFrameOptions(node) {
   if (frameOptions === 'DENY' || frameOptions === 'SAMEORIGIN') {
     return frameOptions;
   } else if (frameOptions === 'ALLOW') {
-    // Don't add frame options
+    return void 0; // Don't add frame options
   } else if (frameOptions === 'ALLOW-FROM') {
     var frameOptionsUrl = node.values.url;
     if (/\s/.test(frameOptionsUrl)) {
