@@ -21,6 +21,7 @@
 var assert = require('assert');
 var child_process = require('child_process');
 var fs = require('fs');
+var os = require('os');
 var path = require('path');
 var testServer = require('../support/server');
 var testConfig = require('../support/config');
@@ -361,6 +362,56 @@ function receives_p(port, appPath, page, pattern) {
   });
 }
 
+/**
+ * Runs R/SockJSAdapter.R for a server.R beside a ui.Rmd, with a stand-in for
+ * the rmarkdown package, until what it prints matches `pattern`.
+ */
+function adapterPrints_p(dir, rmarkdown, pattern) {
+  var pkg = path.join(dir, 'rmarkdown');
+  var lib = path.join(dir, 'lib');
+  var app = path.join(dir, 'app');
+  [path.join(pkg, 'R'), lib, app].forEach(function(d) {
+    fs.mkdirSync(d, {recursive: true});
+  });
+  fs.writeFileSync(path.join(pkg, 'DESCRIPTION'), lines('Package: rmarkdown',
+    'Version: ' + rmarkdown.version, 'Title: Stand-in', 'Description: None.',
+    'License: GPL-3', 'Author: Test', 'Maintainer: Test <test@example.com>'));
+  fs.writeFileSync(path.join(pkg, 'NAMESPACE'), 'export(yaml_front_matter)\n');
+  fs.writeFileSync(path.join(pkg, 'R', 'code.R'), rmarkdown.code);
+  fs.writeFileSync(path.join(app, 'server.R'), SERVER_R);
+  fs.writeFileSync(path.join(app, 'ui.Rmd'), doc('doc-ui', 'runtime: shinyrmd'));
+  child_process.execFileSync('R', ['CMD', 'INSTALL', '--no-test-load',
+    '--library=' + lib, pkg], {stdio: 'pipe'});
+
+  return new Promise(function(resolve, reject) {
+    var output = '';
+    var r = child_process.spawn('R', ['--no-save', '--slave', '-f',
+      path.join(testConfig.projectRoot, 'R', 'SockJSAdapter.R')], {
+      env: Object.assign({}, process.env, {R_LIBS: lib})
+    });
+    function onData(data) {
+      output += data;
+      if (pattern.test(output)) {
+        resolve();
+        r.kill();
+      }
+    }
+    r.stdout.on('data', onData);
+    r.stderr.on('data', onData);
+    r.on('error', reject);
+    r.on('close', function() {
+      // Does nothing if the pattern was found.
+      reject(new Error('expected ' + pattern + ', got:\n' + output));
+    });
+    r.stdin.end(JSON.stringify({
+      appDir: app, port: path.join(dir, 'sock'), gaTrackingId: '',
+      sharedSecret: '', shinyServerVersion: '', workerId: '', mode: 'shiny',
+      pandocPath: '', logFilePath: '', disableProtocols: [],
+      reconnect: 'true', sanitizeErrors: 'false', bookmarkStateDir: ''
+    }) + '\n');
+  });
+}
+
 describe('app folders', function() {
   // Each test starts R, and most render a document.
   this.timeout(120000);
@@ -422,5 +473,40 @@ describe('app folders', function() {
           receives_p(server.port, url, app.url, app.live) : null;
       });
     });
+  });
+
+  describe('with another rmarkdown package', function() {
+    var dir;
+
+    beforeEach(function() {
+      dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shiny-server-test-'));
+    });
+
+    afterEach(function() {
+      fs.rmSync(dir, {recursive: true, force: true});
+    });
+
+    it('says that it is too old for a document as the UI', function() {
+      return adapterPrints_p(dir, {
+        version: '2.9',
+        code: 'yaml_front_matter <- function(...) list(runtime = "shinyrmd")\n'
+      }, /rmarkdown version ' 2\.9 ' found\. Shiny Server requires at least ' 2\.10 '/);
+    });
+
+    it('says that a document as the UI needs it if it cannot load', function() {
+      return adapterPrints_p(dir, {
+        version: '2.32',
+        code: '.onLoad <- function(...) stop("no")\nyaml_front_matter <- 1\n'
+      }, /install the rmarkdown package/);
+    });
+  });
+
+  it('logs why a document is not used', function() {
+    var logs = path.join(server.config.dir, 'logs');
+    var log = fs.readdirSync(logs).find(function(name) {
+      return /^plain-doc-/.test(name);
+    });
+    assert.match(fs.readFileSync(path.join(logs, log), 'utf8'),
+      /no document here can be the UI/);
   });
 });

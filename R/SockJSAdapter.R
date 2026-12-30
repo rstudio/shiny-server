@@ -72,6 +72,8 @@ local({
     }
     docs <- Filter(is_prerendered, docs)
     if (length(docs) == 0) {
+      message("There is no ui.R, and no document here can be the UI: that needs ",
+        "'runtime: shinyrmd' or 'server: shiny' in its header.")
       return(NULL)
     }
 

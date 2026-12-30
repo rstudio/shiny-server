@@ -191,7 +191,7 @@ independent effects:
    actual log dump.
 2. **In-app error masking.** The flag is forwarded to the R worker
    (`lib/worker/app-worker.ts:578`) and becomes
-   `options(shiny.sanitize.errors = ...)` in `R/SockJSAdapter.R:112`, so Shiny
+   `options(shiny.sanitize.errors = ...)` in `R/SockJSAdapter.R:114`, so Shiny
    itself replaces error text with a generic message unless wrapped in
    `safeError()`.
 
