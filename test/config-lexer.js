@@ -17,7 +17,7 @@
 // scariest thing to port to TypeScript uncovered.
 
 var assert = require('assert');
-var lexer = require('../lib/config/lexer');
+var lexer = require('../dist/config/lexer');
 var TT = lexer.TT;
 
 // The lexer's character classes are private, so reproduce the numbering from

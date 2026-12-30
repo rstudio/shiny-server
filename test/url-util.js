@@ -14,9 +14,9 @@
 var assert = require('assert');
 var child_process = require('child_process');
 var url = require('url');
-var parseRequestUrl = require('../lib/core/url-util').parseRequestUrl;
-var decodePath = require('../lib/core/url-util').decodePath;
-var matchLocation = require('../lib/core/url-util').matchLocation;
+var parseRequestUrl = require('../dist/core/url-util').parseRequestUrl;
+var decodePath = require('../dist/core/url-util').decodePath;
+var matchLocation = require('../dist/core/url-util').matchLocation;
 
 /** Runs `code` in a fresh Node process and returns its stderr. */
 function stderrOf(code) {
@@ -63,7 +63,7 @@ describe('url-util', function() {
       assert.ok(/DEP0169/.test(stderrOf('require("url").parse("/x")')),
         'expected url.parse() itself to warn');
       assert.strictEqual(
-        stderrOf('require("./lib/core/url-util").parseRequestUrl("/x")'), '');
+        stderrOf('require("./dist/core/url-util").parseRequestUrl("/x")'), '');
     });
   });
 

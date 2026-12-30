@@ -31,7 +31,7 @@
 
 var http = require('http');
 var Q = require('q');
-var app_worker = require('../../lib/worker/app-worker');
+var app_worker = require('../../dist/worker/app-worker');
 
 /**
  * Replaces app_worker.launchWorker_p with one that starts an in-process HTTP

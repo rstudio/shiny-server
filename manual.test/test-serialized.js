@@ -1,5 +1,5 @@
 var Q = require('q');
-var qutil = require('../lib/core/qutil');
+var qutil = require('../dist/core/qutil');
 
 var sersleep = qutil.serialized(function(ms) {
   var defer = Q.defer();

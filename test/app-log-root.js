@@ -23,15 +23,15 @@ const fs = require('fs');
 const path = require('path');
 const rewire = require('rewire');
 const sinon = require('sinon');
-const { AppSpec } = require('../lib/worker/app-spec');
-const { Transport } = require('../lib/transport/tcp');
-const SimpleEventBus = require('../lib/events/simple-event-bus');
-const fsutil = require('../lib/core/fsutil');
+const { AppSpec } = require('../dist/worker/app-spec');
+const { Transport } = require('../dist/transport/tcp');
+const SimpleEventBus = require('../dist/events/simple-event-bus');
+const fsutil = require('../dist/core/fsutil');
 const support = require('./support/read-as-user');
 
 // The real version, not a made-up one: this file loads before
 // test/app-worker.js, whose rewired app-worker keeps whatever it finds.
-require('../lib/core/version');
+require('../dist/core/version');
 
 describe('app logs in log_dir (Linux, as root)', function() {
   let runAs, dir, logDir, logFile, secret, appWorker;
@@ -43,7 +43,7 @@ describe('app logs in log_dir (Linux, as root)', function() {
   });
 
   beforeEach(function() {
-    appWorker = rewire('../lib/worker/app-worker');
+    appWorker = rewire('../dist/worker/app-worker');
     dir = support.makeFixture(function(d) {
       fs.chmodSync(d, 0o755);
     });
@@ -158,7 +158,7 @@ describe('app logs in log_dir (Linux, as root)', function() {
     // root makes it.
     const target = path.join(dir, 'root-folder');
     fs.mkdirSync(target);
-    const rootPath = rewire('../lib/core/root-path');
+    const rootPath = rewire('../dist/core/root-path');
     rootPath.__set__('fs', Object.assign({}, fs, {
       mkdirSync: function(p, mode) {
         fs.mkdirSync(p, mode);
@@ -175,7 +175,7 @@ describe('app logs in log_dir (Linux, as root)', function() {
   it('says so when error pages will have no excerpt, because chown failed', async function() {
     makeLogDir();
     const realFs = appWorker.__get__('fs_promises');
-    const rootPath = rewire('../lib/core/root-path');
+    const rootPath = rewire('../dist/core/root-path');
     appWorker.__set__('root_path_1', rootPath);
     rootPath.__set__('fs_promises', Object.assign({}, realFs, {
       open: async function() {
@@ -283,7 +283,7 @@ describe('app logs in log_dir (Linux, as root)', function() {
     // From here on it is all the server's own code: it picks the port and the
     // name, creates the log and starts the app through `su`.
     appWorker.__set__('rprog', fakeR);
-    const Scheduler = rewire('../lib/scheduler/scheduler');
+    const Scheduler = rewire('../dist/scheduler/scheduler');
     Scheduler.__set__('app_worker', appWorker);
     const spec = new AppSpec(appDir, 'daemon', '/', logDir, {
       mode: 'shiny',

@@ -26,9 +26,9 @@ var util = require('util');
 var Handlebars = require('handlebars');
 var htmlEscape = Handlebars.escapeExpression;
 var _ = require('underscore');
-var map = require('../lib/core/map');
-var config = require('../lib/config/config');
-var schema = require('../lib/config/schema');
+var map = require('../dist/core/map');
+var config = require('../dist/config/config');
+var schema = require('../dist/config/schema');
 
 function filterDesc(desc) {
   if (!desc)

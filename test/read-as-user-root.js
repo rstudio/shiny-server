@@ -54,7 +54,7 @@ function allThreadCredentials() {
 }
 
 describe('read-as-user, kernel check (Linux, as root)', function() {
-  var readAsUser = require('../lib/core/read-as-user');
+  var readAsUser = require('../dist/core/read-as-user');
   var nobody;
   var dir;
   // Every thread's credentials before the first openAsUser call. Taken here,
@@ -290,7 +290,7 @@ describe('read-as-user, kernel check (Linux, as root)', function() {
           nobody = await readAsUser.lookupFileUser('nobody');
           ${script}
         })();`,
-      require.resolve('../lib/core/read-as-user'), file
+      require.resolve('../dist/core/read-as-user'), file
     ]), {encoding: 'utf8'}).trim();
   }
 
@@ -373,7 +373,7 @@ describe('read-as-user, kernel check (Linux, as root)', function() {
   });
 
   it('refuses symlinked files through DirectoryRouter end to end', function() {
-    var DirectoryRouter = require('../lib/router/directory-router');
+    var DirectoryRouter = require('../dist/router/directory-router');
     var router = new DirectoryRouter(dir, 'nobody', true, '/u', null, {},
       null, 'nobody');
     var server;
@@ -408,7 +408,7 @@ describe('read-as-user, kernel check (Linux, as root)', function() {
   // keeping nobody's real uid/gid so the kernel acts as the real nobody.
   it('serves a user_dirs home only what the user can read, end to end', function() {
     var rewire = require('rewire');
-    var realUserDb = require('../lib/core/user-db');
+    var realUserDb = require('../dist/core/user-db');
     var home = support.makeFixture(function(d) {
       fs.chmodSync(d, 0o755);
       var apps = path.join(d, 'ShinyApps');
@@ -425,7 +425,7 @@ describe('read-as-user, kernel check (Linux, as root)', function() {
         path.join(apps, 'hardlink-to-root'));
     });
 
-    var UserDirsRouter = rewire('../lib/router/user-dirs-router');
+    var UserDirsRouter = rewire('../dist/router/user-dirs-router');
     UserDirsRouter.__set__('userDb', Object.assign({}, realUserDb, {
       lookupUser_p: function(name) {
         return realUserDb.lookupUser_p(name).then(function(pw) {

@@ -19,7 +19,7 @@
 
 var assert = require('assert');
 var Q = require('q');
-var qutil = require('../lib/core/qutil');
+var qutil = require('../dist/core/qutil');
 
 describe('qutil.forEachPromise_p', function() {
   // Accepts anything that isn't null/undefined, which is how the router chain

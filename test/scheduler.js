@@ -11,18 +11,18 @@
  *
  */
 
-var { AppSpec } = require('../lib/worker/app-spec.js');
+var { AppSpec } = require('../dist/worker/app-spec.js');
 var sinon = require('sinon');
 var Q = require('q');
 var _ = require('underscore');
-var SimpleEventBus = require('../lib/events/simple-event-bus');
+var SimpleEventBus = require('../dist/events/simple-event-bus');
 var rewire = require("rewire");
 var sinon = require('sinon');
 
 // need the static functions
 var should = require('should');
 
-var Scheduler = rewire('../lib/scheduler/scheduler.js');
+var Scheduler = rewire('../dist/scheduler/scheduler.js');
 
 var exitPromise = Q.defer();
 

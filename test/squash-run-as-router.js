@@ -11,7 +11,7 @@
  *
  */
 
-var SquashRunAsRouter = require('../lib/router/squash-run-as-router.js');
+var SquashRunAsRouter = require('../dist/router/squash-run-as-router.js');
 var Q = require('q');
 var should = require('should');
 

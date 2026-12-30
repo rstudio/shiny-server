@@ -13,7 +13,7 @@
 
 var assert = require('assert');
 var EventEmitter = require('events').EventEmitter;
-var MultiplexSocket = require('../lib/proxy/multiplex');
+var MultiplexSocket = require('../dist/proxy/multiplex');
 
 describe('MultiplexSocket', function() {
   it('keeps channels in a table with no inherited properties', function() {

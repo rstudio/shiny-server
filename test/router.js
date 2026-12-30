@@ -15,7 +15,7 @@ var assert = require('assert');
 var fs = require('fs');
 var os = require('os');
 var path = require('path');
-var SingleAppRouter = require('../lib/router/router').SingleAppRouter;
+var SingleAppRouter = require('../dist/router/router').SingleAppRouter;
 
 describe('SingleAppRouter', function() {
   var dir;

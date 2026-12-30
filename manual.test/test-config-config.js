@@ -2,10 +2,10 @@ var assert = require('assert');
 var fs = require('fs');
 var path = require('path');
 var util = require('util');
-var config = require('../lib/config/config');
-var schema = require('../lib/config/schema');
-var config_router = require('../lib/router/config-router');
-var paths = require('../lib/core/paths');
+var config = require('../dist/config/config');
+var schema = require('../dist/config/schema');
+var config_router = require('../dist/router/config-router');
+var paths = require('../dist/core/paths');
 
 var schemaPath = paths.projectFile('config/shiny-server-rules.config');
 

@@ -27,8 +27,8 @@ var rewire = require('rewire');
  * without root. test/read-as-user-root.js covers the kernel check itself.
  */
 exports.ownerOnlyReadAsUser = function() {
-  var mod = rewire('../../lib/core/read-as-user');
-  var posix = Object.assign({}, require('../../lib/core/posix'));
+  var mod = rewire('../../dist/core/read-as-user');
+  var posix = Object.assign({}, require('../../dist/core/posix'));
   delete posix.openAsUser;
   mod.__set__('posix', posix);
   if (mod.kernelCheckAvailable())

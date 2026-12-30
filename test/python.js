@@ -16,7 +16,7 @@ var os = require('os');
 var path = require('path');
 var should = require('should');
 
-var python = require('../lib/core/python.js');
+var python = require('../dist/core/python.js');
 
 // Build a throwaway directory shaped like a venv (or not, per `withBin`).
 function makeVenv(withBin) {

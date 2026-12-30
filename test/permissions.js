@@ -20,7 +20,7 @@ describe('permissions', function() {
     var permissions;
 
     beforeEach(function() {
-      permissions = rewire('../lib/core/permissions');
+      permissions = rewire('../dist/core/permissions');
       permissions.__set__('userDb', {
         getCurrentUser: function() {
           throw new Error('ENOENT: no such file or directory, uv_os_get_passwd');

@@ -34,7 +34,7 @@ def server(tmp_path_factory):
     )
 
     installed = os.environ.get("SHINY_SERVER")
-    command = [installed] if installed else ["node", str(ROOT / "lib/main.js")]
+    command = [installed] if installed else ["node", str(ROOT / "dist/main.js")]
     log = tmp / "server.log"
     with log.open("w") as out:
         process = subprocess.Popen(

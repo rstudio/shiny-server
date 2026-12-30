@@ -42,7 +42,7 @@ describe('the native part (Linux)', function() {
   });
 
   it('reads a symlink that is open, and reports errors like fs does', function() {
-    const { readlinkFd } = require('../lib/core/posix');
+    const { readlinkFd } = require('../dist/core/posix');
     const link = path.join(dir, 'link');
     fs.symlinkSync('/some/où', link);
     const fd = fs.openSync(link, O_PATH | fs.constants.O_NOFOLLOW);
@@ -62,7 +62,7 @@ describe('the native part (Linux)', function() {
     let compiled;
 
     beforeEach(function() {
-      for (const name of ['lib/core/posix.js', 'lib/native', 'src', 'tools/compile-native.js'])
+      for (const name of ['dist/core/posix.js', 'lib/native', 'src', 'tools/compile-native.js'])
         fs.cpSync(path.join(project, name), path.join(dir, name), {recursive: true});
       fs.symlinkSync(path.join(project, 'node_modules'), path.join(dir, 'node_modules'));
       compiled = path.join(dir, 'lib/native/posix-compiled-here.node');
@@ -77,7 +77,7 @@ describe('the native part (Linux)', function() {
 
     function load() {
       return child_process.spawnSync(process.execPath,
-        ['-p', 'typeof require(process.argv[1]).openAsUser', path.join(dir, 'lib/core/posix.js')],
+        ['-p', 'typeof require(process.argv[1]).openAsUser', path.join(dir, 'dist/core/posix.js')],
         {encoding: 'utf8'});
     }
 

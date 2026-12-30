@@ -27,8 +27,8 @@ var WebSocket = require('faye-websocket');
 var testServer = require('../support/server');
 var testConfig = require('../support/config');
 var sockjsClient = require('../support/sockjs-client');
-var errorcode = require('../../lib/proxy/errorcode');
-var DirectoryRouter = require('../../lib/router/directory-router');
+var errorcode = require('../../dist/proxy/errorcode');
+var DirectoryRouter = require('../../dist/router/directory-router');
 var Q = require('q');
 var sinon = require('sinon');
 

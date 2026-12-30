@@ -18,9 +18,9 @@
 // schema to a config, and the schema language's own validation.
 
 var assert = require('assert');
-var config = require('../lib/config/config');
-var schema = require('../lib/config/schema');
-var paths = require('../lib/core/paths');
+var config = require('../dist/config/config');
+var schema = require('../dist/config/schema');
+var paths = require('../dist/core/paths');
 
 /**
  * Applies `schemaText` to `configText` and returns the validated root.

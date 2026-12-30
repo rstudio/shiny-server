@@ -8,9 +8,8 @@ description: How Shiny Server launches an app worker process (lib/worker/app-wor
 `lib/worker/app-worker.ts` is the module that actually turns an `AppSpec` into a
 running R or Python process. Everything above it (routers, scheduler, proxy) is
 bookkeeping; this is where privilege dropping, process spawning, and log capture
-happen. It is one of the few TypeScript files in the tree, and
-`lib/worker/app-worker.js` next to it is its **compiled output, checked into
-git** — see "The TypeScript story" below.
+happen. It is TypeScript, compiled to
+`dist/worker/app-worker.js` — see "The TypeScript story" below.
 
 The only public entry point is `launchWorker_p(appSpec, pw, endpoint,
 logFilePath, workerId)` (`lib/worker/app-worker.ts:117`). Its sole caller is
@@ -373,13 +372,9 @@ never auto-deleted.
 
 ## The TypeScript story
 
-`tsconfig.json` is `strict` with `include: ["lib/**/*.ts"]` and no `outDir`, so
-`npm run build` (`tsc`) emits `.js` **next to** each `.ts`. Those emitted files
-are committed (`.gitignore` does not exclude them) and are what actually runs —
-`lib/scheduler/scheduler.js:28` requires `../worker/app-worker`, resolving to the
-`.js`. **Editing `app-worker.ts` without running `npm run build` changes
-nothing at runtime and nothing in the tests**, since `test/app-worker.js` rewires
-the compiled `.js` too (`test/app-worker.js:11`).
+`npm run build` (`tsc`) compiles `lib/` to `dist/`, which is what runs and what
+the tests load. **Editing `app-worker.ts` without running `npm run build` changes
+nothing at runtime**; `npm test` builds first, a bare `npx mocha` does not.
 
 Typing escape hatches to be aware of:
 

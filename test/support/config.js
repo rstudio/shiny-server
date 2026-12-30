@@ -22,8 +22,8 @@
 var fs = require('fs');
 var os = require('os');
 var path = require('path');
-var paths = require('../../lib/core/paths');
-var permissions = require('../../lib/core/permissions');
+var paths = require('../../dist/core/paths');
+var permissions = require('../../dist/core/permissions');
 
 // The user this process is running as. Suitable for `run_as`, because
 // permissions.canRunAs() always accepts it.

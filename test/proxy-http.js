@@ -18,9 +18,9 @@
 
 var assert = require('assert');
 var Q = require('q');
-var proxy_http = require('../lib/proxy/http');
-var OutOfCapacityError = require('../lib/core/errors').OutOfCapacity;
-var AppSpec = require('../lib/worker/app-spec').AppSpec;
+var proxy_http = require('../dist/proxy/http');
+var OutOfCapacityError = require('../dist/core/errors').OutOfCapacity;
+var AppSpec = require('../dist/worker/app-spec').AppSpec;
 
 describe('ShinyProxy.httpListener', function() {
 

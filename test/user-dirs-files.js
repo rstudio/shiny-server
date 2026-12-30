@@ -22,8 +22,8 @@ var fs = require('fs');
 var path = require('path');
 var rewire = require('rewire');
 var sinon = require('sinon');
-var { AppSpec } = require('../lib/worker/app-spec');
-var SimpleEventBus = require('../lib/events/simple-event-bus');
+var { AppSpec } = require('../dist/worker/app-spec');
+var SimpleEventBus = require('../dist/events/simple-event-bus');
 var support = require('./support/read-as-user');
 
 describe('Files in a user\'s home directory', function() {
@@ -58,8 +58,8 @@ describe('Files in a user\'s home directory', function() {
 
   describe('UserDirsRouter', function() {
     function makeRouter(settings, readAs, dirIndex) {
-      var UserDirsRouter = rewire('../lib/router/user-dirs-router');
-      var realUserDb = require('../lib/core/user-db');
+      var UserDirsRouter = rewire('../dist/router/user-dirs-router');
+      var realUserDb = require('../dist/core/user-db');
       // The real user, but with the fixture as their home directory.
       UserDirsRouter.__set__('userDb', Object.assign({}, realUserDb, {
         lookupUser_p: function(name) {
@@ -69,7 +69,7 @@ describe('Files in a user\'s home directory', function() {
         }
       }));
       // Read files with the owner-only check: the kernel check needs root.
-      var DirectoryRouter = rewire('../lib/router/directory-router');
+      var DirectoryRouter = rewire('../dist/router/directory-router');
       DirectoryRouter.__set__('readAsUser', readAs || ownerOnly);
       UserDirsRouter.__set__('DirectoryRouter', DirectoryRouter);
       return new UserDirsRouter('/users', [], settings, [':HOME_USER:'],
@@ -88,7 +88,7 @@ describe('Files in a user\'s home directory', function() {
       var getGroupIds;
 
       before(function() {
-        getGroupIds = sinon.stub(require('../lib/core/user-db'), 'getGroupIds_p')
+        getGroupIds = sinon.stub(require('../dist/core/user-db'), 'getGroupIds_p')
           .rejects(new Error('directory server unreachable'));
         var failingLookup = support.ownerOnlyReadAsUser();
         return support.startRouterServer_p(makeRouter({}, failingLookup))
@@ -209,7 +209,7 @@ describe('Files in a user\'s home directory', function() {
 
   describe('a local .shiny_app.conf', function() {
     function readConfig_p(appName) {
-      var appConfigModule = rewire('../lib/config/app-config');
+      var appConfigModule = rewire('../dist/config/app-config');
       appConfigModule.__set__('readAsUser', ownerOnly);
       var appConfig = new appConfigModule.AppConfig(new SimpleEventBus());
       var appSpec = new AppSpec(path.join(home, 'ShinyApps', appName),
@@ -240,7 +240,7 @@ describe('Files in a user\'s home directory', function() {
 
   describe('the error pages\' log tail', function() {
     function tail_p(logName) {
-      var fsutil = rewire('../lib/core/fsutil');
+      var fsutil = rewire('../dist/core/fsutil');
       fsutil.__set__('readAsUser', ownerOnly);
       return fsutil.safeTail_p(path.join(home, 'ShinyApps', 'log', logName),
         8192, username);

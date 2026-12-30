@@ -19,12 +19,12 @@ var fs = require('fs');
 var rewire = require("rewire");
 var Q = require('q');
 var sinon = require('sinon');
-var paths = require('../lib/core/paths');
-var userDb = require('../lib/core/user-db');
+var paths = require('../dist/core/paths');
+var userDb = require('../dist/core/user-db');
 var support = require('./support/read-as-user');
 var testConfig = require('./support/config');
 
-var config_router = rewire('../lib/router/config-router');
+var config_router = rewire('../dist/router/config-router');
 
 // Don't check if permissions are valid, as this would require us to
 // run the tests as root

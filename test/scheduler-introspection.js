@@ -26,10 +26,10 @@ var assert = require('assert');
 var Q = require('q');
 var sinon = require('sinon');
 var rewire = require('rewire');
-var { AppSpec } = require('../lib/worker/app-spec.js');
-var SimpleEventBus = require('../lib/events/simple-event-bus');
+var { AppSpec } = require('../dist/worker/app-spec.js');
+var SimpleEventBus = require('../dist/events/simple-event-bus');
 
-var Scheduler = rewire('../lib/scheduler/scheduler.js');
+var Scheduler = rewire('../dist/scheduler/scheduler.js');
 
 var appSpec = new AppSpec('/var/shiny-www/01_hello/', 'jeff', '', '/tmp', {});
 

@@ -19,7 +19,7 @@ var WebSocket = require('faye-websocket');
 var testServer = require('../support/server');
 var testConfig = require('../support/config');
 var sockjsClient = require('../support/sockjs-client');
-var errorcode = require('../../lib/proxy/errorcode');
+var errorcode = require('../../dist/proxy/errorcode');
 
 describe('reconnect_timeout', function() {
   this.timeout(10000);

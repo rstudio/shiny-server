@@ -7,4 +7,4 @@
 self=`readlink -f "$0"` || exit 1
 root="${self%/bin/*}"
 
-exec "$root/ext/node/bin/shiny-server" "$root/lib/main.js" "$@"
+exec "$root/ext/node/bin/shiny-server" "$root/dist/main.js" "$@"

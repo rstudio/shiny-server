@@ -34,6 +34,7 @@ add_subdirectory(external/pandoc)
 install(DIRECTORY assets
                   samples                  
                   config
+                  dist
                   ext
                   lib
                   manual.test

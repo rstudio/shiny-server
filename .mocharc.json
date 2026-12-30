@@ -1,5 +1,5 @@
 {
-  "require": ["should", "./lib/core/log", "./lib/core/qutil"],
+  "require": ["should", "./dist/core/log", "./dist/core/qutil"],
   "reporter": "./test/support/quiet-reporter.js",
   "timeout": 20000
 }

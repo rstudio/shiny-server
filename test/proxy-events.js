@@ -16,7 +16,7 @@ const child_process = require("child_process");
 const bash = require("bash");
 const _ = require("underscore");
 
-const proxy_http = require("../lib/proxy/http");
+const proxy_http = require("../dist/proxy/http");
 
 describe("http-proxy", () => {
 

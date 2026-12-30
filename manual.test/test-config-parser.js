@@ -1,6 +1,6 @@
 var util = require('util');
-var config_lexer = require('../lib/config/lexer');
-var config_parser = require('../lib/config/parser');
+var config_lexer = require('../dist/config/lexer');
+var config_parser = require('../dist/config/parser');
 
 var TT = config_lexer.TT;
 var ConfigParser = config_parser.ConfigParser;

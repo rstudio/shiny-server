@@ -12,7 +12,7 @@
  */
 
 var assert = require('assert');
-var sockjsToken = require('../lib/proxy/sockjs-token');
+var sockjsToken = require('../dist/proxy/sockjs-token');
 var pathParams = require('shiny-server-client/common/path-params');
 
 // The directory a token is issued for, as the middleware derives it from

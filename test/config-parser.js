@@ -18,7 +18,7 @@
 // eyeball; these are actual assertions.
 
 var assert = require('assert');
-var config = require('../lib/config/config');
+var config = require('../dist/config/config');
 
 /**
  * Reduces a ConfigNode tree to plain data, for easy structural assertions.

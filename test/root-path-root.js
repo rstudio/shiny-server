@@ -24,8 +24,8 @@ const http = require('http');
 const path = require('path');
 const rewire = require('rewire');
 const sinon = require('sinon');
-const { AppSpec } = require('../lib/worker/app-spec');
-const serverInit = require('../lib/server-init');
+const { AppSpec } = require('../dist/worker/app-spec');
+const serverInit = require('../dist/server-init');
 const support = require('./support/read-as-user');
 
 describe('paths that go through an app-writable folder (Linux, as root)', function() {
@@ -38,7 +38,7 @@ describe('paths that go through an app-writable folder (Linux, as root)', functi
   });
 
   beforeEach(function() {
-    rootPath = rewire('../lib/core/root-path');
+    rootPath = rewire('../dist/core/root-path');
     dir = support.makeFixture(function(d) {
       fs.chmodSync(d, 0o755);
     });
@@ -192,7 +192,7 @@ describe('paths that go through an app-writable folder (Linux, as root)', functi
         '--clear-groups', process.execPath, '-e', `
           require(process.argv[1]).openForAppend(process.argv[2]).then(
             fd => fs.writeSync(fd, 'logged'), err => console.log(err.message));`,
-        require.resolve('../lib/core/root-path'), file],
+        require.resolve('../dist/core/root-path'), file],
         {encoding: 'utf8', cwd: '/'}).stdout;
     }
 
@@ -247,7 +247,7 @@ describe('paths that go through an app-writable folder (Linux, as root)', functi
     });
 
     async function createLog() {
-      const appWorker = rewire('../lib/worker/app-worker');
+      const appWorker = rewire('../dist/worker/app-worker');
       appWorker.__set__('root_path_1', rootPath);
       const spec = new AppSpec('/srv/app', 'daemon', '/', logDir, {
         logAsUser: false,
@@ -323,7 +323,7 @@ describe('paths that go through an app-writable folder (Linux, as root)', functi
     });
 
     function createBookmarks() {
-      const appWorker = rewire('../lib/worker/app-worker');
+      const appWorker = rewire('../dist/worker/app-worker');
       appWorker.__set__('root_path_1', rootPath);
       return appWorker.__get__('createBookmarkStateDirectory')(bookmarks, 'daemon', app);
     }

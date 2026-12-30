@@ -141,8 +141,8 @@ describe('read-as-user, owner-only fallback', function() {
 });
 
 describe('read-as-user, kernel check without root (Linux)', function() {
-  var posix = require('../lib/core/posix');
-  var readAsUser = require('../lib/core/read-as-user');
+  var posix = require('../dist/core/posix');
+  var readAsUser = require('../dist/core/read-as-user');
   var dir;
 
   before(function() {

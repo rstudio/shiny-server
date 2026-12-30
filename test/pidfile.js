@@ -17,7 +17,7 @@ var fs = require('fs');
 var os = require('os');
 var path = require('path');
 var rewire = require('rewire');
-var pidfile = require('../lib/core/pidfile');
+var pidfile = require('../dist/core/pidfile');
 var config = require('./support/config');
 
 describe('pidfile', function() {
@@ -186,7 +186,7 @@ describe('pidfile', function() {
   describe('when the pidfile is deleted while it is being locked', function() {
     // Runs `before` after acquire() opens the file, before the helper locks it.
     function withRace(before) {
-      var racing = rewire('../lib/core/pidfile');
+      var racing = rewire('../dist/core/pidfile');
       racing.__set__('child_process', {
         spawnSync: function() {
           before();
@@ -203,7 +203,7 @@ describe('pidfile', function() {
       try {
         assert.deepStrictEqual(second.acquire(target), {ok: true});
         assert.strictEqual(fs.readFileSync(target, 'ascii'), String(process.pid));
-        var third = rewire('../lib/core/pidfile').acquire(target);
+        var third = rewire('../dist/core/pidfile').acquire(target);
         assert.strictEqual(third.reason, pidfile.LOCKED);
       } finally {
         second.release(target);
@@ -221,7 +221,7 @@ describe('pidfile', function() {
     // A rewired copy per test, so stubbed spawnSync/resolveLockHelper never
     // leak into the behavioral tests above.
     function rewiredPidfile(spawnSyncResult) {
-      var pf = rewire('../lib/core/pidfile');
+      var pf = rewire('../dist/core/pidfile');
       pf.__set__('child_process', {
         spawnSync: function() { return spawnSyncResult; }
       });
@@ -230,7 +230,7 @@ describe('pidfile', function() {
 
     it('reports a missing helper as a specific error, not "another instance"',
       function() {
-        var pf = rewire('../lib/core/pidfile');
+        var pf = rewire('../dist/core/pidfile');
         pf.__set__('fs', {existsSync: function() { return false; }});
         assert.throws(function() {
           pf.__get__('resolveLockHelper')();
@@ -357,7 +357,7 @@ describe('pidfile', function() {
 
     function startServer(conf) {
       server = child_process.spawn(process.execPath,
-        [path.join(__dirname, '..', 'lib', 'main.js'),
+        [path.join(__dirname, '..', 'dist', 'main.js'),
           '--pidfile=' + target, conf.path],
         {stdio: ['ignore', 'pipe', 'pipe']});
       // Drain so a full pipe can never block the child.
@@ -384,7 +384,7 @@ describe('pidfile', function() {
 
         // 2. Second process exits with the "another instance" message.
         var second = child_process.spawnSync(process.execPath,
-          [path.join(__dirname, '..', 'lib', 'main.js'),
+          [path.join(__dirname, '..', 'dist', 'main.js'),
             '--pidfile=' + target, conf.path],
           {encoding: 'utf8', timeout: 15000});
         assert.strictEqual(second.status, 1,
@@ -418,7 +418,7 @@ describe('pidfile', function() {
 });
 
 function pidfilePath() {
-  return path.join(__dirname, '..', 'lib', 'core', 'pidfile.js');
+  return path.join(__dirname, '..', 'dist', 'core', 'pidfile.js');
 }
 
 /**
