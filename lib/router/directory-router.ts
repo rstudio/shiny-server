@@ -1,5 +1,5 @@
 /*
- * directory-router.js
+ * directory-router.ts
  *
  * Copyright (C) 2009-13 by RStudio, Inc.
  *
@@ -10,20 +10,18 @@
  * AGPL (http://www.gnu.org/licenses/agpl-3.0.txt) for more details.
  *
  */
-var fs = require('fs');
-var path = require('path');
-var send = require('send');
-var url_util = require('../core/url-util');
-var util = require('util');
-var Q = require('q');
-var regexp_quote = require('../core/re-quote');
-var _ = require('underscore');
-var qutil = require('../core/qutil');
-var render = require('../core/render');
-var { AppSpec } = require('../worker/app-spec');
-var configRouterUtil = require('../router/config-router-util');
-var appConfig = require('../config/app-config');
-var readAsUser = require('../core/read-as-user');
+import fs = require('fs');
+import path = require('path');
+import send = require('send');
+import url_util = require('../core/url-util');
+import Q = require('q');
+import regexp_quote = require('../core/re-quote');
+import _ = require('underscore');
+import qutil = require('../core/qutil');
+import render = require('../core/render');
+import { AppSpec } from '../worker/app-spec';
+import readAsUser = require('../core/read-as-user');
+import type { Request, Response } from '../types';
 
 // Serve .R files as text/R rather than letting the browser download them.
 // send 1.x dropped its own `mime` re-export and delegates to the mime-types
@@ -37,7 +35,6 @@ require('mime-types').types['r'] = 'text/R';
 var APP_FILES = ['server.R', 'server.r', 'app.R', 'app.r', 'app.py',
   'index.Rmd', 'index.qmd', 'index.html', 'index.htm'];
 
-module.exports = DirectoryRouter;
 /**
  * @param {String} root The root directory from which to serve content/apps
  * @param {String} runas The username of the user we should impersonate when
@@ -52,29 +49,38 @@ module.exports = DirectoryRouter;
  *   name could read. See lib/core/read-as-user.ts. In a home directory this is
  *   its user; in a site_dir, see permissions.readFilesAs.
  */
-function DirectoryRouter(root, runas, dirIndex, prefix, logdir, settings, 
-    blacklist, readFilesAs) {
-  prefix = prefix.replace(/\/$/m, ''); // strip trailing slash, if any
-  this.$root = root;
-  this.$runas = runas;
-  this.$dirIndex = dirIndex;
-  this.$logdir = logdir;
-  this.$settings = settings;
-  this.$blacklist = blacklist;
-  this.$readFilesAs = readFilesAs || null;
+class DirectoryRouter {
+  $root: string;
+  $runas: any;
+  $dirIndex: boolean;
+  $logdir: string;
+  $settings: any;
+  $blacklist: RegExp | null;
+  $readFilesAs: string | null;
+  $rePath: RegExp;
 
-  // ?= used for 0-width positive lookahead. So match any string starting with
-  // the prefix followed by a / or one that ends after the prefix.
-  this.$rePath = new RegExp('^' + regexp_quote(prefix) + '(?=/|$)');
-}
+  constructor(root: string, runas: any, dirIndex: boolean, prefix: string, logdir: string, settings: any, 
+    blacklist?: RegExp | null, readFilesAs?: string | null) {
+    prefix = prefix.replace(/\/$/m, ''); // strip trailing slash, if any
+    this.$root = root;
+    this.$runas = runas;
+    this.$dirIndex = dirIndex;
+    this.$logdir = logdir;
+    this.$settings = settings;
+    this.$blacklist = blacklist || null;
+    this.$readFilesAs = readFilesAs || null;
 
-(function() {
-  this.getAppSpec_p = function(req, res) {
+    // ?= used for 0-width positive lookahead. So match any string starting with
+    // the prefix followed by a / or one that ends after the prefix.
+    this.$rePath = new RegExp('^' + regexp_quote(prefix) + '(?=/|$)');
+  }
+
+  getAppSpec_p(req: Request, res?: Response): Q.Promise<any> {
     var self = this;
 
     var reqUrl = url_util.parseRequestUrl(req.url);
 
-    var pathname = reqUrl.pathname;
+    var pathname = reqUrl.pathname!;
     var m = this.$rePath.exec(pathname);
     if (!m)
       return Q.resolve(null);
@@ -87,7 +93,7 @@ function DirectoryRouter(root, runas, dirIndex, prefix, logdir, settings,
     if (/\/\./.test(url_util.decodePath(pathname)) ||
         (this.$blacklist &&
           this.$blacklist.exec(path.normalize(url_util.decodePath(suffix))))) {
-      // A SockJS connection arrives with no `res` (see sockjs.js), and
+      // A SockJS connection arrives with no `res` (see sockjs.ts), and
       // writing a 403 to it would throw and take the whole server down.
       // Refuse it the way any unroutable SockJS URL is refused.
       if (!res)
@@ -104,20 +110,20 @@ function DirectoryRouter(root, runas, dirIndex, prefix, logdir, settings,
       return Q.resolve(null);
     }
 
-    var appDir;
+    var appDir: string;
     return this.$findShinyDir_p(candidates)
-    .then(function(subpath) {
+    .then(function(subpath: any) {
       if (!subpath || !subpath.res)
         return subpath;
       appDir = path.join(self.$root, subpath.res.path);
       return self.$mayRevealApp_p(appDir, subpath.res.path)
       .then(function(allowed) { return allowed ? subpath : {isHidden: true}; });
     })
-    .fail(function(err) {
+    .fail(function(err): any {
       logger.error('Error finding Shiny dir: ' + err.message);
       return {isHidden: true};
     })
-    .then(function(subpath) {
+    .then(function(subpath: any) {
       // There is, or may be, an app that we can't show. Don't serve static
       // files either: that would hand out its source.
       if (subpath && subpath.isHidden)
@@ -193,13 +199,13 @@ function DirectoryRouter(root, runas, dirIndex, prefix, logdir, settings,
         return self.$staticServe_p(req, res, reqUrl, suffix);
       }
     });
-  };
+  }
 
-  this.$staticServe_p = function(req, res, reqUrl, suffix) {
+  $staticServe_p(req: Request, res: Response, reqUrl: any, suffix: string) {
     var self = this;
-    var deferred = Q.defer();
+    var deferred = Q.defer<any>();
 
-    function onError(err) {
+    function onError(err: any) {
       if (err.status == 404)
         deferred.resolve(null);
       else
@@ -212,7 +218,7 @@ function DirectoryRouter(root, runas, dirIndex, prefix, logdir, settings,
 
     // Called when the URL requested is a directory. `dirPath` is the
     // filesystem path that send resolved the URL to.
-    function onDirectory(_res, dirPath) {
+    function onDirectory(this: any, _res: any, dirPath: string) {
       var this_SendStream = this;
       if (!self.$readFilesAs) {
         serveDirectory(this_SendStream);
@@ -240,7 +246,7 @@ function DirectoryRouter(root, runas, dirIndex, prefix, logdir, settings,
       });
     }
 
-    function serveDirectory(this_SendStream) {
+    function serveDirectory(this_SendStream: any) {
       if (!/\/$/.test(reqUrl.pathname)) {
         // No trailing slash? Redirect to add one
         res.writeHead(301, {
@@ -294,27 +300,27 @@ function DirectoryRouter(root, runas, dirIndex, prefix, logdir, settings,
     fileStream.pipe(res);
 
     return deferred.promise;
-  };
+  }
 
   // With $readFilesAs, makes `sendStream` serve only files the user could
   // read. Without it, does nothing.
-  this.$restrictToUser = function(sendStream) {
+  $restrictToUser(sendStream: any) {
     if (this.$readFilesAs)
       serveOnlyWhatUserCanRead(sendStream, this.$fileUser_p());
-  };
+  }
 
   // With $readFilesAs, resolves to its FileUser (lib/core/read-as-user).
   // The user and group lookup happens here, only once something is about to
-  // be read. user-db.js keeps the answer, but still: requests that read
+  // be read. user-db.ts keeps the answer, but still: requests that read
   // nothing, such as app pages and websockets, don't wait on it, except for an
   // app behind a symlink in a home directory ($mayRevealApp_p), or in a folder
   // that can't be listed. Where users come from LDAP, it is a network call.
-  this.$fileUser_p = function() {
-    var username = this.$readFilesAs;
-    return Q.fcall(function() {
+  $fileUser_p() {
+    var username = this.$readFilesAs!;
+    return Q.fcall<readAsUser.FileUser>(function(): any {
       return readAsUser.requireFileUser(username);
     });
-  };
+  }
 
   // Resolves to 'present' or 'absent' for the index.html at `indexPath`. With
   // $readFilesAs, the user opens it, and anything other than "not
@@ -325,9 +331,9 @@ function DirectoryRouter(root, runas, dirIndex, prefix, logdir, settings,
   // could have found that out themselves. (The owner-only fallback opens as
   // root, so there it still tells "missing" from "not yours"; it is for
   // development only.)
-  this.$indexHtmlState_p = function(indexPath) {
+  $indexHtmlState_p(indexPath: string): Q.Promise<string> {
     if (!this.$readFilesAs) {
-      var deferred = Q.defer();
+      var deferred = Q.defer<string>();
       fs.exists(indexPath, function(exists) {
         deferred.resolve(exists ? 'present' : 'absent');
       });
@@ -349,14 +355,14 @@ function DirectoryRouter(root, runas, dirIndex, prefix, logdir, settings,
         return 'refused';
       }
     );
-  };
+  }
 
-  this.$autoindex_p = function(req, res, apath, filter) {
+  $autoindex_p(req: Request, res: Response, apath: string, filter: RegExp | null) {
     var unescapedPath = url_util.decodePath(apath);
     var dirpath = path.normalize(path.join(this.$root, unescapedPath));
     var self = this;
 
-    function isListed(name) {
+    function isListed(name: string) {
       // reject hidden files
       if (/^\./.test(name))
         return false;
@@ -364,25 +370,25 @@ function DirectoryRouter(root, runas, dirIndex, prefix, logdir, settings,
     }
 
     return this.$listDirectory_p(dirpath, isListed)
-    .then(function(entries) {
+    .then(function(entries: any) {
       if (!entries) {
         // The user may not list this directory. Answer as if it didn't exist.
         return null;
       }
 
-      entries.sort(function (a, b) {
+      entries.sort(function (a: any, b: any) {
         return a.name.toLowerCase().localeCompare(b.name.toLowerCase());
       });
-      var files = [];
-      var dirs = [];
-      _.each(entries, function(entry) {
+      var files: any[] = [];
+      var dirs: any[] = [];
+      _.each(entries, function(entry: any) {
         if (entry.isDirectory) {
           dirs.push(entry.name);
         } else {
           files.push(entry.name);
         }
       });
-      function linkifyAll(names) {
+      function linkifyAll(names: string[]) {
         return _.map(names, function(name) {
           return {
             name: name,
@@ -404,22 +410,22 @@ function DirectoryRouter(root, runas, dirIndex, prefix, logdir, settings,
 
       return true;
     });
-  };
+  }
 
   // Resolves to the entries of `dirpath` whose names pass `isListed`, as
   // {name, isDirectory} objects. With $readFilesAs, resolves to null if
   // the user may not list it.
-  this.$listDirectory_p = function(dirpath, isListed) {
+  $listDirectory_p(dirpath: string, isListed: (name: string) => boolean): Q.Promise<any> {
     if (this.$readFilesAs) {
       // Entry types come from the directory listing itself, except that a
       // symlink is followed, as the user. One they can't follow is listed as a
       // file; following it as root would reveal what it points to.
       return this.$fileUser_p().then(function(user) {
         return readAsUser.listDirectoryAsUser(user, dirpath)
-        .then(function(dirents) {
+        .then(function(dirents): any {
           return qutil.map_p(_.filter(dirents, function(dirent) {
             return isListed(dirent.name);
-          }), function(dirent) {
+          }), function(dirent): any {
             if (!dirent.isSymbolicLink())
               return Q({name: dirent.name, isDirectory: dirent.isDirectory()});
             return Q(readAsUser.checkDirectoryAsUser(user,
@@ -435,7 +441,7 @@ function DirectoryRouter(root, runas, dirIndex, prefix, logdir, settings,
         });
       })
       .then(
-        _.compact,
+        _.compact as any,
         function(err) {
           logUserReadFailure(err, dirpath);
           return null;
@@ -443,10 +449,10 @@ function DirectoryRouter(root, runas, dirIndex, prefix, logdir, settings,
       );
     }
 
-    return Q.nfcall(fs.readdir, dirpath)
+    return Q.nfcall<string[]>(fs.readdir, dirpath)
     .then(function(names) {
-      return qutil.map_p(_.filter(names, isListed), function(name) {
-        return Q.nfcall(fs.stat, path.join(dirpath, name))
+      return qutil.map_p(_.filter(names, isListed), function(name): Q.Promise<any> {
+        return Q.nfcall<fs.Stats>(fs.stat, path.join(dirpath, name))
         .then(function(stat) {
           return {name: name, isDirectory: stat.isDirectory()};
         }, function(err) {
@@ -457,8 +463,8 @@ function DirectoryRouter(root, runas, dirIndex, prefix, logdir, settings,
         });
       });
     })
-    .then(_.compact);
-  };
+    .then(_.compact as any);
+  }
 
   // $findShinyDir_p looks for apps as root. In a user's home directory, a
   // symlink could lead it to a folder that the user can't enter, and the answer
@@ -470,7 +476,7 @@ function DirectoryRouter(root, runas, dirIndex, prefix, logdir, settings,
   // Without symlinks the folder is in the home directory itself, and there is
   // nothing to hide. That skips the user lookup, which most requests to apps
   // must not wait for (see $fileUser_p). `subpath` is `appDir` below $root.
-  this.$mayRevealApp_p = function(appDir, subpath) {
+  $mayRevealApp_p(appDir: string, subpath: string): Q.Promise<boolean> {
     if (!this.$settings.readFilesAs)
       return Q.resolve(true);
     var self = this;
@@ -479,7 +485,7 @@ function DirectoryRouter(root, runas, dirIndex, prefix, logdir, settings,
       fs.promises.realpath(path.dirname(this.$root)),
       fs.promises.realpath(appDir)
     ])
-    .spread(function(home, realAppDir) {
+    .spread<boolean>(function(home: string, realAppDir: string): any {
       if (realAppDir === path.join(home, path.basename(self.$root), subpath))
         return true;
       return self.$fileUser_p().then(function(user) {
@@ -492,10 +498,10 @@ function DirectoryRouter(root, runas, dirIndex, prefix, logdir, settings,
       logUserReadFailure(err, appDir);
       return false;
     });
-  };
+  }
 
   // @param candidates Return value from extractUnescapedDirs. Must not be null.
-  this.$findShinyDir_p = function(candidates) {
+  $findShinyDir_p(candidates: UrlDirectory[]): Q.Promise<any> {
     var self = this;
 
     if (!candidates || candidates.length == 0)
@@ -503,8 +509,8 @@ function DirectoryRouter(root, runas, dirIndex, prefix, logdir, settings,
 
     // Returns { exists: true|false, isApp: true|false, isRmd: true|false }
     // `nextName` is what follows the directory in the URL, if anything.
-    function isAppDir_p(dirPath, nextName) {
-      var deferred = Q.defer();
+    function isAppDir_p(dirPath: string, nextName?: string) {
+      var deferred = Q.defer<any>();
       fs.exists(dirPath, function(exists) {
         if (!exists)
           deferred.resolve({
@@ -515,8 +521,8 @@ function DirectoryRouter(root, runas, dirIndex, prefix, logdir, settings,
           });
         else {
           deferred.resolve(
-            Q.nfcall(fs.readdir, dirPath)
-            .fail(function(err) {
+            Q.nfcall<string[]>(fs.readdir, dirPath)
+            .fail(function(err): any {
               if (err.code !== 'EACCES' && err.code !== 'EPERM')
                 throw err;
               // We may not list it, but files in it can still be found by name.
@@ -539,13 +545,13 @@ function DirectoryRouter(root, runas, dirIndex, prefix, logdir, settings,
                 });
                 var indexRmd = _.find(entries, function(entry) {
                   if (/^index\.[rq]md$/i.test(entry)){
-                    return entry;
+                    return true;
                   }
                   return false;
                 });
                 var indexHtm = _.find(entries, function(entry) {
                   if (/index\.htm(l)?$/i.test(entry)){
-                    return entry;
+                    return true;
                   }
                   return false;
                 });
@@ -593,8 +599,8 @@ function DirectoryRouter(root, runas, dirIndex, prefix, logdir, settings,
           else if (!testDirResult.isApp && !testDirResult.isRmd && !testDirResult.isPyApp)
             return {res: null}; // continue loop
           else{
-            var type;
-            var indexHtml = false;
+            var type: string | undefined;
+            var indexHtml: string | false = false;
 
             if (testDirResult.isApp){
               type = 'shiny';
@@ -619,21 +625,21 @@ function DirectoryRouter(root, runas, dirIndex, prefix, logdir, settings,
           }
         });
       },
-      function(result) {
+      function(result: any) {
         return (result.res !== null);
       },
       null
     );
-  };
+  }
 
   // Resolves to those of `names` that exist in `dirPath`. With $readFilesAs,
   // the user looks, as root may not be allowed to (NFS with root_squash).
-  this.$findNames_p = function(dirPath, names) {
+  $findNames_p(dirPath: string, names: string[]): Q.Promise<string[]> {
     var asUser = this.$readFilesAs && readAsUser.kernelCheckAvailable();
-    return (asUser ? this.$fileUser_p() : Q(null)).then(function(user) {
-      return qutil.map_p(names, function(name) {
+    return (asUser ? this.$fileUser_p() : Q<any>(null)).then(function(user: readAsUser.FileUser | null) {
+      return qutil.map_p(names, function(name): Q.Promise<string | null> {
         var filePath = path.join(dirPath, name);
-        return Q(user ? readAsUser.statAsUser(user, filePath) :
+        return Q<any>(user ? readAsUser.statAsUser(user, filePath) :
           fs.promises.stat(filePath))
         .then(function() {
           return name;
@@ -644,9 +650,9 @@ function DirectoryRouter(root, runas, dirIndex, prefix, logdir, settings,
         });
       });
     })
-    .then(_.compact);
-  };
-}).call(DirectoryRouter.prototype);
+    .then(_.compact as any);
+  }
+}
 
 /**
  * Makes `sendStream` (a SendStream from the `send` package) serve a file
@@ -672,18 +678,18 @@ function DirectoryRouter(root, runas, dirIndex, prefix, logdir, settings,
  * send() and stream() are private methods of `send`. If an upgrade changes
  * them, test/directory-router-user.js fails.
  */
-function serveOnlyWhatUserCanRead(sendStream, user_p) {
+function serveOnlyWhatUserCanRead(sendStream: any, user_p: Q.Promise<readAsUser.FileUser>) {
   var originalSend = sendStream.send;
   var originalStream = sendStream.stream;
 
-  sendStream.send = function(filePath, rootStat) {
+  sendStream.send = function(filePath: string, rootStat: any) {
     user_p.then(function(user) {
       return readAsUser.openFileAsUser(user, filePath);
     }).then(
       function(opened) {
         sendFromDescriptor(opened);
       },
-      function(err) {
+      function(err: any) {
         logUserReadFailure(err, filePath);
         sendStream.error(404);
       }
@@ -693,11 +699,11 @@ function serveOnlyWhatUserCanRead(sendStream, user_p) {
       sendStream.error(500, err);
     });
 
-    function sendFromDescriptor(opened) {
+    function sendFromDescriptor(opened: readAsUser.OpenedFile) {
       // Until stream() is called, the descriptor is ours to close.
       var streamOwnsDescriptor = false;
 
-      sendStream.stream = function(streamPath, options) {
+      sendStream.stream = function(this: any, streamPath: string, options: any) {
         streamOwnsDescriptor = true;
         // With `fd` set, fs.createReadStream reads from the descriptor and
         // ignores the path. autoClose makes the stream close the descriptor
@@ -738,7 +744,7 @@ var NOT_THERE_OR_NOT_ALLOWED = [
  * the user and group lookup failed. Those are logged as errors, because
  * otherwise every file quietly becomes a 404.
  */
-function logUserReadFailure(err, targetPath) {
+function logUserReadFailure(err: any, targetPath: string) {
   if (_.contains(NOT_THERE_OR_NOT_ALLOWED, err.code)) {
     logger.debug(err.message);
     return;
@@ -747,11 +753,17 @@ function logUserReadFailure(err, targetPath) {
     (err.code || 'no code') + '), so answered 404: ' + err.message);
 }
 
-function closeQuietly(fd) {
+function closeQuietly(fd: number) {
   fs.close(fd, function(err) {
     if (err)
       logger.warn('Failed to close descriptor ' + fd + ': ' + err.message);
   });
+}
+
+/** A directory in a URL, as extractUnescapedDirs finds it. */
+interface UrlDirectory {
+  path: string;
+  rawPath: string;
 }
 
 /**
@@ -768,7 +780,7 @@ function closeQuietly(fd) {
  * returned, indicating that the given path could not be safely mapped to
  * a path.
  */
-function extractUnescapedDirs(p) {
+function extractUnescapedDirs(p: string): UrlDirectory[] | null {
   if (p.length < 1) {
     return null;
   }
@@ -780,7 +792,7 @@ function extractUnescapedDirs(p) {
   var m;
 
   var pathAccum = '';
-  var pathElements = [];
+  var pathElements: UrlDirectory[] = [];
 
   // It's always possible that the root is an app dir; the regex won't
   // catch that so we add it explicitly
@@ -819,3 +831,5 @@ function extractUnescapedDirs(p) {
   }
   return pathElements;
 }
+
+export = DirectoryRouter;

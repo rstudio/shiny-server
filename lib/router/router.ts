@@ -1,5 +1,5 @@
 /*
- * router.js
+ * router.ts
  *
  * Copyright (C) 2009-13 by RStudio, Inc.
  *
@@ -10,37 +10,33 @@
  * AGPL (http://www.gnu.org/licenses/agpl-3.0.txt) for more details.
  *
  */
-var assert = require('assert');
-var fs = require('fs');
-var path = require('path');
-var url_util = require('../core/url-util');
-var util = require('util');
-var Q = require('q');
-var _ = require('underscore');
-var fsutil = require('../core/fsutil');
-var readAsUser = require('../core/read-as-user');
-var qutil = require('../core/qutil');
-var appConfig = require('../config/app-config');
-var configRouterUtil = require('../router/config-router-util');
-var { AppSpec } = require('../worker/app-spec');
-var regexp_quote = require('../core/re-quote');
-var render = require('../core/render');
+import assert = require('assert');
+import fs = require('fs');
+import path = require('path');
+import url_util = require('../core/url-util');
+import Q = require('q');
+import _ = require('underscore');
+import fsutil = require('../core/fsutil');
+import readAsUser = require('../core/read-as-user');
+import qutil = require('../core/qutil');
+import { AppSpec } from '../worker/app-spec';
+import regexp_quote = require('../core/re-quote');
+import render = require('../core/render');
+import type { Request, Response, Router } from '../types';
 
-exports.NullRouter = NullRouter;
-function NullRouter() {
-}
-(function() {
-  this.getAppSpec_p = function(req, res) {
+export class NullRouter {
+  getAppSpec_p(req: Request, res?: Response) {
     return Q.resolve(null);
-  };
-}).call(NullRouter.prototype);
-
-exports.DummyRouter = DummyRouter;
-function DummyRouter(appDir, runAs) {
-  this.appSpec = new AppSpec(appDir, runAs, '', null, {});
+  }
 }
 
-(function() {
+export class DummyRouter {
+  appSpec: AppSpec;
+
+  constructor(appDir: string, runAs: string) {
+    this.appSpec = new AppSpec(appDir, runAs, '', null as any, {} as any);
+  }
+
   /**
    * Possible input values:
    * - In the case of normal HTTP request, req is a ServerRequest and res is a
@@ -56,42 +52,46 @@ function DummyRouter(appDir, runAs) {
    * - Falsy values means this router doesn't know how to handle this
    *   particular request
    */
-  this.getAppSpec_p = function(req, res) {
+  getAppSpec_p(req: Request, res?: Response) {
     return Q.resolve(this.appSpec);
-  };
-}).call(DummyRouter.prototype);
+  }
+}
 
 
-exports.IndirectRouter = IndirectRouter;
 /**
  * A router that wraps another router, where the latter can be replaced at any
  * time.
  */
-function IndirectRouter(router) {
-  this.$router = router;
-}
-(function() {
-  this.getAppSpec_p = function(req, res) {
-    return this.$router.getAppSpec_p.apply(this.$router, arguments);
-  };
-  this.setRouter = function(router) {
+export class IndirectRouter {
+  $router: Router;
+
+  constructor(router: Router) {
     this.$router = router;
-  };
-}).call(IndirectRouter.prototype);
+  }
+
+  getAppSpec_p(req: Request, res?: Response) {
+    return this.$router.getAppSpec_p(req, res);
+  }
+  setRouter(router: Router) {
+    this.$router = router;
+  }
+}
 
 
 // Router that annotates the AppSpec with $APPDIR/restart.txt timestamp,
 // if the file exists. This makes it possible for app developers and
 // admins to use "touch restart.txt" to force an app to start a fresh
 // instance on subsequent loads.
-exports.RestartRouter = RestartRouter;
-function RestartRouter(router) {
-  this.$router = router;
-}
-(function() {
-  this.getAppSpec_p = function(req, res) {
-    return this.$router.getAppSpec_p.apply(this.$router, arguments)
-    .then(function(appSpec) {
+export class RestartRouter {
+  $router: Router;
+
+  constructor(router: Router) {
+    this.$router = router;
+  }
+
+  getAppSpec_p(req: Request, res?: Response) {
+    return this.$router.getAppSpec_p(req, res)
+    .then(function(appSpec: AppSpec) {
       if (appSpec && typeof(appSpec) === 'object') {
         var restartPath = path.join(appSpec.appDir, 'restart.txt');
         return fsutil.safeStat_p(restartPath)
@@ -110,18 +110,17 @@ function RestartRouter(router) {
         return appSpec;
       }
     });
-  };
-}).call(RestartRouter.prototype);
+  }
+}
 
 
-exports.getFirstAppSpec_p = getFirstAppSpec_p;
-function getFirstAppSpec_p(routers, req, res) {
+export function getFirstAppSpec_p(routers: Router[], req: Request, res?: Response) {
   return qutil.forEachPromise_p(
     routers,
-    function(router) {
+    function(router: Router) {
       return router.getAppSpec_p(req, res);
     },
-    function(appSpec) {
+    function(appSpec: AppSpec) {
       return !!appSpec;
     },
     null
@@ -134,29 +133,31 @@ function getFirstAppSpec_p(routers, req, res) {
  * request matches the prefix, then the request is delegated to the
  * underlying router; otherwise, null is returned.
  */
-exports.PrefixFilterRouter = PrefixFilterRouter;
-function PrefixFilterRouter(router, prefix) {
-  this.$router = router;
+export class PrefixFilterRouter {
+  $router: Router;
+  $rePath: RegExp;
+  $_prefix: string;
 
-  prefix = prefix.replace(/\/$/m, ''); // strip trailing slash, if any
-  this.$rePath = new RegExp('^' + regexp_quote(prefix) + '(?=/|$)');
-  this.$_prefix = prefix;
-}
+  constructor(router: Router, prefix: string) {
+    this.$router = router;
 
-(function() {
-  this.getAppSpec_p = function(req, res) {
+    prefix = prefix.replace(/\/$/m, ''); // strip trailing slash, if any
+    this.$rePath = new RegExp('^' + regexp_quote(prefix) + '(?=/|$)');
+    this.$_prefix = prefix;
+  }
+
+  getAppSpec_p(req: Request, res?: Response): Q.Promise<any> {
     var reqUrl = url_util.parseRequestUrl(req.url);
     var pathname = reqUrl.pathname;
-    var m = this.$rePath.exec(pathname);
+    var m = this.$rePath.exec(pathname!);
     if (!m)
       return Q.resolve(null);
     else
       return this.$router.getAppSpec_p(req, res);
-  };
-}).call(PrefixFilterRouter.prototype);
+  }
+}
 
 
-exports.CompositeRouter = CompositeRouter;
 /**
  * A router that takes a list of routers, and for each request, tries each
  * router in order until one of them returns a truthy value.
@@ -164,25 +165,27 @@ exports.CompositeRouter = CompositeRouter;
  * @param {Router[]} routers - Array of routers or getAppSpec functions.
  *   You can also include falsy values, which will be ignored.
  */
-function CompositeRouter(routers) {
-  this.$routers = _.compact(_.map(routers, function(router) {
-    if (typeof router === 'function')
-      return {
-        getAppSpec_p: function(req, res) {
-          assert(req);
-          return Q.resolve(router.apply(null, arguments));
-        }
-      };
-    else
-      return router;
-  }));
-}
+export class CompositeRouter {
+  $routers: Router[];
 
-(function() {
-  this.getAppSpec_p = function(req, res) {
+  constructor(routers: any[]) {
+    this.$routers = _.compact(_.map(routers, function(router) {
+      if (typeof router === 'function')
+        return {
+          getAppSpec_p: function(req: Request, res?: Response) {
+            assert(req);
+            return Q.resolve(router(req, res));
+          }
+        };
+      else
+        return router;
+    }));
+  }
+
+  getAppSpec_p(req: Request, res?: Response) {
     return getFirstAppSpec_p(this.$routers, req, res);
-  };
-}).call(CompositeRouter.prototype);
+  }
+}
 
 /**
  * Combines any number of routers into a single router that will try them all
@@ -191,37 +194,41 @@ function CompositeRouter(routers) {
  * @param {...Router} routers - Any number of routers or getAppSpec functions.
  *   You can also pass falsy values, which will be ignored.
  */
-exports.join = function() {
-  return new CompositeRouter(arguments);
-};
+export function join(...routers: any[]) {
+  return new CompositeRouter(routers);
+}
 
-exports.SingleAppRouter = SingleAppRouter;
 /**
  * @param {String} [readFilesAs] If given, serve only files that this user can
  *   read. See permissions.readFilesAs.
  */
-function SingleAppRouter(appdir, runas, prefix, logDir, settings, readFilesAs) {
-  prefix = prefix.replace(/\/$/m, ''); // strip trailing slash, if any
-  settings = settings || {};
-  this.$rePath = new RegExp('^' + regexp_quote(prefix) + '(?:(/)|$)');
-  
-  this.$appdir = appdir;
-  this.$runas = runas;
-  this.$prefix = prefix + '/';
-  this.$logDir = logDir;
-  this.$settings = settings;
-  this.$readFilesAs = readFilesAs;
+export class SingleAppRouter {
+  $rePath: RegExp;
+  $appdir: string;
+  $runas: any;
+  $prefix: string;
+  $logDir: string;
+  $settings: any;
+  $readFilesAs?: string;
 
-  var self = this;
-}
-
-(function() {
-  this.getAppSpec_p = function(req, res) {
+  constructor(appdir: string, runas: any, prefix: string, logDir: string, settings?: any, readFilesAs?: string) {
+    prefix = prefix.replace(/\/$/m, ''); // strip trailing slash, if any
+    settings = settings || {};
+    this.$rePath = new RegExp('^' + regexp_quote(prefix) + '(?:(/)|$)');
     
+    this.$appdir = appdir;
+    this.$runas = runas;
+    this.$prefix = prefix + '/';
+    this.$logDir = logDir;
+    this.$settings = settings;
+    this.$readFilesAs = readFilesAs;
+  }
+
+  getAppSpec_p(req: Request, res?: Response): Q.Promise<any> {
     var self = this;
 
     var reqUrl = url_util.parseRequestUrl(req.url);
-    var m = self.$rePath.exec(reqUrl.pathname);
+    var m = self.$rePath.exec(reqUrl.pathname!);
     if (!m)
       return Q.resolve(null);
 
@@ -247,7 +254,7 @@ function SingleAppRouter(appdir, runas, prefix, logDir, settings, readFilesAs) {
     var appSpec = new AppSpec(self.$appdir, self.$runas, self.$prefix, 
       self.$logDir, settings);
 
-    return Q.nfcall(fs.readdir, appSpec.appDir)
+    return Q.nfcall<string[]>(fs.readdir, appSpec.appDir)
     .then(function(files){ 
       var app = _.find(files, function(entry) {
         return /^server\.r$/i.test(entry);
@@ -264,13 +271,13 @@ function SingleAppRouter(appdir, runas, prefix, logDir, settings, readFilesAs) {
       });
       var indexRmd = _.find(files, function(entry) {
         if (/^index\.[rq]md$/i.test(entry)){
-          return entry;
+          return true;
         }
         return false;
       });
       var indexHtm = _.find(files, function(entry) {
         if (/index\.htm(l)?$/i.test(entry)){
-          return entry;
+          return true;
         }
         return false;
       });
@@ -293,17 +300,17 @@ function SingleAppRouter(appdir, runas, prefix, logDir, settings, readFilesAs) {
           // index.html file. We want to make an exception to our general flow
           // and, if the base URL is requested, serve this index.html file as
           // rmarkdown would just return a 404.
-          var indexFile = path.join(appSpec.appDir, indexPath);
+          var indexFile = path.join(appSpec.appDir, indexPath!);
           (self.$readFilesAs ?
             readAsUser.readFileAsUsername(self.$readFilesAs, indexFile) :
             fs.promises.readFile(indexFile))
           .then(function(content){
-            res.writeHead(200, { 'Content-Type': 'text/html' });
-            res.end(content, 'utf-8');
+            res!.writeHead(200, { 'Content-Type': 'text/html' });
+            res!.end(content, 'utf-8');
           }, function(err){
             logger.warn("Attempting to serve an index.html file for an Rmd directory, but unable to read file: " + 
               err.message);
-            render.sendPage(res, 500, 'Error Reading Index', {
+            render.sendPage(res!, 500, 'Error Reading Index', {
               template: 'error-500',
               templateDir: appSpec.settings.templateDir
             });
@@ -320,26 +327,34 @@ function SingleAppRouter(appdir, runas, prefix, logDir, settings, readFilesAs) {
       return appSpec;
     });
   }
-}).call(SingleAppRouter.prototype);
-
-
-exports.RedirectRouter = RedirectRouter;
-function RedirectRouter(prefix, url, statusCode, exact) {
-  var prefix = prefix.replace(/\/$/m, '');
-  if (exact)
-    this.$rePath = new RegExp('^' + regexp_quote(prefix) + '/?$');
-  else
-    this.$rePath = new RegExp('^' + regexp_quote(prefix) + '(?:/|$)');
-  this.$url = url;
-  this.$statusCode = statusCode;
 }
-(function() {
-  this.getAppSpec_p = qutil.wrap(function(req, res) {
+
+
+export class RedirectRouter {
+  $rePath: RegExp;
+  $url: string;
+  $statusCode: number;
+
+  constructor(prefix: string, url: string, statusCode: number, exact?: boolean) {
+    prefix = prefix.replace(/\/$/m, '');
+    if (exact)
+      this.$rePath = new RegExp('^' + regexp_quote(prefix) + '/?$');
+    else
+      this.$rePath = new RegExp('^' + regexp_quote(prefix) + '(?:/|$)');
+    this.$url = url;
+    this.$statusCode = statusCode;
+  }
+
+  getAppSpec_p(req: Request, res?: Response) {
+    return qutil.wrap(() => this.$redirect(req, res))();
+  }
+
+  $redirect(req: Request, res?: Response) {
     if (!res)
       return null;
 
     var reqUrl = url_util.parseRequestUrl(req.url);
-    if (!this.$rePath.test(reqUrl.pathname))
+    if (!this.$rePath.test(reqUrl.pathname!))
       return null;
 
     res.writeHead(this.$statusCode, {
@@ -347,5 +362,5 @@ function RedirectRouter(prefix, url, statusCode, exact) {
     });
     res.end();
     return true;
-  });
-}).call(RedirectRouter.prototype);
+  }
+}
