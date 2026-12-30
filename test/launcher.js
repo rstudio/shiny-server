@@ -99,7 +99,7 @@ describe('installing the dependencies', function() {
     assert.ok(!fs.existsSync(path.join(project, 'binding.gyp')));
     const packages = require('../package-lock.json').packages;
     // Shiny Server's own, tools/compile-native.js. Without this line in the file,
-    // `npm install` adds it, and Jenkins refuses to build with a changed file.
+    // `npm install` adds it, and CI refuses to build with a changed file.
     assert.strictEqual(packages[''].hasInstallScript, true);
     const withScripts = Object.keys(packages)
       .filter(p => p !== '' && packages[p].hasInstallScript);

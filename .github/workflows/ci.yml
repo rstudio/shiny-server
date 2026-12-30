@@ -1,8 +1,8 @@
 name: CI
 
+# Jenkins starts this for each push to master, and publishes the packages it built
+# if everything passes: docker/jenkins/get-packages.sh.
 on:
-  push:
-    branches: [master]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -67,7 +67,7 @@ jobs:
       # Unit tests plus the fast integration tier (test/integration), which
       # boots a real server on an ephemeral port against a stand-in worker.
       # mocha is not recursive, so both directories are named in the "test"
-      # script; keep that in sync with Jenkinsfile.
+      # script.
       - name: Run tests
         run: npm test
 
@@ -203,8 +203,7 @@ jobs:
       - run: git config --global --add safe.directory "$PWD"
       - run: packaging/make-package.sh DEB
       - run: packaging/make-package.sh RPM
-      # Jenkins refuses to build a package if this changes a committed file, such
-      # as package-lock.json.
+      # Building must not change a committed file, such as package-lock.json.
       - run: git diff --exit-code
       - run: apt-get install -y --no-install-recommends ./packaging/build/shiny-server-*.deb
       # An installed server that can't load lib/native says to compile this.
@@ -418,8 +417,7 @@ jobs:
       # scrubbed environment -- HOME, LANG and PATH only -- so a worker never
       # sees R_LIBS_USER and would fail to load shiny even though `Rscript` in
       # this job can. Install into the site library, which R finds
-      # unconditionally. (The Jenkins image gets this for free: its Docker
-      # build runs as root, where .libPaths()[1] is already the site library.)
+      # unconditionally.
       - name: Install the R packages where a worker can find them
         env:
           R_LIBS_USER: ""
