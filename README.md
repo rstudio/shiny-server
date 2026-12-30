@@ -26,6 +26,8 @@ These installers will provide a majority of the prerequisite software and will p
 
 If you are not using one of these systems, you can still use Shiny Server by building it from source, see the [instructions for building from source](https://github.com/rstudio/shiny-server/wiki/Building-Shiny-Server-from-Source).
 
+On macOS and FreeBSD, Shiny Server runs from source for development only. Don't use it in production there: only on Linux does a server that runs as root check that the `run_as` user may read the files in `site_dir` and `app_dir`.
+
 ## Configuration
 
 Shiny Server will use the [default configuration](https://github.com/rstudio/shiny-server/blob/master/config/default.config) unless an alternate configuration is provided at `/etc/shiny-server/shiny-server.conf`. Using the default configuration, Shiny Server will look for Shiny apps in `/srv/shiny-server/` and host them on port 3838. If you plan to host your apps in this directory, you can either copy an app you've already developed to that location:
