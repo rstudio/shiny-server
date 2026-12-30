@@ -45,6 +45,12 @@ describe('SingleAppRouter', function() {
     });
   });
 
+  it('does not take App.py for a Python app', function() {
+    return modeFor_p(['App.py']).then(function(mode) {
+      assert.strictEqual(mode, undefined);
+    });
+  });
+
   // The same order site_dir uses (see DirectoryRouter's $findShinyDir_p).
   it('prefers app.R over app.py', function() {
     return modeFor_p(['app.R', 'app.py']).then(function(mode) {

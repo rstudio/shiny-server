@@ -36,6 +36,11 @@ some pull requests (in December 2026, those whose branch name starts with `ci-`)
 a required check that never reports blocks the merge. After re-running a failed job,
 re-run `pr-done` too.
 
+**`test/integration-r/app-folders.js` backs `docs/app-folders.md`,** the user-facing
+list of which files make a folder an app: each row of its tables has a test (the
+Python rows in `test/router.js`). Change both together. FreeBSD CI has no
+`rmarkdown`, so that file skips itself there.
+
 **The real-R tier runs on GitHub Actions only.** The Jenkins images deliberately do not
 install the `shiny` R package: Jenkins runs `mocha test test/integration`, never
 `npm run test:r`, so provisioning R packages there would build a toolchain nothing
@@ -122,8 +127,8 @@ fail on purpose, so its errors are expected in a passing run. To see the whole l
 ## Current real state of `npm test`
 
 The whole suite should pass on Linux and macOS, with no known failures, in a
-few seconds. `npm run test:r` adds a handful of real-R tests and takes about a
-second once R is warm.
+few seconds. `npm run test:r` adds about 40 real-R tests and takes about half a
+minute, as most of them start R.
 
 The macOS-only `test/app-worker.js` failure (the `/blah` mkdir case returns `EROFS`
 rather than `EACCES` on darwin) is fixed — the assertion now accepts either errno.

@@ -126,7 +126,7 @@ already there and has the right hash is used again.
 Why it's here: R Markdown documents rendered by Shiny Server need pandoc, and
 the host may not have one. `lib/worker/app-worker.ts:574` passes
 `paths.projectFile("ext/pandoc")` to the worker, which
-`R/SockJSAdapter.R:30` and `python/SockJSAdapter.py:220-221` turn into the
+`R/SockJSAdapter.R:97` and `python/SockJSAdapter.py:220-221` turn into the
 `RSTUDIO_PANDOC` environment variable for the app process.
 
 Gotchas:
