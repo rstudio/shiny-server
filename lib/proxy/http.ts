@@ -227,9 +227,15 @@ export class ShinyProxy {
         req.resume();
       } catch (err: any) {
         logger.info('Error getting worker: ' + err);
-        if (err.code === 'ENOTFOUND')
-          error404(req, res, appSpec.settings.templateDir);
-        else {
+        if (err.code === 'ENOTFOUND') {
+          try {
+            error404(req, res, appSpec.settings.templateDir);
+          } catch (err: any) {
+            // A mistake in a custom template, for example.
+            logger.error('Failed to render error 404 page: ' + err.message);
+            res.end();
+          }
+        } else {
           error500(req, res, 'The application failed to start.', err.message,
               appSpec.settings.templateDir, err.consoleLogFile, appSpec);
         }
