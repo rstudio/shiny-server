@@ -2,7 +2,13 @@
 
 Shiny Server looks at the names of the files in a folder to decide how to run it. This page lists what it runs, and what it doesn't. It applies to `site_dir`, `app_dir`, `user_dirs` and `user_apps`.
 
-The first match wins, in the order of this page: [R apps](#r-apps), then [documents](#documents), then [Python apps](#python-apps), then [files](#files).
+The first match wins, in this order:
+
+1. [R apps](#r-apps): `server.R` or `app.R`
+2. [R Markdown documents](#r-markdown-documents): `.Rmd`
+3. [Python apps](#python-apps): `app.py`
+4. [Quarto documents](#quarto-documents): `.qmd`
+5. [Files](#files): anything else
 
 The tables only name the files that matter. An app can have any other files and folders, too.
 
@@ -23,22 +29,55 @@ The names `app.r`, `server.r` and `ui.r`, with a lower-case `r`, work as well. T
 
 Documents in the folder of an app that has its own UI don't change the app.
 
-## Documents
+## R Markdown documents
 
 These need the `shiny` and `rmarkdown` packages, and no `app.R` or `server.R` in the folder.
 
 | Files | What runs |
 |---|---|
-| A [Shiny document](#shiny-documents), `.Rmd` or `.qmd` | The document, with the server code in it |
+| An `.Rmd` that is a [Shiny document](#shiny-documents) | The document, with the server code in it |
 | An `.Rmd` with `runtime: shiny` | The document, rendered when someone opens it |
 | Any other `.Rmd` | The document, rendered when someone opens it |
+
+## Python apps
+
+These need the `shiny` Python package, and no `app.R`, `server.R` or `.Rmd` in the folder. See the `python` setting for choosing which Python to use.
+
+| Files | What runs |
+|---|---|
+| `app.py` | `app.py` |
+
+The name must be exactly `app.py`, in lower case.
+
+### Quarto documents with Python code
+
+A Quarto document with Python code (`server: shiny`) becomes an `app.py` when it is rendered, and that is what runs. Run `quarto render` before you copy the app to the server, and copy all of these:
+
+- `app.py`
+- the `.html` file
+- the folder whose name ends in `_files`
+- any other files that the document uses, such as images, styles and data
+
+The `.qmd` can be there, too, but it isn't used: Shiny Server doesn't render it again. If `app.py` is missing, the app doesn't start, and its log says to run `quarto render`.
+
+## Quarto documents
+
+These need the `shiny` and `rmarkdown` packages, and no `app.R`, `server.R`, `app.py` or `.Rmd` in the folder.
+
+| Files | What runs |
+|---|---|
+| A `.qmd` that is a [Shiny document](#shiny-documents), with R code | The document, with the server code in it |
 | Any other `.qmd` | The document, rendered when someone opens it, by R Markdown and not by Quarto |
 
 For a Quarto document that doesn't use Shiny, put only the rendered files in the folder, without the `.qmd`. They are then served as [files](#files). With the `.qmd` there, R Markdown renders it again, without the features of Quarto.
 
-### Shiny documents
+## Files
 
-A Shiny document is rendered once, not for each visitor. The name of the file doesn't matter. What counts is one of these in its header:
+In a folder that isn't an app, Shiny Server serves the files as they are. If it has an `index.html`, that page opens. Otherwise, there is a list of the files if `directory_index` is on. This doesn't apply to `app_dir`, which needs an app.
+
+## Shiny documents
+
+A Shiny document is an R Markdown or Quarto document that is rendered once, not for each visitor. The name of the file doesn't matter. What counts is one of these in its header:
 
 | Header | Kind of file |
 |---|---|
@@ -62,7 +101,7 @@ textOutput("text")
 
 Render the document before you copy the app to the server, and copy the rendered files as well:
 
-- **`.qmd`**: always. Run `quarto render`. Shiny Server doesn't run Quarto, and the app doesn't start without the rendered `.html` file.
+- **`.qmd`**: always. (With Python code, see [Quarto documents with Python code](#quarto-documents-with-python-code).) Run `quarto render`. Shiny Server doesn't run Quarto, and the app doesn't start without the rendered `.html` file.
 - **`.Rmd`**: if the user that runs the app (`run_as`) can't write to the folder. Otherwise it is rendered when the app starts.
 
 ### Differences from `ui.R`
@@ -75,29 +114,13 @@ With a document as the UI of a `server.R`, R Markdown runs the app, and some thi
 - **`R/`**: the files in it are not loaded. Use `source()` in `global.R`.
 - **`www/`**: write the folder in the address, as in `www/logo.png`.
 
-### Several documents in one folder
+## Several documents in one folder
 
 Name the main one `index.Rmd` or `index.qmd`. Beside a `server.R`, `ui.Rmd` and `ui.qmd` work, too, and if there are several of these, the first one in this order is used: `index.Rmd`, `index.qmd`, `ui.Rmd`, `ui.qmd`. Documents whose names start with `_` are never the main one.
 
 Without a `server.R`, the other documents open at their own address, such as `/my-folder/other.Rmd`. This doesn't work if the main one is a Shiny document.
 
 If no document is named `index`, but there is an `index.html`, that page opens instead.
-
-## Python apps
-
-These need the `shiny` Python package. See the `python` setting for choosing which Python to use.
-
-| Files | What runs |
-|---|---|
-| `app.py` | `app.py` |
-
-The name must be exactly `app.py`, in lower case. It runs only if the folder has no `app.R`, `server.R`, `.Rmd` or `.qmd`.
-
-A Quarto document with Python code (`server: shiny`) becomes an `app.py` when it is rendered. Copy the rendered files to the server, but not the `.qmd`: with it there, Shiny Server takes the folder for an R document, and the app doesn't start ([rstudio/shiny-server#574](https://github.com/rstudio/shiny-server/issues/574)).
-
-## Files
-
-In a folder that isn't an app, Shiny Server serves the files as they are. If it has an `index.html`, that page opens. Otherwise, there is a list of the files if `directory_index` is on. This doesn't apply to `app_dir`, which needs an app.
 
 ## What isn't an app
 

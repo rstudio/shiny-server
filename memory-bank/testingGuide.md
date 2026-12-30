@@ -38,7 +38,7 @@ a required check that never reports blocks the merge. After re-running a failed 
 re-run `pr-done` too.
 
 **`test/integration-r/app-folders.js` backs `docs/app-folders.md`,** the user-facing
-list of which files make a folder an app: each row of its tables has a test (the
+list of which files make a folder an app: each row of its tables has a test (most
 Python rows in `test/router.js`). Change both together. FreeBSD CI has no
 `rmarkdown`, so that file skips itself there.
 

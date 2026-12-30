@@ -11,7 +11,7 @@
  *
  */
 
-// How DirectoryRouter finds apps when the server can't list their folder.
+// How DirectoryRouter finds apps, also when the server can't list their folder.
 
 const assert = require('assert');
 const fs = require('fs');
@@ -54,6 +54,23 @@ describe('DirectoryRouter, looking for apps', function() {
 
   function get_p(url) {
     return support.request_p(server.address().port, 'GET', '/s/' + url);
+  }
+
+  // The same order app_dir uses (see test/router.js).
+  for (const [files, mode] of [
+    [['app.R', 'app.py', 'foo.qmd'], 'shiny'],
+    [['app.py', 'foo.qmd', 'report.Rmd'], 'rmd'],
+    [['app.py', 'index.qmd', 'index.html'], 'shiny-python'],
+    [['penguins.qmd'], 'rmd']
+  ]) {
+    it('runs a folder with ' + files.join(', ') + ' as ' + mode, async function() {
+      fs.mkdirSync(path.join(dir, 'mixed'));
+      for (const file of files)
+        fs.writeFileSync(path.join(dir, 'mixed', file), '');
+      const router = new DirectoryRouter(dir, 'nobody', false, '/s', null, {});
+      const appSpec = await router.getAppSpec_p({url: '/s/mixed/'}, null);
+      assert.strictEqual(appSpec.settings.mode, mode);
+    });
   }
 
   it('finds an app by name in a folder it may not list', async function() {

@@ -12,7 +12,7 @@
  */
 
 // What Shiny Server runs for a folder, by the files in it: the tables of
-// docs/app-folders.md. Keep them in sync. (The Python rows are in
+// docs/app-folders.md. Keep them in sync. (Most Python rows are in
 // test/router.js.) The routers make part of the choice, and R/SockJSAdapter.R,
 // shiny::runApp() and rmarkdown::run() the rest, so only real R processes can
 // test it. Like real-app.js, this is part of `npm run test:r` only. It also
@@ -60,6 +60,12 @@ function doc(marker, header) {
     '```{r, echo=FALSE}', 'textOutput("t")', '```');
 }
 
+/** A Quarto document with Python code. */
+function pyDoc(header) {
+  return lines('---', 'title: Test', header, '---', '', '```{python}',
+    'from shiny import ui', '```');
+}
+
 // What rendering a prerendered document leaves behind, cut down to what
 // rmarkdown reads.
 var RENDERED = lines(
@@ -69,6 +75,12 @@ var RENDERED = lines(
   '{"type":"list","attributes":{},"value":[]}',
   '</script>', '</body></html>');
 
+var RENDERED_WITH_SERVER = RENDERED +
+  '<script type="application/shiny-prerendered" data-context="server">\n1\n' +
+  '</script>\n';
+
+var NO_APP_PY = /foo\.qmd looks like a Shiny document with Python code[^]*Error/;
+
 var NO_UI = /No UI defined/;
 
 // The connection to a document that isn't prerendered sends its content.
@@ -77,8 +89,10 @@ var FROM_SERVER_R = /"t":"from server\.R"/;
 var APP_R = 'shinyApp(fluidPage("from app.R"), function(input, output) {})\n';
 
 // `page` is what the page must have. `live` is what the app must send once
-// connected, if anything. Without `noServer`, the folder also has SERVER_R, unless
-// `files` has its own server.R.
+// connected, if anything. `log` is what the app's log must have, if anything, and
+// `notLog` what it must not have.
+// Without `noServer`, the folder also has SERVER_R, unless `files` has its own
+// server.R.
 var APPS = [
   {
     name: 'runs app.R', dir: 'only-app-r', noServer: true,
@@ -180,8 +194,7 @@ var APPS = [
     files: {
       'a.Rmd': doc('doc-a', 'author: me'),
       'index.qmd': doc('not rendered', 'server: shiny'),
-      'index.html': RENDERED + '<script type="application/shiny-prerendered" ' +
-        'data-context="server">\n1\n</script>\n'
+      'index.html': RENDERED_WITH_SERVER
     }
   },
   {
@@ -196,6 +209,84 @@ var APPS = [
     name: 'fails for a Shiny .qmd that is not rendered', dir: 'not-rendered',
     noServer: true, page: /The application failed to start/,
     files: {'foo.qmd': doc('doc-foo', 'server: shiny')}
+  },
+  {
+    name: 'says how to get the missing app.py of a Quarto document',
+    dir: 'python-qmd', noServer: true, page: /The application failed to start/,
+    log: NO_APP_PY,
+    files: {'foo.qmd': pyDoc('server: shiny')}
+  },
+  {
+    name: 'says so if only the .html file was copied',
+    dir: 'python-qmd-html', noServer: true, page: /The application failed to start/,
+    log: NO_APP_PY,
+    files: {
+      'foo.qmd': pyDoc('server:\n  type: shiny'),
+      'foo.html': '<html>rendered by quarto</html>'
+    }
+  },
+  {
+    name: 'says so for the Shiny document among several',
+    dir: 'python-qmd-several', noServer: true, page: /The application failed to start/,
+    log: NO_APP_PY,
+    files: {
+      'a.qmd': doc('doc-a', 'author: me'), 'foo.qmd': pyDoc('server: shiny')
+    }
+  },
+  {
+    name: 'runs a rendered Quarto document with R and Python code',
+    dir: 'r-python-qmd', noServer: true, page: /doc-rendered/,
+    files: {
+      'index.qmd': pyDoc('server: shiny') + lines('', '```{r}', '1', '```'),
+      'index.html': RENDERED_WITH_SERVER
+    }
+  },
+  {
+    // Quarto uses R for it if, for example, an included file has R code.
+    name: 'runs a document with Python code that Quarto rendered with R',
+    dir: 'python-by-r-qmd', noServer: true, page: /doc-rendered/,
+    files: {
+      'index.qmd': pyDoc('server: shiny'), 'index.html': RENDERED_WITH_SERVER
+    }
+  },
+  {
+    name: 'does not ask for app.py if the header has "engine: knitr"',
+    dir: 'python-knitr-1', noServer: true,
+    page: /The application failed to start/, log: /Error/, notLog: /app\.py/,
+    files: {'foo.qmd': pyDoc('server: shiny\nengine: knitr')}
+  },
+  {
+    name: 'does not ask for app.py if the header has "execute: engine: knitr"',
+    dir: 'python-knitr-2', noServer: true,
+    page: /The application failed to start/, log: /Error/, notLog: /app\.py/,
+    files: {'foo.qmd': pyDoc('server: shiny\nexecute:\n  engine: knitr')}
+  },
+  {
+    name: 'does not ask for app.py if the header has "knitr: true"',
+    dir: 'python-knitr-3', noServer: true,
+    page: /The application failed to start/, log: /Error/, notLog: /app\.py/,
+    files: {'foo.qmd': pyDoc('server: shiny\nknitr: true')}
+  },
+  {
+    name: 'logs the calls that failed in a document', dir: 'failed-calls',
+    noServer: true, page: /The application failed to start/,
+    log: /Calls:.*fails_here/,
+    files: {
+      'foo.Rmd': doc('doc-foo', 'runtime: shiny'),
+      'global.R': 'fails_here <- function() stop("no")\nfails_here()\n'
+    }
+  },
+  {
+    name: 'runs a "runtime: shiny" document before one with Python code',
+    dir: 'runtime-python-qmd', noServer: true, page: /__reactivedoc__/,
+    files: {
+      'a.qmd': doc('doc-a', 'runtime: shiny'), 'b.qmd': pyDoc('server: shiny')
+    }
+  },
+  {
+    name: 'renders a .qmd with Python code that is not for Shiny',
+    dir: 'python-plain-qmd', noServer: true, page: /__reactivedoc__/,
+    files: {'index.qmd': pyDoc('author: me')}
   },
   {
     name: 'serves a folder without an app as files', dir: 'files',
@@ -507,6 +598,17 @@ describe('app folders', function() {
     return server ? server.stop_p() : null;
   });
 
+  /** What the apps in site/<dir> logged. */
+  function appLog(dir) {
+    var logs = path.join(server.config.dir, 'logs');
+    return fs.readdirSync(logs).filter(function(name) {
+      // <dir>-<user>-<date>-<time>-<port>.log; `dir` can start another one's name.
+      return name.startsWith(dir + '-' + os.userInfo().username + '-');
+    }).map(function(name) {
+      return fs.readFileSync(path.join(logs, name), 'utf8');
+    }).join('');
+  }
+
   APPS.forEach(function(app) {
     it(app.name, function() {
       // Root can write to any folder.
@@ -516,6 +618,10 @@ describe('app folders', function() {
       return server.get_p(url + (app.url || ''), {timeout: 110000}).then(function(r) {
         assert.ok(app.page.test(r.body),
           'expected ' + app.page + ', got ' + r.status + ':\n' + r.body);
+        if (app.log)
+          assert.match(appLog(app.dir), app.log);
+        if (app.notLog)
+          assert.doesNotMatch(appLog(app.dir), app.notLog);
         return app.live ?
           receives_p(server.port, url, app.url, app.live) : null;
       });
@@ -550,12 +656,52 @@ describe('app folders', function() {
 
   it('logs why a document is not used', function() {
     return server.get_p('/plain-doc/', {timeout: 110000}).then(function() {
-      var logs = path.join(server.config.dir, 'logs');
-      var log = fs.readdirSync(logs).find(function(name) {
-        return /^plain-doc-/.test(name);
-      });
-      assert.match(fs.readFileSync(path.join(logs, log), 'utf8'),
-        /no document here can be the UI/);
+      assert.match(appLog('plain-doc'), /no document here can be the UI/);
+    });
+  });
+});
+
+// Needs the virtual environment of dev/apps/py-hello:
+//   uv sync --project dev/apps/py-hello
+describe('app folders with app.py', function() {
+  this.timeout(120000);
+
+  var venv = path.join(testConfig.projectRoot, 'dev', 'apps', 'py-hello', '.venv');
+  var server;
+
+  before(function() {
+    var hasPyShiny = child_process.spawnSync(path.join(venv, 'bin', 'python'),
+      ['-c', 'import shiny, uvicorn'], {timeout: 60000}).status === 0;
+    if (!hasPyShiny) {
+      console.warn('\n  SKIPPING the app.py folder test: Python Shiny is not ' +
+        'installed.\n');
+      this.skip();
+    }
+    return testServer.start_p(testConfig.siteDirConfig({
+      siteDir: '$DIR/site',
+      preamble: 'bookmark_state_dir $DIR/bookmarks;\npython ' + venv + ';',
+      locationBody: '    app_init_timeout 90;'
+    }), {
+      worker: false,
+      files: {
+        'bookmarks/.keep': '',
+        // The files that `quarto render` leaves, cut down.
+        'site/quarto/app.py': lines('from shiny import App, ui',
+          'app = App(ui.page_fluid("from app.py"), lambda input: None)'),
+        'site/quarto/index.qmd': doc('from the document', 'server: shiny'),
+        'site/quarto/index.html': '<html>static page</html>'
+      }
+    }).then(function(s) { server = s; });
+  });
+
+  after(function() {
+    return server ? server.stop_p() : null;
+  });
+
+  it('runs the app.py that Quarto made, not the .qmd', function() {
+    return server.get_p('/quarto/', {timeout: 110000}).then(function(r) {
+      assert.strictEqual(r.status, 200, r.body);
+      assert.match(r.body, /from app\.py/);
     });
   });
 });

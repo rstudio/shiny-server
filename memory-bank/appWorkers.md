@@ -92,7 +92,10 @@ decides, by the documents' YAML headers, and only if there is no `ui.R`, `app.R`
 not in the routers so that headers are read once per process, as the app's user,
 with rmarkdown's own YAML reader. So `appSpec.settings.mode` stays `shiny` for
 these apps. rsconnect has the same rule (`inferAppMode()`), except that it doesn't
-look for a `ui.R`. For what runs in each case, see `docs/app-folders.md`.
+look for a `ui.R`. If `rmarkdown::run()` fails in
+`rmd` mode, `hintMissingAppPy()` there logs a hint if the document looks like a Python
+Quarto document whose `app.py` is missing. It runs only after a failure, since the
+adapter can't be sure which language Quarto used. For what runs in each case, see `docs/app-folders.md`.
 
 **`shiny-python`** goes through `createPyShinySpawnSpec`
 (`lib/worker/app-worker.ts:609`) and runs `<python> <projectRoot>/python/SockJSAdapter.py`.
