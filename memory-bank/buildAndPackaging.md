@@ -58,7 +58,7 @@ the .deb in a container without a compiler, installs it, and gets a page from it
 `lib/main.js`; see "The launcher" in `nativePrivileges.md`. It resolves its own
 real path, so the `/usr/bin/shiny-server` symlink created by postinst works.
 `ext/node/bin/shiny-server` is a **copy of the node binary under a different
-name** (`external/node/install-node.sh:99`), so that the command line in `ps`
+name** (`external/node/install-node.sh:106`), so that the command line in `ps`
 shows `shiny-server`. `lib/main.js` sets the short process name, which Node 24
 changes to `MainThread`.
 
@@ -66,10 +66,10 @@ changes to `MainThread`.
 
 `external/node/install-node.sh` reads the desired version from `.nvmrc`
 (including the leading `v`), maps `uname -s`/`uname -m`
-to Node's own platform/arch tuples (`external/node/install-node.sh:56-77`),
+to Node's own platform/arch tuples (`external/node/install-node.sh:63-84`),
 downloads `https://nodejs.org/dist/<ver>/node-<ver>-<os>-<arch>.tar.xz` with
 `wget`, and untars it into `ext/node/` with `--strip-components=1`
-(`external/node/install-node.sh:79-94`).
+(`external/node/install-node.sh:86-101`).
 
 Notes and invariants:
 
@@ -83,7 +83,7 @@ Notes and invariants:
   (`external/node/install-node.sh:10-20`). The comparison only works because
   `.nvmrc` carries the `v` prefix — dropping it would silently cause a
   re-download on every build.
-- It **deletes `ext/node/bin/npm`** (`external/node/install-node.sh:100`). npm
+- It **deletes `ext/node/bin/npm`** (`external/node/install-node.sh:107`). npm
   is still present under `ext/node/lib/node_modules/npm`; only the convenience
   symlink is removed. The rationale is not documented in the source.
 - The download requires `wget` and `xz`-capable `tar`.

@@ -37,7 +37,14 @@ verify_checksum () {
   local NAME=$2
   local SUMS_URL="https://nodejs.org/dist/${NODE_VERSION}/SHASUMS256.txt"
 
-  local EXPECTED=$(wget -q -O - "$SUMS_URL" | awk -v name="$NAME" '$2 == name { print $1 }')
+  local SUMS
+  if ! SUMS=$(wget -nv -O - "$SUMS_URL")
+  then
+    echo "Error: Could not download ${SUMS_URL}" >&2
+    return 1
+  fi
+
+  local EXPECTED=$(awk -v name="$NAME" '$2 == name { print $1 }' <<< "$SUMS")
   if [ -z "$EXPECTED" ]
   then
     echo "Error: No checksum for ${NAME} in ${SUMS_URL}" >&2

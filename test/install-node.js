@@ -125,6 +125,6 @@ if [ "$dest" = - ]; then cat "$file"; else cp "$file" "$dest"; fi`);
   });
 
   it('refuses a download when the checksums can not be fetched', function() {
-    assertRefused(/No checksum for/);
+    assertRefused(/Could not download .*SHASUMS256\.txt/);
   });
 });
