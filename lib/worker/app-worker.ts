@@ -1,5 +1,5 @@
 /*
- * app-worker.js
+ * app-worker.ts
  *
  * Copyright (C) 2009-13 by RStudio, Inc.
  *
@@ -22,13 +22,13 @@
 import * as child_process from "child_process";
 import * as fs from "fs";
 import * as fs_promises from "fs/promises";
-var path = require("path");
-var bash = require("bash");
+import path = require("path");
+import bash = require("bash");
 import Q = require("q");
 import split = require("split");
-var map = require("../core/map");
-var paths = require("../core/paths");
-var permissions = require("../core/permissions");
+import map = require("../core/map");
+import paths = require("../core/paths");
+import permissions = require("../core/permissions");
 import { lookupFileUser } from "../core/read-as-user";
 import { createUserLog } from "../core/user-log";
 import { openOrCreateFolder } from "../core/root-path";
@@ -44,7 +44,7 @@ const STDERR_PASSTHROUGH = !!process.env["SHINY_LOG_STDERR"];
 
 // The status code that resulted from, and/or signal that caused, a process
 // exit.
-interface ExitStatus {
+export interface ExitStatus {
   code: number;
   signal: string;
 }

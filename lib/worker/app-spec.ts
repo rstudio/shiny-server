@@ -1,5 +1,5 @@
 /*
- * app-spec.js
+ * app-spec.ts
  *
  * Copyright (C) 2009-13 by RStudio, Inc.
  *

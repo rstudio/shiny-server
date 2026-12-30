@@ -1,5 +1,5 @@
 /*
- * scheduler-registry.js
+ * scheduler-registry.ts
  *
  * Copyright (C) 2009-13 by RStudio, Inc.
  *
@@ -10,47 +10,42 @@
  * AGPL (http://www.gnu.org/licenses/agpl-3.0.txt) for more details.
  *
  */
-var crypto = require('crypto');
-var fs = require('fs');
-var net = require('net');
-var os = require('os');
-var path = require('path');
-var moment = require('moment');
-var util = require('util');
-var _ = require('underscore');
-require('../core/log');
-var OutOfCapacityError = require('../core/errors').OutOfCapacity;
-var map = require('../core/map');
-var fsutil = require('../core/fsutil');
-var AppWorkerHandle = require('../worker/app-worker-handle');
-var app_worker = require('../worker/app-worker');
-var SimpleScheduler = require('./simple-scheduler');
-var events = require('events');
+import _ = require('underscore');
+import '../core/log';
+import map = require('../core/map');
+import SimpleScheduler = require('./simple-scheduler');
+import events = require('events');
+import type { AppSpec } from '../worker/app-spec';
+import type WorkerEntry = require('./worker-entry');
+import type Scheduler = require('./scheduler');
+import type { EventEmitter } from 'events';
+import type { Transport } from '../types';
 
-var SchedulerRegistry = function(eventBus) {
-  events.EventEmitter.call(this);
+class SchedulerRegistry extends events.EventEmitter {
+  $eventBus: EventEmitter;
+  $schedulers: Record<string, Scheduler>;
+  $transport?: Transport;
 
-  this.$eventBus = eventBus;
-  this.$schedulers = map.create();
+  constructor(eventBus: EventEmitter) {
+    super();
 
-  var self = this;
-  this.$eventBus.on('vacantSched', function(appKey){
-    // Delete this scheduler from the registry, if it exists.
-    delete self.$schedulers[appKey];
-  });
-};
-SchedulerRegistry.prototype.__proto__ = events.EventEmitter.prototype;
-module.exports = SchedulerRegistry;
+    this.$eventBus = eventBus;
+    this.$schedulers = map.create();
 
-(function() {
+    var self = this;
+    this.$eventBus.on('vacantSched', function(appKey: string){
+      // Delete this scheduler from the registry, if it exists.
+      delete self.$schedulers[appKey];
+    });
+  }
 
-  this.setTransport = function(transport) {
+  setTransport(transport: Transport) {
     this.$transport = transport;
     //tell all the schedulers what transport to use
     _.each(this.$schedulers, function(sched) {
       sched.setTransport(transport);
     });
-  };
+  }
 
   /**
    * Asynchronously retrieves an already-existant worker or attempts to create
@@ -62,29 +57,30 @@ module.exports = SchedulerRegistry;
    *   targetting. If left blank, an arbitrary worker will be selected. Ignored
    *   when using the SimpleScheduler.
    */
-  this.getWorker = function(appSpec, url, worker) {
+  getWorker(appSpec: AppSpec, url: string, worker?: string): WorkerEntry {
     var key = appSpec.getKey();
     if (!this.$schedulers[key]){
       //no scheduler, instantiate a simple scheduler
-      this.$schedulers[key] = new SimpleScheduler(this.$eventBus, appSpec, 
-        appSpec.settings.appDefaults.sessionTimeout);
+      this.$schedulers[key] = new SimpleScheduler(this.$eventBus, appSpec);
       if (this.$transport){
         this.$schedulers[key].setTransport(this.$transport);
       }
     }
     
     return this.$schedulers[key].acquireWorker(appSpec, url, worker); 
-  };
+  }
 
-  this.shutdown = function() {
+  shutdown() {
     _.each(this.$schedulers, function(sched) {
       sched.shutdown();
     });
-  };
+  }
 
-  this.dump = function(){
+  dump(){
     _.each(this.$schedulers, function(sched) {
       sched.dump();
     });
-  };
-}).call(SchedulerRegistry.prototype);
+  }
+}
+
+export = SchedulerRegistry;
