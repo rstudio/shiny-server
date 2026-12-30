@@ -50,6 +50,8 @@ async function sendError500_p(res: Response, errorText: string, detail: any, tem
     });
   } catch (err: any) {
     logger.error('Failed to render error 500 page: ' + err.message);
+    if (!res.headersSent)
+      res.statusCode = 500;
   } finally {
     try {
       res.end();
@@ -233,6 +235,8 @@ export class ShinyProxy {
           } catch (err: any) {
             // A mistake in a custom template, for example.
             logger.error('Failed to render error 404 page: ' + err.message);
+            if (!res.headersSent)
+              res.statusCode = 404;
             res.end();
           }
         } else {

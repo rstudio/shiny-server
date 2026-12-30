@@ -272,7 +272,7 @@ describe('ShinyProxy.httpListener', function() {
   });
 
   // An error that got out would stop the server, and mocha would report it.
-  for (const code of [undefined, 'ENOTFOUND']) {
+  for (const [code, status] of [['EFAILED', 500], ['ENOTFOUND', 404]] as [string, number][]) {
     it('ends the response, and carries on, if the error page can\'t be shown: ' + code, function() {
       var proxy = makeProxy(makeAppSpec('/app'), function() {
         return makeWorkerEntry(Q.reject(Object.assign(new Error('no such app'), {code: code})));
@@ -282,6 +282,7 @@ describe('ShinyProxy.httpListener', function() {
       proxy.httpListener(makeReq('/app/'), res);
       return res.done_p.then(function() {
         assert.strictEqual(res.body, '');
+        assert.strictEqual(res.statusCode, status);
       });
     });
   }
