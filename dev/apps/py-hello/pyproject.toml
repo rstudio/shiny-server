@@ -12,6 +12,7 @@ dependencies = [
 ]
 
 [tool.uv]
-# Shiny Server never runs apps in the browser. Without this, uv also locks the
-# packages that shiny needs only there, such as orjson.
-environments = ["sys_platform != 'emscripten'"]
+# There is no committed uv.lock, so `uv sync` picks the latest versions. Like
+# min-release-age in .npmrc, this skips releases less than 7 days old, so a bad
+# one has time to be caught. Needs uv 0.9.17 or later.
+exclude-newer = "7 days"
