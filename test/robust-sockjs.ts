@@ -66,7 +66,7 @@ describe('RobustSockJS', function(){
       (rob4 === undefined).should.be.true();
     });
     it('buffers disconnects', function(){
-      // See the comment in test/scheduler.ts: faking nextTick wedges Q.
+      // See the comment in test/scheduler.ts.
       var clock = sinon.useFakeTimers({toNotFake: ['nextTick', 'queueMicrotask']});
       var rsjs = new RobustSockJS(1); //Timeout after 1 sec
       var conn = {

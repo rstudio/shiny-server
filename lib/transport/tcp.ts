@@ -13,7 +13,6 @@
 
 import net = require('net');
 import websocket = require('faye-websocket');
-import Q = require('q');
 import _ = require('underscore');
 import { BaseEndpoint } from './shared';
 
@@ -32,9 +31,9 @@ export class Transport {
    * a good idea to keep that discipline in case we later need to switch
    * to a preallocated list of ports for some reason.)
    */
-  alloc_p(tries = 0): Q.Promise<BaseEndpoint> {
+  alloc_p(tries = 0): Promise<BaseEndpoint> {
     var self = this;
-    var deferred = Q.defer<BaseEndpoint>();
+    var deferred = Promise.withResolvers<BaseEndpoint>();
 
     try {
       var server = net.createServer(function(conn) {conn.destroy();});
@@ -86,7 +85,7 @@ class Endpoint extends BaseEndpoint {
 
   // Return true if there is an active listener on the port
   connect_p() {
-    var deferred = Q.defer<boolean>();
+    var deferred = Promise.withResolvers<boolean>();
     var client = net.connect({
       host: '127.0.0.1',
       port: this.$port

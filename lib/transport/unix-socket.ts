@@ -15,8 +15,8 @@ import crypto = require('crypto');
 import fs = require('fs');
 import net = require('net');
 import path = require('path');
+import { promisify } from 'util';
 import websocket = require('faye-websocket');
-import Q = require('q');
 import _ = require('underscore');
 import fsutil = require('../core/fsutil');
 import { BaseEndpoint } from './shared';
@@ -47,13 +47,9 @@ export class Transport {
   /**
    * Return a random filename to go in $socketDir.
    */
-  alloc_p(): Q.Promise<BaseEndpoint> {
-    var self = this;
-
-    return Q.nfcall<Buffer>(crypto.randomBytes, 16)
-    .then(function(buf) {
-      return new Endpoint(self.$socketDir!, buf.toString('hex'));
-    }); 
+  async alloc_p(): Promise<BaseEndpoint> {
+    var buf = await promisify(crypto.randomBytes)(16);
+    return new Endpoint(this.$socketDir!, buf.toString('hex'));
   }
 }
 
@@ -70,7 +66,7 @@ class Endpoint extends BaseEndpoint {
 
   // Return true if there is an active listener on the port
   connect_p() {
-    var deferred = Q.defer<boolean>();
+    var deferred = Promise.withResolvers<boolean>();
     var client = net.connect({
       path: this.$socketPath
     });

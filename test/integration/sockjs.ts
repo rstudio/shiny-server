@@ -29,7 +29,6 @@ var testConfig = require('../support/config.ts');
 var sockjsClient = require('../support/sockjs-client.ts');
 var errorcode = require('../../dist/proxy/errorcode');
 var DirectoryRouter = require('../../dist/router/directory-router');
-var Q = require('q');
 var sinon = require('sinon');
 
 var APP_FILES = {
@@ -425,7 +424,7 @@ describe('sockjs', function() {
     beforeEach(function() {
       stub = sinon.stub(DirectoryRouter.prototype, 'getAppSpec_p')
         .callsFake(function() {
-          return Q.reject(new Error('account lookup timed out'));
+          return Promise.reject(new Error('account lookup timed out'));
         });
       return start_p();
     });

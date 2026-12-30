@@ -12,7 +12,6 @@
  */
 
 var AppSpec = require('../dist/worker/app-spec');
-var Q = require('q');
 var map = require('../dist/core/map');
 var _ = require('underscore');
 var SimpleEventBus = require('../dist/events/simple-event-bus');
@@ -46,7 +45,7 @@ function addWorker(scheduler, id, sock, http, pending, isPending?){
       httpConn: http,
       pendingConn: pending
     },
-    promise: Q({type: "mockWorker", id: id}),
+    promise: Promise.resolve({type: "mockWorker", id: id}),
     getAppWorkerHandle_p: function() { return this.promise; },
     sessionCount: WorkerEntry.prototype.sessionCount
   };
@@ -67,7 +66,7 @@ describe('SimpleScheduler', function(){
     // manual override.
     scheduler.spawnWorker = function(appSpec){
       return {
-        getAppWorkerHandle_p: () => Q({type: "mockWorker"})
+        getAppWorkerHandle_p: () => Promise.resolve({type: "mockWorker"})
       };
     }
 
@@ -94,7 +93,7 @@ describe('SimpleScheduler', function(){
       .then(function(wh){
         spawnWorkerSpy.callCount.should.equal(1);
       })
-      .then(done, done).done();
+      .then(done, done);
     })
     it('should not create a new worker when one exists.', function(done){
       var WORKER_ID = "WORKER";
@@ -112,7 +111,7 @@ describe('SimpleScheduler', function(){
 
         wh.id.should.equal(mockWorker.id);
       })
-      .then(done, done).done();
+      .then(done, done);
 
     })
     it('should not limit if there is no max', function(done){
@@ -129,7 +128,7 @@ describe('SimpleScheduler', function(){
         // data back.
         wh.id.should.equal(mockWorker.id);
       })
-      .then(done, done).done();
+      .then(done, done);
     })
     it('should approach the MAX_REQUESTS directive.', function(done){
       var WORKER_ID = "WORKER";
@@ -142,7 +141,7 @@ describe('SimpleScheduler', function(){
         // should succeed, there's room for one more.
         wh.id.should.equal(mockWorker.id);
       })
-      .then(done, done).done();
+      .then(done, done);
     })
     it('should not let an http connection use a pending conn count.', function() {
       var WORKER_ID = "WORKER";
@@ -165,7 +164,7 @@ describe('SimpleScheduler', function(){
         // should succeed, there's room for one more.
         wh.id.should.equal(mockWorker.id);
       })
-      .then(done, done).done();
+      .then(done, done);
     })
     it('should not exceed the MAX_REQUESTS directive on the base URL.', function(){
       var WORKER_ID = "WORKER";
@@ -190,7 +189,7 @@ describe('SimpleScheduler', function(){
         // data back.
         wh.id.should.equal(mockWorker.id);
       })
-      .then(done, done).done();
+      .then(done, done);
     })
     it('should not assign traffic to a kill()ed worker before the process exits', () => {
       

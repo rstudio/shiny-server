@@ -11,7 +11,6 @@
  *
  */
 import events = require('events');
-import type Q = require('q');
 import type { BaseEndpoint } from '../transport/shared';
 import type { AppSpec } from './app-spec';
 import type { ExitStatus } from './app-worker';
@@ -20,10 +19,10 @@ class AppWorkerHandle extends events.EventEmitter {
   appSpec: AppSpec;
   endpoint: BaseEndpoint;
   logFilePath: string;
-  exitPromise: Q.Promise<ExitStatus>;
+  exitPromise: Promise<ExitStatus>;
 
   constructor(appSpec: AppSpec, endpoint: BaseEndpoint, logFilePath: string,
-    exitPromise: Q.Promise<ExitStatus>, kill: (force?: boolean) => void) {
+    exitPromise: Promise<ExitStatus>, kill: (force?: boolean) => void) {
 
     super();
     this.appSpec = appSpec;

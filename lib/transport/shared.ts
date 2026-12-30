@@ -12,7 +12,6 @@
  */
 
 import crypto = require('crypto');
-import type Q = require('q');
 
 export abstract class BaseEndpoint {
   $sharedSecret: string;
@@ -25,7 +24,7 @@ export abstract class BaseEndpoint {
   }
 
   /** Resolves to whether something listens there. */
-  abstract connect_p(): Q.Promise<boolean>;
+  abstract connect_p(): Promise<boolean>;
   /** What an http-proxy can use as its "target" option. */
   abstract getHttpProxyTarget(): {host: string, port?: number, socketPath?: string};
   abstract createWebSocketClient(path: string, headers?: any): any;

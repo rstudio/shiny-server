@@ -17,9 +17,9 @@ import map = require('../core/map');
 import path = require('path');
 import moment = require('moment');
 import util = require('util');
-import Q = require('q');
 import _ = require('underscore');
 import '../core/log';
+import { crashOnFailure, ignoreFailure } from '../core/qutil';
 import readAsUser = require('../core/read-as-user');
 import userLog = require('../core/user-log');
 import AppWorkerHandle = require('../worker/app-worker-handle');
@@ -74,7 +74,8 @@ async function deleteLogFile_p(appSpec: AppSpec, pw: User | null, logFilePath: s
 // On timeout, the promise is rejected with an error.
 // On shouldContinue() == false, the promise is rejected with an error.
 function connectEndpoint_p(endpoint: BaseEndpoint, timeout: number, shouldContinue: () => boolean) {
-  var deferred = Q.defer<boolean>();
+  var deferred = Promise.withResolvers<boolean>();
+  var connected = false;
 
   // Retry using increasing intervals; when we use them all, use maxInterval
   var intervals = [50, 50, 100, 100, 100, 100, 100, 200, 200, 300, 300, 300];
@@ -97,7 +98,7 @@ function connectEndpoint_p(endpoint: BaseEndpoint, timeout: number, shouldContin
       deferred.reject(new Error('The application took too long to respond.'));
       return;
     }
-    if (!deferred.promise.isPending()) {
+    if (connected) {
       return;
     }
     if (!shouldContinue()) {
@@ -107,19 +108,19 @@ function connectEndpoint_p(endpoint: BaseEndpoint, timeout: number, shouldContin
     }
 
     logger.trace('Attempting to connect to ' + endpoint.toString());
-    endpoint.connect_p()
-    .then(function(connected) {
-      if (connected) {
+    ignoreFailure(endpoint.connect_p()
+    .then(function(accepted) {
+      if (accepted) {
         logger.trace('Successfully connected to ' + endpoint.toString() +
           ' after ' + elapsed + 'ms');
         clearTimeout(timeoutId);
+        connected = true;
         deferred.resolve(true);
         return;
       } else {
         logger.trace('Failed to connect to ' + endpoint.toString());
       }
-    })
-    .eat();
+    }));
 
     lastInterval = intervals.shift() || maxInterval;
     setTimeout(attemptToConnect, lastInterval);
@@ -159,7 +160,7 @@ class Scheduler extends events.EventEmitter {
   spawnWorker(appSpec: AppSpec, workerData?: Record<string, any>): WorkerEntry {
     var self = this;
 
-    var defer = Q.defer<AppWorkerHandle>();
+    var defer = Promise.withResolvers<AppWorkerHandle>();
 
     var idleTimeout = 5 * 1000;
     if (appSpec.settings.appDefaults && (appSpec.settings.appDefaults.idleTimeout || appSpec.settings.appDefaults.idleTimeout === 0)){
@@ -192,37 +193,46 @@ class Scheduler extends events.EventEmitter {
     // jcheng 8/22/2013: I'm not sure we still need this; the leak might have
     // been because connectEndpoint_p (er, its predecessor) did not resolve or
     // reject the deferred when shouldContinue was false.
-    defer.promise
-    .fin(function() {
+    ignoreFailure(defer.promise.finally(function() {
       doReject = function() {};
-    })
-    .eat();
+    }));
 
-    this.$transport!.alloc_p()
-    .then(function(endpoint) {
+    crashOnFailure(launch_p().catch(function(err) {
+      doReject(err);
+    }));
+
+    return workerEntry;
+
+    async function launch_p() {
+      var endpoint = await self.$transport!.alloc_p();
 
       logFilePath = self.getLogFilePath(appSpec, endpoint);
       if (!appSpec.runAs)
         throw new Error("No user specified");
 
       var deleteLogFileOnExit = false;
+      var exited = false;
       var pw: User | null = null;
-      // The lookup is part of workerPromise so that if it fails, the cleanup
-      // below runs too.
-      var workerPromise = Q(userDb.lookupUser_p(appSpec.runAs as string))
-      .then(function(user) {
+
+      async function lookUpAndLaunch_p() {
         // May be null; launchWorker_p turns that into the existing
         // "User ... does not exist" error.
-        pw = user;
+        pw = await userDb.lookupUser_p(appSpec.runAs as string);
         logger.trace('Launching ' + appSpec.appDir + ' as ' + appSpec.runAs +
           ' with on ' + endpoint.toString());
         return app_worker.launchWorker_p(
           appSpec, pw!, endpoint, logFilePath, workerId);
-      });
+      }
 
-      var exitPromise: Q.Promise<ExitStatus> = workerPromise.invoke('getExit_p');
-      exitPromise
-      .fin(function() {
+      // The lookup is part of workerPromise so that if it fails, the cleanup
+      // below runs too.
+      var workerPromise = lookUpAndLaunch_p();
+      var exitPromise: Promise<ExitStatus> = workerPromise.then(function(appWorker) {
+        return appWorker.getExit_p();
+      });
+      ignoreFailure(exitPromise
+      .finally(function() {
+        exited = true;
         if (self.$workers[workerId]) {
           self.$workers[workerId].close();
         }
@@ -251,61 +261,50 @@ class Scheduler extends events.EventEmitter {
             logger.trace('Declining to delete log file of successful execution: ' + logFilePath);
           }
         }
-      })
-      .eat();
+      }));
 
-      return workerPromise.then(function(appWorker) {
-        var appWorkerHandle = new AppWorkerHandle(appSpec, endpoint,
-          logFilePath, exitPromise,
-          _.bind(appWorker.kill, appWorker));
+      var appWorker = await workerPromise;
+      var appWorkerHandle = new AppWorkerHandle(appSpec, endpoint,
+        logFilePath, exitPromise,
+        _.bind(appWorker.kill, appWorker));
 
-        workerEntry.on("idletimeout", () => {
-          logger.trace("Timeout expired. Killing process.");
-          deleteLogFileOnExit = true;
-          if (!appWorker.isRunning()) {
-            logger.trace('Process on ' + endpoint.toString() + ' is already gone');
-          } else {
-            logger.trace('Interrupting process on socket ' + endpoint.toString());
-            try {
-              appWorker.kill();
-            } catch (err: any) {
-              logger.error('Failed to kill process on ' + endpoint.toString() + ': ' + err.message);
-            }
+      workerEntry.on("idletimeout", () => {
+        logger.trace("Timeout expired. Killing process.");
+        deleteLogFileOnExit = true;
+        if (!appWorker.isRunning()) {
+          logger.trace('Process on ' + endpoint.toString() + ' is already gone');
+        } else {
+          logger.trace('Interrupting process on socket ' + endpoint.toString());
+          try {
+            appWorker.kill();
+          } catch (err: any) {
+            logger.error('Failed to kill process on ' + endpoint.toString() + ': ' + err.message);
           }
-        });
-
-        var initTimeout = 60 * 1000;
-        if (appSpec.settings.appDefaults && appSpec.settings.appDefaults.initTimeout){
-          initTimeout = appSpec.settings.appDefaults.initTimeout * 1000;
         }
-
-        var connectPromise = connectEndpoint_p(endpoint,
-            initTimeout, _.bind(exitPromise.isPending, exitPromise));
-
-        connectPromise
-        .then(function() {
-          // Trigger the idle timer to ensure that this worker doesn't spin up,
-          // never get used, and run indefinitely.
-          workerEntry.startIdleTimer();
-
-          return defer.resolve(appWorkerHandle);
-          },
-          doReject
-        )
-        .done();
-
-        exitPromise.fin(function() {
-          doReject(new Error('The application exited during initialization.'));
-        })
-        .eat();
       });
-    })
-    .fail(function(error: any) {
-      doReject(error);
-    })
-    .done();
 
-    return workerEntry;
+      var initTimeout = 60 * 1000;
+      if (appSpec.settings.appDefaults && appSpec.settings.appDefaults.initTimeout){
+        initTimeout = appSpec.settings.appDefaults.initTimeout * 1000;
+      }
+
+      var connectPromise = connectEndpoint_p(endpoint,
+          initTimeout, function() { return !exited; });
+
+      crashOnFailure(connectPromise.then(function() {
+        // Trigger the idle timer to ensure that this worker doesn't spin up,
+        // never get used, and run indefinitely.
+        workerEntry.startIdleTimer();
+
+        return defer.resolve(appWorkerHandle);
+        },
+        doReject
+      ));
+
+      ignoreFailure(exitPromise.finally(function() {
+        doReject(new Error('The application exited during initialization.'));
+      }));
+    }
   }
 
   getLogFilePath(appSpec: AppSpec, endpoint: BaseEndpoint) {
@@ -321,9 +320,9 @@ class Scheduler extends events.EventEmitter {
 
   shutdown() {
     return _.each(_.values(this.$workers), function(worker) {
-      if (worker.promise.isFulfilled()) {
+      if (worker.handle) {
         try {
-          worker.promise.inspect().value!.kill(true);
+          worker.handle.kill(true);
         } catch (err: any) {
           logger.error('Failed to kill process: ' + err.message);
         }
@@ -334,8 +333,8 @@ class Scheduler extends events.EventEmitter {
   dump() {
     logger.info('Dumping up to ' + _.size(this.$workers) + ' worker(s)');
     _.each(_.values(this.$workers), function(worker) {
-      if (worker.promise.isFulfilled()) {
-        console.log(util.inspect(summarizeWorker(worker.promise.inspect().value!),
+      if (worker.handle) {
+        console.log(util.inspect(summarizeWorker(worker.handle),
           false, null, true
         ));
       }

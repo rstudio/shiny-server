@@ -17,7 +17,7 @@
 // the 500 page.
 
 var assert = require('assert');
-var Q = require('q');
+var { setTimeout: delay } = require('timers/promises');
 var rewire = require('rewire');
 
 var Scheduler = rewire('../dist/scheduler/scheduler.js');
@@ -31,7 +31,7 @@ function makeEndpoint(succeedOnAttempt) {
     attempts: 0,
     connect_p: function() {
       this.attempts++;
-      return Q.resolve(this.attempts >= succeedOnAttempt);
+      return Promise.resolve(this.attempts >= succeedOnAttempt);
     },
     toString: function() { return 'port 1234'; }
   };
@@ -74,7 +74,7 @@ describe('connectEndpoint_p', function() {
   });
 
   it('aborts immediately when shouldContinue() is already false', function() {
-    // In production shouldContinue is bound to exitPromise.isPending, so this
+    // In production shouldContinue tells whether the process is still there, so this
     // is the "the process died while we were waiting for it" path.
     var endpoint = makeEndpoint(Infinity);
     return connectEndpoint_p(endpoint, 5000, function() { return false; })
@@ -128,7 +128,7 @@ describe('connectEndpoint_p', function() {
     // connectEndpoint_p is assigned null and never reassigned, so the
     // `clearTimeout(timeoutId)` on the success path is a no-op and the pending
     // retry timer is *not* cancelled. What stops the retry loop is the
-    // `!deferred.promise.isPending()` guard at the top of attemptToConnect.
+    // `connected` guard at the top of attemptToConnect.
     // The visible consequence is only that one dead timer is left to fire (up
     // to 500ms), not that extra connections are made -- but anyone "fixing"
     // the unused variable should know the guard is what's load-bearing.
@@ -138,7 +138,7 @@ describe('connectEndpoint_p', function() {
       assert.strictEqual(endpoint.attempts, 1);
       // Wait past the first ladder interval; the queued timer fires and must
       // not produce another connect_p call.
-      return Q.delay(null, 120);
+      return delay(120);
     })
     .then(function() {
       assert.strictEqual(endpoint.attempts, 1);

@@ -13,7 +13,7 @@
 import crypto = require("crypto");
 import EventEmitter = require('events');
 import '../core/log';
-import type Q = require('q');
+import { ignoreFailure } from '../core/qutil';
 import type AppWorkerHandle = require('../worker/app-worker-handle');
 
 /**
@@ -29,7 +29,8 @@ import type AppWorkerHandle = require('../worker/app-worker-handle');
  *    possible for the process to be launched but fail during startup (i.e. it
  *    never starts listening for connections on the expected port before either
  *    exiting or timing out (app_init_timeout)), in which case the promise will
- *    be rejected.
+ *    be rejected. Once the launch has succeeded, `handle` is that object, for
+ *    code that can't wait.
  *
  * 3. An "idletimeout" event which will fire after the worker has been unused
  *    for idleTimeout milliseconds (specified by app_idle_timeout).
@@ -38,19 +39,23 @@ import type AppWorkerHandle = require('../worker/app-worker-handle');
  */
 class WorkerEntry extends EventEmitter {
   id: string;
-  promise: Q.Promise<AppWorkerHandle>;
+  promise: Promise<AppWorkerHandle>;
+  handle?: AppWorkerHandle;
   data: Record<string, any>;
   idleTimeout: number;
   closed: boolean;
   pendingReleaseTimers: NodeJS.Timeout[];
   timer?: NodeJS.Timeout | null;
 
-  constructor(promise: Q.Promise<AppWorkerHandle>, data: Record<string, any>, idleTimeout: number) {
+  constructor(promise: Promise<AppWorkerHandle>, data: Record<string, any>, idleTimeout: number) {
     super();
     // Because appSpec will no longer uniquely identify a worker, assign a
     // random ID to each worker for addressing purposes.
     this.id = crypto.randomBytes(8).toString('hex');
     this.promise = promise;
+    ignoreFailure(promise.then(handle => {
+      this.handle = handle;
+    }));
     this.data = data;
     this.data.httpConn = 0;
     this.data.sockConn = 0;

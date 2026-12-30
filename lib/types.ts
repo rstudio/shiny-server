@@ -14,7 +14,6 @@
 // Types that several folders share. Nothing here exists at runtime.
 
 import type http = require('http');
-import type Q = require('q');
 import type { BaseEndpoint } from './transport/shared';
 
 /** A request that this server received, so it always has a URL. */
@@ -46,7 +45,7 @@ export interface Router {
 /** How this process connects to its workers. */
 export interface Transport {
   setSocketDir(path?: string): void;
-  alloc_p(): Q.Promise<BaseEndpoint>;
+  alloc_p(): Promise<BaseEndpoint>;
 }
 
 /** An account, as lib/core/user-db.ts looks it up. */
