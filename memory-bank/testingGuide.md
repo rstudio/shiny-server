@@ -15,7 +15,7 @@ be named explicitly wherever tests are invoked:
 | `npm test` | `mocha test test/integration` — unit tests **and** the fast integration tier | nothing beyond `npm ci` |
 | `npm run test:unit` | `mocha test` only | nothing |
 | `npm run test:integration` | `mocha test/integration` only | nothing |
-| `npm run test:r` | `mocha test/integration-r` — real R processes, and a Python one | R with the `shiny` package. Tests that need more skip themselves: `rmarkdown`, or the virtual environment of `dev/apps/py-hello` (`uv sync --project dev/apps/py-hello`). CI has neither, so run these after changing an adapter |
+| `npm run test:r` | `mocha test/integration-r` — real R processes, and a Python one | R with the `shiny` package. Tests that need more skip themselves: `rmarkdown`, or the virtual environment of `dev/apps/py-hello` (`uv sync --project dev/apps/py-hello`). CI installs all of it, and fails if any test is skipped |
 
 `test/support/` holds the harness and is deliberately *not* a test directory, so mocha
 never loads it directly.
