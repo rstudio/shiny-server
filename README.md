@@ -44,10 +44,10 @@ Now start a web browser and point it to `http://<hostname>:3838/APP_NAME/`
 
 Apps can be written in R or Python, or as R Markdown or Quarto documents. See [which files make a folder an app](https://github.com/rstudio/shiny-server/blob/master/docs/app-folders.md) for what Shiny Server runs, and what it doesn't.
 
-To customize any of the above, or to explore the other ways Shiny Server can host Shiny apps, see the [Shiny Server Configuration Reference](https://rstudio.github.io/shiny-server/latest/#configuration-settings) for details on the various ways Shiny Server can be configured.
+To customize any of the above, or to explore the other ways Shiny Server can host Shiny apps, see the [Shiny Server Configuration Reference](https://docs.posit.co/shiny-server/#configuration-settings) for details on the various ways Shiny Server can be configured.
 
 ## Documentation & Contact & Support
 
-See [the Administrator's Guide to Shiny Server](https://rstudio.github.io/shiny-server/latest/) for more complete documentation regarding the setup and management of Shiny Server.
+See [the Administrator's Guide to Shiny Server](https://docs.posit.co/shiny-server/) for more complete documentation regarding the setup and management of Shiny Server.
 
 Please direct questions to the [Shiny Community discussion board](https://community.rstudio.com/c/shiny). If you're interested in Professional Support, please look at our commercial [Shiny Server Pro](https://www.rstudio.com/products/shiny-server-pro/) product.
