@@ -59,7 +59,7 @@ describe('DirectoryRouter, looking for apps', function() {
   // The same order app_dir uses (see test/router.js).
   for (const [files, mode] of [
     [['app.R', 'app.py', 'foo.qmd'], 'shiny'],
-    [['app.py', 'foo.qmd', 'report.Rmd'], 'rmd'],
+    [['app.py', 'index.Rmd', 'index.html'], 'shiny-python'],
     [['app.py', 'index.qmd', 'index.html'], 'shiny-python'],
     [['penguins.qmd'], 'rmd']
   ]) {

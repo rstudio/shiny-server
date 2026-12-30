@@ -41,7 +41,7 @@ local({
   }
 
   # Quarto turns a Shiny document with Python code into an app.py, which the
-  # routers prefer to a .qmd. If such a document gets here, its app.py is
+  # routers prefer to documents. If such a document gets here, its app.py is
   # missing, and the error of rmarkdown::run() doesn't say so.
   #
   # Only for after a failure: we can't be sure which language Quarto used (the
@@ -49,11 +49,6 @@ local({
   hintMissingAppPy <<- function(dir) {
     docs <- sort(list.files(dir, "^[^_].*\\.[rq]md$", ignore.case = TRUE),
       method = "radix")
-    # With an .Rmd, R runs the folder even if there is an app.py.
-    if (length(docs) == 0 || any(grepl("\\.rmd$", docs, ignore.case = TRUE))) {
-      return(invisible())
-    }
-
     # Like rmarkdown::run(): the main document, else the first one for Shiny.
     main <- grep("^(index|ui)\\.", docs, ignore.case = TRUE, value = TRUE)
     if (length(main) > 0) {
@@ -74,8 +69,10 @@ local({
       }
       execute <- header[["execute"]]
       engine <- c(header[["engine"]], if (is.list(execute)) execute[["engine"]])
-      # With R code, or if the header says so, Quarto uses knitr and R.
-      if (has_chunk("python") && !has_chunk("r") && !("knitr" %in% engine) &&
+      # With R code, or if the header says so, Quarto uses knitr and R. It
+      # always does for an .Rmd.
+      if (grepl("\\.qmd$", doc, ignore.case = TRUE) && has_chunk("python") &&
+          !has_chunk("r") && !("knitr" %in% engine) &&
           is.null(header[["knitr"]])) {
         message(doc, " looks like a Shiny document with Python code, but there ",
           "is no app.py. Run `quarto render ", doc, "`, and copy all the files ",

@@ -268,6 +268,22 @@ var APPS = [
     files: {'foo.qmd': pyDoc('server: shiny\nknitr: true')}
   },
   {
+    name: 'says so for a main .qmd beside an .Rmd', dir: 'python-qmd-rmd',
+    noServer: true, page: /The application failed to start/,
+    log: /index\.qmd looks like a Shiny document with Python code/,
+    files: {
+      'index.qmd': pyDoc('server: shiny'), 'notes.Rmd': doc('notes', 'author: me')
+    }
+  },
+  {
+    name: 'does not ask for app.py for an .Rmd with Python code',
+    dir: 'python-rmd', noServer: true,
+    page: /The application failed to start/, log: /Error/, notLog: /app\.py/,
+    files: {
+      'foo.Rmd': pyDoc('server: shiny'), 'global.R': 'stop("no")\n'
+    }
+  },
+  {
     name: 'logs the calls that failed in a document', dir: 'failed-calls',
     noServer: true, page: /The application failed to start/,
     log: /Calls:.*fails_here/,

@@ -66,9 +66,9 @@ describe('SingleAppRouter', function() {
     });
   });
 
-  it('prefers an .Rmd file over app.py', function() {
-    return modeFor_p(['app.py', 'foo.qmd', 'report.Rmd']).then(function(mode) {
-      assert.strictEqual(mode, 'rmd');
+  it('prefers app.py over .Rmd files', function() {
+    return modeFor_p(['app.py', 'index.Rmd', 'report.Rmd']).then(function(mode) {
+      assert.strictEqual(mode, 'shiny-python');
     });
   });
 
