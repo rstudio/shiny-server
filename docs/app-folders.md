@@ -2,22 +2,24 @@
 
 Shiny Server looks at the names of the files in a folder to decide how to run it. This page lists what it runs, and what it doesn't. It applies to `site_dir`, `app_dir`, `user_dirs` and `user_apps`.
 
+The first match wins, in the order of this page: [R apps](#r-apps), then [documents](#documents), then [Python apps](#python-apps), then [files](#files).
+
 The tables only name the files that matter. An app can have any other files and folders, too.
 
 ## R apps
 
-These need the `shiny` package. The last row also needs `rmarkdown` 2.10 or newer.
+These need the `shiny` package. A document as the UI also needs `rmarkdown` 2.10 or newer. The first row that matches wins:
 
-| Files | What runs |
-|---|---|
-| `app.R` | `app.R` |
-| `server.R` and `ui.R` | `server.R`, with `ui.R` as its UI |
-| `server.R` and `www/index.html` | `server.R`, with that page as its UI |
-| `server.R` and a [Shiny document](#shiny-documents) | `server.R`, with the document as its UI |
+| Rank | Files | What runs |
+|---|---|---|
+| 1 | `server.R` and `ui.R` | `server.R`, with `ui.R` as its UI |
+| 2 | `server.R` and `www/index.html` | `server.R`, with that page as its UI |
+| 3 | `server.R` and a [Shiny document](#shiny-documents), without `app.R` | `server.R`, with the document as its UI |
+| 4 | `app.R`, without `server.R` | `app.R` |
 
-If there is an `app.R` as well as a `server.R`, Shiny uses `server.R` and ignores `app.R`. Keep only one of them.
+Shiny ignores `app.R` if there is a `server.R`, even one without a UI. Keep only one of them.
 
-For a document as the UI, the name must be exactly `server.R`, with an upper-case `R`, and there must be no `ui.R`, `www/index.html` or `app.R`. So documents in the folder of an app that has its own UI don't change the app.
+For a document as the UI, the name must be exactly `server.R`, with an upper-case `R`. Documents in the folder of an app that has its own UI don't change the app.
 
 ## Documents
 

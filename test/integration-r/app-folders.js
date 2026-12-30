@@ -92,6 +92,22 @@ var APPS = [
     }
   },
   {
+    name: 'prefers ui.R to www/index.html', dir: 'ui-r-www',
+    page: /from ui\.R/, live: FROM_SERVER_R,
+    files: {
+      'ui.R': 'fluidPage(h1("from ui.R"), textOutput("t"))\n',
+      'www/index.html': '<html><head></head><body>from www</body></html>\n'
+    }
+  },
+  {
+    name: 'prefers www/index.html to app.R', dir: 'www-app-r',
+    page: /from www/,
+    files: {
+      'app.R': APP_R,
+      'www/index.html': '<html><head></head><body>from www</body></html>\n'
+    }
+  },
+  {
     name: 'prefers app.R to app.py', dir: 'app-r-app-py', noServer: true,
     page: /from app\.R/, files: {'app.R': APP_R, 'app.py': ''}
   },
