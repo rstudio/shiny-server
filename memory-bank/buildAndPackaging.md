@@ -1,6 +1,6 @@
 ---
 title: Build And Packaging
-description: How Shiny Server is vendored and shipped — CMake/CPack orchestration, the vendored Node runtime (ext/node, install-node.sh, bin/node and bin/npm shims, .nvmrc), the vendored pandoc, the launcher script, .deb/.rpm construction with their postinst/posttrans/prerm scripts, the installed /opt/shiny-server layout, systemd service registration, Jenkins CI, developer setup on Linux vs macOS, and the gotchas that break builds.
+description: How Shiny Server is vendored and shipped — CMake/CPack orchestration, the vendored Node runtime (ext/node, install-node.sh, bin/node and bin/npm shims, .nvmrc), the vendored pandoc, the launcher script, .deb/.rpm construction with their postinst/posttrans/prerm scripts, the installed /opt/shiny-server layout, systemd service registration, how GitHub Actions builds and Jenkins publishes, developer setup on Linux vs macOS, and the gotchas that break builds.
 ---
 
 # Build And Packaging
@@ -101,8 +101,8 @@ Both are three-line `sh` scripts that resolve relative to their own directory
 the vendored node, bypassing the deleted symlink.
 
 **This is the contract for all project tooling.** `tools/preflight.sh:9` runs
-`bin/node tools/check-licenses.js`; CI runs mocha via `./bin/node`
-(`Jenkinsfile:108`). Using your own `node`/`npm` from `nvm` or Homebrew is
+`bin/node tools/check-licenses.js`; the `test-oldest`
+CI job runs mocha with it. Using your own `node`/`npm` from `nvm` or Homebrew is
 means testing with another runtime than the one that ships. `.nvmrc` exists mostly so
 `install-node.sh` has a single source of truth; a developer who `nvm use`s it
 gets the same Node as a bonus, not as the supported path.
@@ -178,8 +178,8 @@ splits it into major/minor/patch (`CMakeLists.txt:17-22`), and appends
 (`CMakeLists.txt:7-11`). So a package version is `1.5.24.0` locally and
 `1.5.24.<jenkins build>` in CI. Two files are also written into the build dir:
 `VERSION` (that four-part string) and `GIT_VERSION` (`git describe --tags
---dirty`) — `CMakeLists.txt:26-31`. CI uploads `VERSION` next to the package
-so downstream tooling can discover the latest build (`Jenkinsfile:61`).
+--dirty`) — `CMakeLists.txt:26-31`. Jenkins uploads `VERSION` next to the package
+so downstream tooling can discover the latest build.
 
 Final filename is lowercased `shiny-server-<version>-<arch>.<ext>`
 (`CPACK_PACKAGE_FILE_NAME` in `CMakeLists.txt`). `make-package.sh` passes the arch,
@@ -206,8 +206,7 @@ i.e. it **smuggles an entire extra spec section into the generated spec file
 through the `%post` script body**, because CPack has no `%posttrans` support.
 The service is started from `%posttrans` rather than `%post` so that on
 upgrade it starts *after* the old package's files have been removed. This hack
-is fragile against CMake versions: `docker/jenkins/Dockerfile.centos8:27`
-explicitly warns to avoid CMake 3.18-3.20 "due to `%posttrans` issue".
+is fragile against CMake versions: avoid CMake 3.18-3.20 "due to `%posttrans` issue".
 
 Also note, in `CMakeLists.txt`: `%define ignore #` plus
 `CPACK_RPM_USER_FILELIST "%ignore /opt"` — a workaround so the RPM does not
@@ -255,34 +254,34 @@ changing any package script. CI runs it for both packages.
 
 ## CI
 
-`Jenkinsfile` (open source) and `Jenkinsfile.internal` are near-identical
-copies that diverge only in target platforms and publishing:
+**GitHub Actions builds and tests the packages; Jenkins publishes them.** So the
+released packages are the ones that were tested. For each push to `master`,
+`Jenkinsfile`:
 
-- Parallel Docker containers built from `docker/jenkins/Dockerfile.<os>`:
-  `ubuntu-20.04` + `centos8` public (`Jenkinsfile:80-83`), `ubuntu-18.04` +
-  `centos7` internal (`Jenkinsfile.internal:108-111`). x86_64 only:
-  **no ARM64 package is built.** On ARM64, GitHub Actions runs just the
-  root-only tests (`.github/workflows/ci.yml`).
-- Workspace wiped and `git clean -ffdx`ed every run (`Jenkinsfile:12-16`);
-  nothing is incremental. Stages: `make-package-jenkins.sh` → mocha via
-  `./bin/node` → `tools/preflight.sh` (license + upstream-merge checks) →
-  upload.
-- `packaging/make-package-jenkins.sh` runs `make-package.sh`, and then
-  fails the build if `git diff --stat` is non-empty — because **the `tsc` output
-  `.js` files are checked in** next to their `.ts` sources, and a build that
-  regenerates them differently means someone forgot to commit.
-- Public job uploads the package plus `VERSION` to S3 and calls
-  `docker/jenkins/publish-build.sh`, which commits a Markdown metadata file to
-  `rstudio/latest-builds` (only from `master`). Internal job pushes to
-  Cloudsmith instead, with the S3 stage commented out
-  (`Jenkinsfile.internal:145-160`).
-- `docker/jenkins/publish-build.sh:113-118` infers open-source vs professional
-  by testing for `CMakeOverlay.txt` — the same file CMake conditionally
-  includes in `CMakeLists.txt`. That overlay is the Shiny Server Pro
-  hook; it is absent from this repo.
+1. runs `docker/jenkins/get-packages.sh`, which starts `ci.yml` through the API with
+   Jenkins's own build number, waits for all its checks, and downloads the packages.
+   It stops if a check fails, if the branch has a newer commit by then (GitHub
+   starts runs for a branch, not a commit), or if a version is not the expected one;
+2. uploads each package and `VERSION` to S3, which `download3.rstudio.org` serves;
+3. runs `docker/jenkins/publish-build.sh`, which commits a Markdown file about the
+   build to `rstudio/latest-builds`, for the dailies page.
 
-GitHub Actions also builds both packages, only to test them; releases come from
-Jenkins. The `package` job makes both on Ubuntu 24.04, without a compiler, and
+`ci.yml` doesn't run on pushes to `master` by itself, because this run has the same
+checks. To try again after a check failed for no good reason, build again in
+Jenkins: re-running the job on GitHub doesn't publish anything.
+
+Jenkins also builds branches whose name starts with `ci-`. It does steps 1 and 2 for
+them, into `branches/<name>/` in S3. Use such a name to try a change to these steps.
+
+The S3 folders `ubuntu-20.04` and `centos8` are only names by now: both packages are
+built on Ubuntu 24.04.
+
+`Jenkinsfile.internal` is from the internal copy of this repo. Its build images were
+never here, so it can't run from this one. `publish-build.sh` tells the open-source
+and professional editions apart by `CMakeOverlay.txt`, which CMake includes if it
+exists; that is the Shiny Server Pro hook, and it isn't in this repo.
+
+The `package` job makes both packages on Ubuntu 24.04, without a compiler, and
 passes them on. `package-scripts` (.deb) and `package-scripts-rpm`
 install, upgrade and remove them. `test-package` (.deb), `test-package-rpm` and
 `test-package-sles` run real apps in real R;
@@ -326,8 +325,7 @@ is a *development* platform only; releases are Linux-only.
 
 ## Docker
 
-- `docker/jenkins/` is real and load-bearing: it is where the CI build images
-  come from.
+- `docker/jenkins/` has no images any more, only the scripts for `Jenkinsfile`.
 - `docker/ubuntu16.04/` plus `docker/README.md` is a legacy developer image. It
   is stale — Ubuntu 16.04, R from a dead apt line, and it bootstraps by
   downloading a prebuilt `ubuntu-12.04` .deb from S3

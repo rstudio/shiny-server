@@ -31,26 +31,15 @@ def getPathFromBranch(branch_name) {
   return path
 }
 
-def getPackageTypeFromOs(os) {
-  def type = ''
-  if (os.contains('ubuntu')) {
-    type = 'deb'
-  } else {
-    type = 'rpm'
-  }
-  return type
-}
+// Uploads a package that docker/jenkins/get-packages.sh got.
+def s3_upload(os, arch, suffix) {
 
-def s3_upload(os, arch) {
-
-  // Derive path components from job name and OS
+  // Derive path components from job name and branch
   def bucket = getBucketFromJobName(env.JOB_NAME)
   def path = getPathFromBranch(env.BRANCH_NAME)
-  def type = getPackageTypeFromOs(os)
 
-  // Determine the name of the file we just built
   def file = sh(
-    script: "basename \$(ls packaging/build/*.${type})",
+    script: "basename \$(ls packaging/build/*-${suffix})",
     returnStdout: true
   ).trim()
 
@@ -63,9 +52,9 @@ def s3_upload(os, arch) {
     // Publish the uploaded build to the dailies page (only for builds from
     // master)
     withCredentials([usernamePassword(credentialsId: 'posit-jenkins-rstudio', usernameVariable: 'GITHUB_USERNAME', passwordVariable: 'GITHUB_PAT')]) {
-        sh "docker/jenkins/publish-build.sh --platform ${os} --url https://s3.amazonaws.com/${bucket}/${os}/${arch}/${file} --pat ${GITHUB_PAT} --file packaging/build/${file}"
+        sh "docker/jenkins/publish-build.sh --platform ${os} --url https://s3.amazonaws.com/${bucket}/${os}/${arch}/${file} --file packaging/build/${file}"
     }
-  
+
   } else {
     // If the path is non-empty, we're on a branch other than master, and its
     // name should be included in the object paths.
@@ -77,54 +66,32 @@ def s3_upload(os, arch) {
 
 try {
     timestamps {
-        def containers = [
-          [os: 'ubuntu-20.04', arch: 'x86_64'],
-          [os: 'centos8', arch: 'x86_64']
+        // The folders in S3, and the end of the package's name.
+        def packages = [
+          [os: 'ubuntu-20.04', arch: 'x86_64', suffix: 'amd64.deb'],
+          [os: 'centos8', arch: 'x86_64', suffix: 'x86_64.rpm']
         ]
-        def parallel_containers = [:]
-        for (int i = 0; i < containers.size(); i++) {
-            def index = i
-            parallel_containers["${containers[i].os}-${containers[i].arch}"] = {
-                def current_container = containers[index]
-                node('docker') {
-                    stage('prepare ws/container'){
-                      prepareWorkspace()
-                      def image_tag = "${current_container.os}-${current_container.arch}"
-                      container = pullBuildPush(image_name: 'jenkins/shiny-server', dockerfile: "docker/jenkins/Dockerfile.${current_container.os}", image_tag: image_tag, build_arg_jenkins_uid: 'JENKINS_UID', build_arg_jenkins_gid: 'JENKINS_GID')
-                    }
-                    container.inside() {
-                        withEnv(["OS=${current_container.os}", "ARCH=${current_container.arch}"]) {
-                          stage('make package'){
-                              sh """
-                              if [ -f ./packaging/make-package-jenkins.sh ]; then
-                                ./packaging/make-package-jenkins.sh
-                                else
-                                ./packaging/make-package.sh
-                              fi
-                              """
-                          }
-                          stage('run tests') {
-                              // Need npm install so npm modules required for testing are available
-                              // Note: mocha is not recursive, so each test
-                              // directory has to be named explicitly. Keep this
-                              // in sync with the "test" script in package.json.
-                              sh './bin/node ./node_modules/mocha/bin/mocha test test/integration'
-                          }
-                        }
-                    }
-                    stage('check licenses') {
-                        sh 'tools/preflight.sh'
-                    }
-                    stage('s3 upload') {
-                        s3_upload(current_container.os, current_container.arch)
+        node('docker') {
+            stage('prepare ws') {
+                prepareWorkspace()
+            }
+            // GitHub Actions builds the packages and tests them. Nothing is
+            // uploaded unless all of its checks pass.
+            stage('build and test on GitHub') {
+                timeout(time: 60, unit: 'MINUTES') {
+                    withCredentials([usernamePassword(credentialsId: 'posit-jenkins-rstudio', usernameVariable: 'GITHUB_USERNAME', passwordVariable: 'GITHUB_PAT')]) {
+                        sh 'docker/jenkins/get-packages.sh'
                     }
                 }
             }
+            stage('s3 upload') {
+                for (int i = 0; i < packages.size(); i++) {
+                    s3_upload(packages[i].os, packages[i].arch, packages[i].suffix)
+                }
+            }
         }
-        parallel parallel_containers
 
         if (env.BRANCH_NAME == 'master') {
-          build job: 'shiny/test-shiny-server-os', wait: false
           sendNotifications slack_channel: SLACK_CHANNEL
         }
     }
