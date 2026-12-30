@@ -48,8 +48,8 @@ describe('DirectoryRouter, looking for apps', function() {
   });
 
   function failToList(code) {
-    sandbox.stub(fs, 'readdir').callsFake((p, ...rest) =>
-      rest.at(-1)(Object.assign(new Error(code), {code: code})));
+    sandbox.stub(fs.promises, 'readdir')
+      .rejects(Object.assign(new Error(code), {code: code}));
   }
 
   function get_p(url) {

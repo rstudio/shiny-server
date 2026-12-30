@@ -14,10 +14,9 @@ import fs = require('fs');
 import path = require('path');
 import send = require('send');
 import url_util = require('../core/url-util');
-import Q = require('q');
 import regexp_quote = require('../core/re-quote');
 import _ = require('underscore');
-import qutil = require('../core/qutil');
+import { crashOnFailure, ignoreFailure, forEachPromise_p, map_p } from '../core/qutil';
 import render = require('../core/render');
 import { AppSpec } from '../worker/app-spec';
 import readAsUser = require('../core/read-as-user');
@@ -75,7 +74,7 @@ class DirectoryRouter {
     this.$rePath = new RegExp('^' + regexp_quote(prefix) + '(?=/|$)');
   }
 
-  getAppSpec_p(req: Request, res?: Response): Q.Promise<any> {
+  async getAppSpec_p(req: Request, res?: Response): Promise<any> {
     var self = this;
 
     var reqUrl = url_util.parseRequestUrl(req.url);
@@ -83,7 +82,7 @@ class DirectoryRouter {
     var pathname = reqUrl.pathname!;
     var m = this.$rePath.exec(pathname);
     if (!m)
-      return Q.resolve(null);
+      return null;
     var prefix = m[0];
     var suffix = pathname.substring(prefix.length);
 
@@ -97,113 +96,112 @@ class DirectoryRouter {
       // writing a 403 to it would throw and take the whole server down.
       // Refuse it the way any unroutable SockJS URL is refused.
       if (!res)
-        return Q.resolve(null);
+        return null;
       render.sendPage(res, 403, 'Forbidden', {
         template: 'error-403',
         templateDir: self.$settings.templateDir
       });
-      return Q.resolve(true);
+      return true;
     }
 
     var candidates = extractUnescapedDirs(suffix);
     if (!candidates || candidates.length == 0) {
-      return Q.resolve(null);
+      return null;
     }
 
-    var appDir: string;
-    return this.$findShinyDir_p(candidates)
-    .then(function(subpath: any) {
-      if (!subpath || !subpath.res)
-        return subpath;
-      appDir = path.join(self.$root, subpath.res.path);
-      return self.$mayRevealApp_p(appDir, subpath.res.path)
-      .then(function(allowed) { return allowed ? subpath : {isHidden: true}; });
-    })
-    .fail(function(err): any {
-      logger.error('Error finding Shiny dir: ' + err.message);
-      return {isHidden: true};
-    })
-    .then(function(subpath: any) {
-      // There is, or may be, an app that we can't show. Don't serve static
-      // files either: that would hand out its source.
-      if (subpath && subpath.isHidden)
-        return null;
+    var appDir = '';
+    var subpath: any;
+    try {
+      subpath = await this.$findShinyDir_p(candidates);
       if (subpath && subpath.res) {
-        // Shiny directory was found
-        if (subpath.res.rawPath == suffix) {
-          // Trailing slash was missing; redirect to add it. (Not expected for
-          // SockJS, which has no `res` to redirect.)
-          if (!res)
-            return null;
-          res.writeHead(301, {
-            'Location': reqUrl.pathname + '/' + (reqUrl.search || '')
-          });
-          res.end();
-          return true;
-        }
-        else {
-          var relURL = suffix.substring(subpath.res.rawPath.length);
+        appDir = path.join(self.$root, subpath.res.path);
+        if (!await self.$mayRevealApp_p(appDir, subpath.res.path))
+          subpath = {isHidden: true};
+      }
+    } catch(err: any) {
+      logger.error('Error finding Shiny dir: ' + err.message);
+      subpath = {isHidden: true};
+    }
 
-          if (res && subpath.indexHtml && relURL === '/'){
-            logger.debug("Serving index.html in lieu of index.Rmd.");
-            // This implies that we did not have an index.Rmd (in which case
-            // we would just run the app normally), but that we DO have an 
-            // index.html file. We want to make an exception to our general flow
-            // and, if the base URL is requested, serve this index.html file as
-            // rmarkdown would just return a 404.
-            var indexPath = path.join(appDir, subpath.indexHtml);
-            if (self.$readFilesAs) {
-              return self.$fileUser_p().then(function(user) {
-                return readAsUser.readFileAsUser(user, indexPath);
-              }).then(function(content) {
-                res.writeHead(200, { 'Content-Type': 'text/html' });
-                res.end(content, 'utf-8');
-                return true;
-              }, function(err) {
-                logUserReadFailure(err, indexPath);
-                return null;
-              });
-            }
-            Q.nfcall(fs.readFile, indexPath)
-            .then(function(content){
-              res.writeHead(200, { 'Content-Type': 'text/html' });
-              res.end(content, 'utf-8');
-            }, function(err){
-              logger.warn("Attempting to serve an index.html file for an Rmd directory, but unable to read file: " + indexPath);
-              render.sendPage(res, 500, 'Error Reading Index', {
-                template: 'error-500',
-                templateDir: self.$settings.templateDir
-              });
-            })
-            .done();
-            return true;
-          }
-
-          // deep clone settings to avoid others updating this object
-          var settings =  JSON.parse(JSON.stringify(self.$settings));
-
-          // Specify whether we're dealing with an Rmd or a Shiny app.
-          settings.mode = subpath.type;
-
-          // Valid request in an application path
-          var as = new AppSpec(appDir,
-            self.$runas, prefix + subpath.res.rawPath, self.$logdir,
-              settings);
-          return as;
-        }
-      } else {
-        // Not in Shiny app directory; serve statically. SockJS has no `res`
-        // to serve to.
+    // There is, or may be, an app that we can't show. Don't serve static
+    // files either: that would hand out its source.
+    if (subpath && subpath.isHidden)
+      return null;
+    if (subpath && subpath.res) {
+      // Shiny directory was found
+      if (subpath.res.rawPath == suffix) {
+        // Trailing slash was missing; redirect to add it. (Not expected for
+        // SockJS, which has no `res` to redirect.)
         if (!res)
           return null;
-        return self.$staticServe_p(req, res, reqUrl, suffix);
+        res.writeHead(301, {
+          'Location': reqUrl.pathname + '/' + (reqUrl.search || '')
+        });
+        res.end();
+        return true;
       }
-    });
+      else {
+        var relURL = suffix.substring(subpath.res.rawPath.length);
+
+        if (res && subpath.indexHtml && relURL === '/'){
+          logger.debug("Serving index.html in lieu of index.Rmd.");
+          // This implies that we did not have an index.Rmd (in which case
+          // we would just run the app normally), but that we DO have an 
+          // index.html file. We want to make an exception to our general flow
+          // and, if the base URL is requested, serve this index.html file as
+          // rmarkdown would just return a 404.
+          var indexPath = path.join(appDir, subpath.indexHtml);
+          if (self.$readFilesAs) {
+            var content: Buffer;
+            try {
+              content = await readAsUser.readFileAsUser(
+                await self.$fileUser_p(), indexPath);
+            } catch(err) {
+              logUserReadFailure(err, indexPath);
+              return null;
+            }
+            res.writeHead(200, { 'Content-Type': 'text/html' });
+            res.end(content, 'utf-8');
+            return true;
+          }
+          crashOnFailure(fs.promises.readFile(indexPath)
+          .then(function(content){
+            res.writeHead(200, { 'Content-Type': 'text/html' });
+            res.end(content, 'utf-8');
+          }, function(err){
+            logger.warn("Attempting to serve an index.html file for an Rmd directory, but unable to read file: " + indexPath);
+            render.sendPage(res, 500, 'Error Reading Index', {
+              template: 'error-500',
+              templateDir: self.$settings.templateDir
+            });
+          }));
+          return true;
+        }
+
+        // deep clone settings to avoid others updating this object
+        var settings =  JSON.parse(JSON.stringify(self.$settings));
+
+        // Specify whether we're dealing with an Rmd or a Shiny app.
+        settings.mode = subpath.type;
+
+        // Valid request in an application path
+        var as = new AppSpec(appDir,
+          self.$runas, prefix + subpath.res.rawPath, self.$logdir,
+            settings);
+        return as;
+      }
+    } else {
+      // Not in Shiny app directory; serve statically. SockJS has no `res`
+      // to serve to.
+      if (!res)
+        return null;
+      return self.$staticServe_p(req, res, reqUrl, suffix);
+    }
   }
 
-  $staticServe_p(req: Request, res: Response, reqUrl: any, suffix: string) {
+  $staticServe_p(req: Request, res: Response, reqUrl: any, suffix: string): Promise<any> {
     var self = this;
-    var deferred = Q.defer<any>();
+    var deferred = Promise.withResolvers<any>();
 
     function onError(err: any) {
       if (err.status == 404)
@@ -287,7 +285,7 @@ class DirectoryRouter {
             );
           }
         }
-      }).fail(function(err) {
+      }).catch(function(err) {
         deferred.reject(err);
       });
     }
@@ -315,11 +313,8 @@ class DirectoryRouter {
   // nothing, such as app pages and websockets, don't wait on it, except for an
   // app behind a symlink in a home directory ($mayRevealApp_p), or in a folder
   // that can't be listed. Where users come from LDAP, it is a network call.
-  $fileUser_p() {
-    var username = this.$readFilesAs!;
-    return Q.fcall<readAsUser.FileUser>(function(): any {
-      return readAsUser.requireFileUser(username);
-    });
+  async $fileUser_p(): Promise<readAsUser.FileUser> {
+    return readAsUser.requireFileUser(this.$readFilesAs!);
   }
 
   // Resolves to 'present' or 'absent' for the index.html at `indexPath`. With
@@ -331,33 +326,25 @@ class DirectoryRouter {
   // could have found that out themselves. (The owner-only fallback opens as
   // root, so there it still tells "missing" from "not yours"; it is for
   // development only.)
-  $indexHtmlState_p(indexPath: string): Q.Promise<string> {
-    if (!this.$readFilesAs) {
-      var deferred = Q.defer<string>();
-      fs.exists(indexPath, function(exists) {
-        deferred.resolve(exists ? 'present' : 'absent');
-      });
-      return deferred.promise;
-    }
+  async $indexHtmlState_p(indexPath: string) {
+    if (!this.$readFilesAs)
+      return await exists_p(indexPath) ? 'present' : 'absent';
 
-    return this.$fileUser_p().then(function(user) {
-      return readAsUser.openFileAsUser(user, indexPath);
-    }).then(
-      function(opened) {
-        // Only the answer is needed. Serving it opens it again, as the user.
-        closeQuietly(opened.fd);
-        return 'present';
-      },
-      function(err) {
-        if (err.code === 'ENOENT' || err.code === 'ENOTDIR')
-          return 'absent';
-        logUserReadFailure(err, indexPath);
-        return 'refused';
-      }
-    );
+    try {
+      var opened = await readAsUser.openFileAsUser(
+        await this.$fileUser_p(), indexPath);
+    } catch(err: any) {
+      if (err.code === 'ENOENT' || err.code === 'ENOTDIR')
+        return 'absent';
+      logUserReadFailure(err, indexPath);
+      return 'refused';
+    }
+    // Only the answer is needed. Serving it opens it again, as the user.
+    closeQuietly(opened.fd);
+    return 'present';
   }
 
-  $autoindex_p(req: Request, res: Response, apath: string, filter: RegExp | null) {
+  async $autoindex_p(req: Request, res: Response, apath: string, filter: RegExp | null) {
     var unescapedPath = url_util.decodePath(apath);
     var dirpath = path.normalize(path.join(this.$root, unescapedPath));
     var self = this;
@@ -369,101 +356,91 @@ class DirectoryRouter {
       return !(filter && filter.test(unescapedPath + name));
     }
 
-    return this.$listDirectory_p(dirpath, isListed)
-    .then(function(entries: any) {
-      if (!entries) {
-        // The user may not list this directory. Answer as if it didn't exist.
-        return null;
-      }
+    var entries: any = await this.$listDirectory_p(dirpath, isListed);
+    if (!entries) {
+      // The user may not list this directory. Answer as if it didn't exist.
+      return null;
+    }
 
-      entries.sort(function (a: any, b: any) {
-        return a.name.toLowerCase().localeCompare(b.name.toLowerCase());
-      });
-      var files: any[] = [];
-      var dirs: any[] = [];
-      _.each(entries, function(entry: any) {
-        if (entry.isDirectory) {
-          dirs.push(entry.name);
-        } else {
-          files.push(entry.name);
-        }
-      });
-      function linkifyAll(names: string[]) {
-        return _.map(names, function(name) {
-          return {
-            name: name,
-            url: encodeURIComponent(name)
-          };
-        });
-      }
-      files = linkifyAll(files);
-      dirs = linkifyAll(dirs);
-
-      render.sendPage(res, 200, 'Index of ' + unescapedPath, {
-        template: 'directoryIndex',
-        templateDir: self.$settings.templateDir,
-        vars: {
-          files: files,
-          dirs: dirs,
-        }
-      });
-
-      return true;
+    entries.sort(function (a: any, b: any) {
+      return a.name.toLowerCase().localeCompare(b.name.toLowerCase());
     });
+    var files: any[] = [];
+    var dirs: any[] = [];
+    _.each(entries, function(entry: any) {
+      if (entry.isDirectory) {
+        dirs.push(entry.name);
+      } else {
+        files.push(entry.name);
+      }
+    });
+    function linkifyAll(names: string[]) {
+      return _.map(names, function(name) {
+        return {
+          name: name,
+          url: encodeURIComponent(name)
+        };
+      });
+    }
+    files = linkifyAll(files);
+    dirs = linkifyAll(dirs);
+
+    render.sendPage(res, 200, 'Index of ' + unescapedPath, {
+      template: 'directoryIndex',
+      templateDir: self.$settings.templateDir,
+      vars: {
+        files: files,
+        dirs: dirs,
+      }
+    });
+
+    return true;
   }
 
   // Resolves to the entries of `dirpath` whose names pass `isListed`, as
   // {name, isDirectory} objects. With $readFilesAs, resolves to null if
   // the user may not list it.
-  $listDirectory_p(dirpath: string, isListed: (name: string) => boolean): Q.Promise<any> {
+  async $listDirectory_p(dirpath: string, isListed: (name: string) => boolean): Promise<any> {
     if (this.$readFilesAs) {
       // Entry types come from the directory listing itself, except that a
       // symlink is followed, as the user. One they can't follow is listed as a
       // file; following it as root would reveal what it points to.
-      return this.$fileUser_p().then(function(user) {
-        return readAsUser.listDirectoryAsUser(user, dirpath)
-        .then(function(dirents): any {
-          return qutil.map_p(_.filter(dirents, function(dirent) {
-            return isListed(dirent.name);
-          }), function(dirent): any {
-            if (!dirent.isSymbolicLink())
-              return Q({name: dirent.name, isDirectory: dirent.isDirectory()});
-            return Q(readAsUser.checkDirectoryAsUser(user,
-              path.join(dirpath, dirent.name)))
-            .then(function() {
-              return {name: dirent.name, isDirectory: true};
-            }, function(err) {
-              // Leave out a broken symlink, as below, or one that loops.
-              return err.code === 'ENOENT' || err.code === 'ELOOP' ? null :
-                {name: dirent.name, isDirectory: false};
-            });
-          });
-        });
-      })
-      .then(
-        _.compact as any,
-        function(err) {
-          logUserReadFailure(err, dirpath);
-          return null;
-        }
-      );
+      try {
+        var user = await this.$fileUser_p();
+        var dirents = await readAsUser.listDirectoryAsUser(user, dirpath);
+        return _.compact(await map_p(_.filter(dirents, function(dirent) {
+          return isListed(dirent.name);
+        }), async function(dirent) {
+          if (!dirent.isSymbolicLink())
+            return {name: dirent.name, isDirectory: dirent.isDirectory()};
+          try {
+            await readAsUser.checkDirectoryAsUser(user,
+              path.join(dirpath, dirent.name));
+            return {name: dirent.name, isDirectory: true};
+          } catch(err: any) {
+            // Leave out a broken symlink, as below, or one that loops.
+            return err.code === 'ENOENT' || err.code === 'ELOOP' ? null :
+              {name: dirent.name, isDirectory: false};
+          }
+        }));
+      } catch(err) {
+        logUserReadFailure(err, dirpath);
+        return null;
+      }
     }
 
-    return Q.nfcall<string[]>(fs.readdir, dirpath)
-    .then(function(names) {
-      return qutil.map_p(_.filter(names, isListed), function(name): Q.Promise<any> {
-        return Q.nfcall<fs.Stats>(fs.stat, path.join(dirpath, name))
-        .then(function(stat) {
-          return {name: name, isDirectory: stat.isDirectory()};
-        }, function(err) {
-          // A broken symlink, for example. One bad entry shouldn't take the
-          // whole listing down.
-          logger.debug('Leaving entry out of directory listing: ' + err.message);
-          return null;
-        });
-      });
-    })
-    .then(_.compact as any);
+    var names = await fs.promises.readdir(dirpath);
+    return _.compact(await map_p(_.filter(names, isListed), async function(name) {
+      try {
+        var stat = await fs.promises.stat(path.join(dirpath, name));
+        return {name: name, isDirectory: stat.isDirectory()};
+      } catch(err: any) {
+        // A broken symlink, for example. One bad entry shouldn't take the
+        // whole listing down.
+        logger.debug('Leaving entry out of directory listing: ' + err.message);
+        return null;
+      }
+    }));
   }
 
   // $findShinyDir_p looks for apps as root. In a user's home directory, a
@@ -476,154 +453,129 @@ class DirectoryRouter {
   // Without symlinks the folder is in the home directory itself, and there is
   // nothing to hide. That skips the user lookup, which most requests to apps
   // must not wait for (see $fileUser_p). `subpath` is `appDir` below $root.
-  $mayRevealApp_p(appDir: string, subpath: string): Q.Promise<boolean> {
+  async $mayRevealApp_p(appDir: string, subpath: string): Promise<boolean> {
     if (!this.$settings.readFilesAs)
-      return Q.resolve(true);
-    var self = this;
-    // ~/ShinyApps can be a symlink too, but the home directory is the admin's.
-    return Q.all([
-      fs.promises.realpath(path.dirname(this.$root)),
-      fs.promises.realpath(appDir)
-    ])
-    .spread<boolean>(function(home: string, realAppDir: string): any {
-      if (realAppDir === path.join(home, path.basename(self.$root), subpath))
-        return true;
-      return self.$fileUser_p().then(function(user) {
-        return readAsUser.checkDirectoryAsUser(user, appDir);
-      }).then(function() {
-        return true;
-      });
-    })
-    .fail(function(err) {
+      return true;
+    try {
+      // ~/ShinyApps can be a symlink too, but the home directory is the admin's.
+      var [home, realAppDir] = await Promise.all([
+        fs.promises.realpath(path.dirname(this.$root)),
+        fs.promises.realpath(appDir)
+      ]);
+      if (realAppDir !== path.join(home, path.basename(this.$root), subpath))
+        await readAsUser.checkDirectoryAsUser(await this.$fileUser_p(), appDir);
+      return true;
+    } catch(err) {
       logUserReadFailure(err, appDir);
       return false;
-    });
+    }
   }
 
   // @param candidates Return value from extractUnescapedDirs. Must not be null.
-  $findShinyDir_p(candidates: UrlDirectory[]): Q.Promise<any> {
+  async $findShinyDir_p(candidates: UrlDirectory[]): Promise<any> {
     var self = this;
 
     if (!candidates || candidates.length == 0)
-      return Q.resolve(null);
+      return null;
 
     // Returns { exists: true|false, isApp: true|false, isRmd: true|false }
     // `nextName` is what follows the directory in the URL, if anything.
-    function isAppDir_p(dirPath: string, nextName?: string) {
-      var deferred = Q.defer<any>();
-      fs.exists(dirPath, function(exists) {
-        if (!exists)
-          deferred.resolve({
-            exists: false, 
-            isApp: false, 
-            isRmd: false, 
-            index: false
-          });
-        else {
-          deferred.resolve(
-            Q.nfcall<string[]>(fs.readdir, dirPath)
-            .fail(function(err): any {
-              if (err.code !== 'EACCES' && err.code !== 'EPERM')
-                throw err;
-              // We may not list it, but files in it can still be found by name.
-              // If the URL names an app's file, then this is an app, too.
-              return self.$findNames_p(dirPath, APP_FILES.concat(nextName || []));
-            })
-            .then(
-              function(entries) {
-                var app = _.find(entries, function(entry) {
-                  return /^server\.r$/i.test(entry);
-                });
-                var singleApp = _.find(entries, function(entry) {
-                  return /^app\.r$/i.test(entry);
-                });
-                var rmd = _.find(entries, function(entry) {
-                  return /\.[rq]md$/i.test(entry);
-                });
-                var pyApp = _.find(entries, function(entry) {
-                  return /^app\.py$/.test(entry);
-                });
-                var indexRmd = _.find(entries, function(entry) {
-                  if (/^index\.[rq]md$/i.test(entry)){
-                    return true;
-                  }
-                  return false;
-                });
-                var indexHtm = _.find(entries, function(entry) {
-                  if (/index\.htm(l)?$/i.test(entry)){
-                    return true;
-                  }
-                  return false;
-                });
+    async function isAppDir_p(dirPath: string, nextName?: string): Promise<any> {
+      if (!await exists_p(dirPath))
+        return {exists: false};
 
-                // Give priority to an Rmd index, the fall back to an html index
-                return {
-                  exists: true, 
-                  isApp: (!!app || !!singleApp), 
-                  isRmd: !!rmd, 
-                  isPyApp: !!pyApp, 
-                  indexType: indexRmd ? 'rmd' : indexHtm ? 'html' : null,
-                  indexPath: indexRmd || indexHtm
-                };
-              },
-              function(err) {
-                if (err.code == 'ENOTDIR') {
-                  return {
-                    exists: false, 
-                    isApp: false, 
-                    isRmd: false, 
-                    isPyApp: false, 
-                    indexType: null
-                  };
-                }
-                // Out of descriptors, for example. There may be an app here.
-                throw err;
-              }
-            )
-          );
+      try {
+        var entries = await list_p(dirPath, nextName);
+      } catch(err: any) {
+        if (err.code == 'ENOTDIR')
+          return {exists: false};
+        // Out of descriptors, for example. There may be an app here.
+        throw err;
+      }
+
+      var app = _.find(entries, function(entry) {
+        return /^server\.r$/i.test(entry);
+      });
+      var singleApp = _.find(entries, function(entry) {
+        return /^app\.r$/i.test(entry);
+      });
+      var rmd = _.find(entries, function(entry) {
+        return /\.[rq]md$/i.test(entry);
+      });
+      var pyApp = _.find(entries, function(entry) {
+        return /^app\.py$/.test(entry);
+      });
+      var indexRmd = _.find(entries, function(entry) {
+        if (/^index\.[rq]md$/i.test(entry)){
+          return true;
         }
+        return false;
+      });
+      var indexHtm = _.find(entries, function(entry) {
+        if (/index\.htm(l)?$/i.test(entry)){
+          return true;
+        }
+        return false;
       });
 
-      return deferred.promise;
+      // Give priority to an Rmd index, the fall back to an html index
+      return {
+        exists: true, 
+        isApp: (!!app || !!singleApp), 
+        isRmd: !!rmd, 
+        isPyApp: !!pyApp, 
+        indexType: indexRmd ? 'rmd' : indexHtm ? 'html' : null,
+        indexPath: indexRmd || indexHtm
+      };
     }
 
-    return qutil.forEachPromise_p(
+    async function list_p(dirPath: string, nextName?: string) {
+      try {
+        return await fs.promises.readdir(dirPath);
+      } catch(err: any) {
+        if (err.code !== 'EACCES' && err.code !== 'EPERM')
+          throw err;
+        // We may not list it, but files in it can still be found by name.
+        // If the URL names an app's file, then this is an app, too.
+        return self.$findNames_p(dirPath, APP_FILES.concat(nextName || []));
+      }
+    }
+
+    return forEachPromise_p(
       candidates,
-      function(subpath) {
+      async function(subpath): Promise<any> {
         var next = candidates[candidates.indexOf(subpath) + 1];
-        return isAppDir_p(path.join(self.$root, subpath.path),
-          next && path.basename(next.path))
-        .then(function(testDirResult) {
-          if (!testDirResult.exists)
-            return {res : false}; // terminate loop and return false
-          else if (!testDirResult.isApp && !testDirResult.isRmd && !testDirResult.isPyApp)
-            return {res: null}; // continue loop
-          else{
-            var type: string | undefined;
-            var indexHtml: string | false = false;
+        var testDirResult = await isAppDir_p(path.join(self.$root, subpath.path),
+          next && path.basename(next.path));
+        if (!testDirResult.exists)
+          return {res : false}; // terminate loop and return false
+        else if (!testDirResult.isApp && !testDirResult.isRmd && !testDirResult.isPyApp)
+          return {res: null}; // continue loop
+        else{
+          var type: string | undefined;
+          var indexHtml: string | false = false;
 
-            if (testDirResult.isApp){
-              type = 'shiny';
-            // Before documents: Quarto makes an app.py from a .qmd with Python
-            // code. Keep the order in sync with SingleAppRouter.
-            } else if (testDirResult.isPyApp) {
-              type = 'shiny-python';
-            } else if (testDirResult.isRmd){
-              type = 'rmd';
-              if (testDirResult.indexType === 'html'){
-                indexHtml = testDirResult.indexPath;
-              }
+          if (testDirResult.isApp){
+            type = 'shiny';
+          // Before documents: Quarto makes an app.py from a .qmd with Python
+          // code. Keep the order in sync with SingleAppRouter.
+          } else if (testDirResult.isPyApp) {
+            type = 'shiny-python';
+          } else if (testDirResult.isRmd){
+            type = 'rmd';
+            if (testDirResult.indexType === 'html'){
+              indexHtml = testDirResult.indexPath;
             }
-
-
-            // terminate loop and return subpath
-            return {
-              res: subpath, 
-              type: type, 
-              indexHtml: indexHtml
-            };
           }
-        });
+
+
+          // terminate loop and return subpath
+          return {
+            res: subpath, 
+            type: type, 
+            indexHtml: indexHtml
+          };
+        }
       },
       function(result: any) {
         return (result.res !== null);
@@ -634,24 +586,31 @@ class DirectoryRouter {
 
   // Resolves to those of `names` that exist in `dirPath`. With $readFilesAs,
   // the user looks, as root may not be allowed to (NFS with root_squash).
-  $findNames_p(dirPath: string, names: string[]): Q.Promise<string[]> {
+  async $findNames_p(dirPath: string, names: string[]) {
     var asUser = this.$readFilesAs && readAsUser.kernelCheckAvailable();
-    return (asUser ? this.$fileUser_p() : Q<any>(null)).then(function(user: readAsUser.FileUser | null) {
-      return qutil.map_p(names, function(name): Q.Promise<string | null> {
-        var filePath = path.join(dirPath, name);
-        return Q<any>(user ? readAsUser.statAsUser(user, filePath) :
-          fs.promises.stat(filePath))
-        .then(function() {
-          return name;
-        }, function(err) {
-          if (_.contains(NOT_THERE_OR_NOT_ALLOWED, err.code))
-            return null;
-          throw err;
-        });
-      });
-    })
-    .then(_.compact as any);
+    var user = asUser ? await this.$fileUser_p() : null;
+    var found = await map_p(names, async function(name) {
+      var filePath = path.join(dirPath, name);
+      try {
+        await (user ? readAsUser.statAsUser(user, filePath) :
+          fs.promises.stat(filePath));
+        return name;
+      } catch(err: any) {
+        if (_.contains(NOT_THERE_OR_NOT_ALLOWED, err.code))
+          return null;
+        throw err;
+      }
+    });
+    return _.compact(found) as string[];
   }
+}
+
+function exists_p(filePath: string) {
+  return fs.promises.access(filePath).then(function() {
+    return true;
+  }, function() {
+    return false;
+  });
 }
 
 /**
@@ -678,7 +637,9 @@ class DirectoryRouter {
  * send() and stream() are private methods of `send`. If an upgrade changes
  * them, test/directory-router-user.ts fails.
  */
-function serveOnlyWhatUserCanRead(sendStream: any, user_p: Q.Promise<readAsUser.FileUser>) {
+function serveOnlyWhatUserCanRead(sendStream: any, user_p: Promise<readAsUser.FileUser>) {
+  // If the file doesn't exist, send() isn't called, and nobody asks for it.
+  ignoreFailure(user_p);
   var originalSend = sendStream.send;
   var originalStream = sendStream.stream;
 

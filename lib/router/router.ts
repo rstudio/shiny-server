@@ -153,7 +153,7 @@ export class PrefixFilterRouter {
     if (!m)
       return Q.resolve(null);
     else
-      return this.$router.getAppSpec_p(req, res);
+      return this.$router.getAppSpec_p(req, res) as Q.Promise<any>;
   }
 }
 

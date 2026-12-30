@@ -33,6 +33,7 @@ describe('DirectoryRouter in a user\'s directory', function() {
   var rootFileContent = fs.readFileSync(support.ROOT_OWNED_FILE, 'utf8');
   var dir;
   var server;
+  var tracking;
   var port;
   var opened = [];  // Every file read-as-user opened, to check they're closed.
 
@@ -109,7 +110,7 @@ describe('DirectoryRouter in a user\'s directory', function() {
 
     // Also records every descriptor handed out, to check later that all
     // were closed.
-    var tracking = Object.create(ownerOnly);
+    tracking = Object.create(ownerOnly);
     tracking.openFileAsUser = function(user, p) {
       return failure(failures, p) ||
         ownerOnly.openFileAsUser(user, p).then(function(o) {
@@ -298,6 +299,26 @@ describe('DirectoryRouter in a user\'s directory', function() {
     it('logs an error for an index.html', function() {
       return get_p('/u/broken-index/')
         .then(assertNotFoundAndLogged('EPERM', 'broken-index/index.html'));
+    });
+
+    it('answers 404 for a missing file when the user lookup fails', async function() {
+      // Nothing needs the user then, so nothing handles the failure either.
+      // It must not be reported as an unhandled one.
+      var unhandled = [];
+      var listeners = process.listeners('unhandledRejection');
+      process.removeAllListeners('unhandledRejection');
+      process.on('unhandledRejection', err => unhandled.push(err));
+      var requireUser = sinon.stub(tracking, 'requireFileUser')
+        .rejects(new Error('LDAP is down'));
+      try {
+        assertNotFound(await get_p('/u/no-such-file'));
+        assert.ok(requireUser.called);
+        assert.deepStrictEqual(unhandled, []);
+      } finally {
+        requireUser.restore();
+        process.removeAllListeners('unhandledRejection');
+        listeners.forEach(l => process.on('unhandledRejection', l));
+      }
     });
 
     it('logs no error for what is only missing or not allowed', function() {
