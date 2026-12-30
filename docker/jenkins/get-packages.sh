@@ -14,8 +14,8 @@ set -eo pipefail
 
 # The files that ci.yml keeps, and the package that must be in each.
 ARTIFACTS=(
-  "deb amd64.deb"
-  "rpm x86_64.rpm"
+  "deb-x64 amd64.deb"
+  "rpm-x64 x86_64.rpm"
 )
 
 : "${BRANCH_NAME:?}" "${BUILD_NUMBER:?}" "${GITHUB_PAT:?}"
