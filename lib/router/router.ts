@@ -306,6 +306,9 @@ export class SingleAppRouter {
         })
         .catch(function(err) {
           logger.error('Error serving ' + indexFile + ': ' + err.message);
+          if (!res!.headersSent)
+            res!.statusCode = 500;
+          res!.end();
         });
         return true;
       }
