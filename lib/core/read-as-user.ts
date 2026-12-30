@@ -13,7 +13,7 @@
 
 /**
  * Opening files on a user's behalf: in their home directory, or in a site_dir
- * or app_dir where apps run as them (see readFilesAs in permissions.js).
+ * or app_dir where apps run as them (see readFilesAs in permissions.ts).
  *
  * Shiny Server runs as root when it serves home directories (`user_dirs` and
  * `user_apps`). Each user controls everything under their own ~/ShinyApps,
@@ -93,7 +93,7 @@ export async function lookupFileUser(username: string): Promise<FileUser | null>
 /**
  * Like lookupFileUser, but rejects if there is no such user. For serving files.
  *
- * lib/core/user-db.js keeps the answer for a minute. So a change to the user's
+ * lib/core/user-db.ts keeps the answer for a minute. So a change to the user's
  * groups takes up to a minute to apply, or until the configuration is loaded.
  * Changes to a file's permissions always apply at once, as the kernel checks
  * them each time.

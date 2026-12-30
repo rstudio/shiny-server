@@ -1,7 +1,7 @@
-var _ = require('underscore');
+import _ = require('underscore');
 
 /*
- * map.js
+ * map.ts
  *
  * Copyright (C) 2009-13 by RStudio, Inc.
  *
@@ -12,21 +12,19 @@ var _ = require('underscore');
  * AGPL (http://www.gnu.org/licenses/agpl-3.0.txt) for more details.
  *
  */
-exports.create = create;
 /**
  * Create a map (similar to {} but without the problems described in
  * http://www.devthought.com/2012/01/18/an-object-is-not-a-hash/).
  */
-function create() {
+export function create() {
   return Object.create(null);
 }
 
-exports.compact = compact;
 /**
  * Return a copy of object x with null or undefined "own" properties removed.
  */
-function compact(x) {
-  function shouldDrop(key) {
+export function compact(x: any) {
+  function shouldDrop(key: string) {
     return typeof(x[key]) === 'undefined' || x[key] === null;
   }
   return _.omit(x, _.filter(_.keys(x), shouldDrop))

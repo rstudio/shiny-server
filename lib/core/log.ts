@@ -1,5 +1,5 @@
 /*
- * log.js
+ * log.ts
  *
  * Copyright (C) 2009-13 by RStudio, Inc.
  *
@@ -10,8 +10,8 @@
  * AGPL (http://www.gnu.org/licenses/agpl-3.0.txt) for more details.
  *
  */
-const log4js = require("log4js");
-const tty = require("tty");
+import log4js = require("log4js");
+import tty = require("tty");
 
 // Only use colored output if stdout is a tty
 const appender = tty.isatty(process.stdout.fd) ? "colored" : "basic";
@@ -23,7 +23,7 @@ log4js.configure({
 global.logger = log4js.getLogger('shiny-server');
 
 // Backward compatibility shim for log4js
-logger.constructor.prototype.setLevel = function(level) {
+logger.constructor.prototype.setLevel = function(level: string) {
   this.level = level;
 };
-global.logger.setLevel(process.env.SHINY_LOG_LEVEL || 'INFO');
+(global.logger as any).setLevel(process.env.SHINY_LOG_LEVEL || 'INFO');

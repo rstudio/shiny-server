@@ -1,5 +1,5 @@
 /*
- * url-util.js
+ * url-util.ts
  *
  * Copyright (C) 2009-13 by RStudio, Inc.
  *
@@ -11,12 +11,11 @@
  *
  */
 
-var url = require('url');
+import url = require('url');
 
-function isAppPagePath(path) {
+export function isAppPagePath(path: string | null | undefined) {
   return path && (path === "/" || path.match(/\.[rq]md$/i));
 }
-exports.isAppPagePath = isAppPagePath;
 
 /**
  * Parses a request target (`req.url`, or a SockJS connection's `url`) the way
@@ -33,12 +32,11 @@ exports.isAppPagePath = isAppPagePath;
  * a location its URL doesn't literally start with. See
  * memory-bank/routerChain.md.
  */
-function parseRequestUrl(target) {
-  var parsed = new url.Url();
+export function parseRequestUrl(target: string): url.UrlWithStringQuery {
+  var parsed = new (url as any).Url();
   parsed.parse(target);
   return parsed;
 }
-exports.parseRequestUrl = parseRequestUrl;
 
 /**
  * Decodes the percent-escapes in a URL path (or part of one). Browsers escape
@@ -46,21 +44,20 @@ exports.parseRequestUrl = parseRequestUrl;
  * instead of throwing, so Latin-1 ("%E9") and "%uXXXX" links, which directory
  * listings used to produce, still work.
  */
-function decodePath(str) {
+export function decodePath(str: string) {
   try {
     return decodeURIComponent(str);
   } catch (err) {
     return unescape(str);
   }
 }
-exports.decodePath = decodePath;
 
 /**
  * The start of `pathname` that names the location `locPath`, or null if
  * `pathname` is elsewhere. It may be spelled in another way: for "/team", this
  * is "/%74eam" for "/%74eam/x", and "//team" for "//team/x".
  */
-function matchLocation(pathname, locPath) {
+export function matchLocation(pathname: string, locPath: string) {
   var names = locPath.split('/').filter(Boolean).map(decodePath);
   var end = 0;
   for (var i = 0; i < names.length; i++) {
@@ -71,4 +68,3 @@ function matchLocation(pathname, locPath) {
   }
   return pathname.substring(0, end);
 }
-exports.matchLocation = matchLocation;

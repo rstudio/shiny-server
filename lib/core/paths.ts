@@ -1,5 +1,5 @@
 /*
- * re-quote.js
+ * paths.ts
  *
  * Copyright (C) 2009-13 by RStudio, Inc.
  *
@@ -10,8 +10,10 @@
  * AGPL (http://www.gnu.org/licenses/agpl-3.0.txt) for more details.
  *
  */
+import path = require('path');
 
- module.exports = function(str){
-  // List derived from  http://stackoverflow.com/questions/399078/what-special-characters-must-be-escaped-in-regular-expressions
-  return str.replace(/[.\^$*+?()[{\\|\-\]]/g, '\\$&');
- }
+export const projectRoot = path.normalize(path.join(__dirname, '../../'));
+
+export function projectFile(filename: string) {
+  return path.normalize(path.join(projectRoot, filename));
+}

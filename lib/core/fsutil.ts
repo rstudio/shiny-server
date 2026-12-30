@@ -1,5 +1,5 @@
 /*
- * fsutil.js
+ * fsutil.ts
  *
  * Copyright (C) 2009-13 by RStudio, Inc.
  *
@@ -10,33 +10,30 @@
  * AGPL (http://www.gnu.org/licenses/agpl-3.0.txt) for more details.
  *
  */
-var fs = require('graceful-fs');
-var Q = require('q');
-var util = require('util');
-var readAsUser = require('./read-as-user');
-var userDb = require('./user-db');
+import fs = require('graceful-fs');
+import Q = require('q');
+import readAsUser = require('./read-as-user');
+import userDb = require('./user-db');
 
-exports.directoryExistsSync = directoryExistsSync;
 /**
  * Returns true if the path exists and is a directory, false otherwise.
  */
-function directoryExistsSync(path) {
+export function directoryExistsSync(path: string) {
   try {
     var stats = fs.statSync(path);
     return stats.isDirectory();
-  } catch (e) {
+  } catch (e: any) {
     if (e.code === 'ENOENT')
       return false;
     throw e;
   }
 }
 
-exports.exists_p = exists_p;
 /**
  * Returns true if the path exists, false if ENOENT, error otherwise.
  */
-function exists_p(path) {
-  const defer = Q.defer();
+export function exists_p(path: string) {
+  const defer = Q.defer<boolean>();
   fs.access(path, err => {
     if (err) {
       if (err.code === "ENOENT") {
@@ -51,7 +48,6 @@ function exists_p(path) {
   return defer.promise;
 }
 
-exports.safeTail_p = safeTail_p;
 /**
  * Safely read the tail end of the given file, if it exists, and return as a
  * string ("" is returned if the file cannot be read for any reason).
@@ -72,17 +68,17 @@ exports.safeTail_p = safeTail_p;
  *   can often write to the log folder, and could replace the log with a link
  *   to a file that only root can read.
  */
-function safeTail_p(path, maxlen, readAs, owner) {
+export function safeTail_p(path: string | null | undefined, maxlen: number, readAs?: string, owner?: string) {
   if (!path)
     return Q.resolve('');
 
-  var defer = Q.defer();
+  var defer = Q.defer<string>();
 
-  var encoding = 'utf8';
+  var encoding: BufferEncoding = 'utf8';
 
   openForTail_p(path, readAs)
   .then(function(fd) {
-    return Q.nfcall(fs.fstat, fd)
+    return Q.nfcall<fs.Stats>(fs.fstat, fd)
     .then(function(stat) {
       if (stat.size > 0 && !readAs && owner)
         return checkOwner_p(path, stat, owner).then(function() { return stat; });
@@ -97,7 +93,7 @@ function safeTail_p(path, maxlen, readAs, owner) {
       var bytesToRead = len - index;
       var buffer = Buffer.alloc(bytesToRead);
 
-      return Q.nfcall(fs.read, fd, buffer, 0, bytesToRead, index)
+      return Q.nfcall<any>(fs.read, fd, buffer, 0, bytesToRead, index)
       .then(function(result) {
         var pos = 0;
         // Skip UTF-8 continuation bytes
@@ -135,7 +131,7 @@ function safeTail_p(path, maxlen, readAs, owner) {
 }
 
 // Rejects unless `owner` owns the open file that `stat` describes.
-function checkOwner_p(path, stat, owner) {
+function checkOwner_p(path: string, stat: fs.Stats, owner: string) {
   return Q(userDb.lookupUser_p(owner))
   .then(function(pw) {
     if (!pw || stat.uid !== pw.uid)
@@ -145,12 +141,12 @@ function checkOwner_p(path, stat, owner) {
 
 // Resolves to a descriptor for reading `path`; with `readAs`'s permissions if
 // given.
-function openForTail_p(path, readAs) {
+function openForTail_p(path: string, readAs?: string): Q.Promise<number> {
   if (!readAs) {
     // O_NOFOLLOW: a log is never a symlink, and just opening what a planted
     // one leads to, such as a device, can have an effect.
     // O_NONBLOCK: don't wait forever if the path is a FIFO.
-    return Q.nfcall(fs.open, path, fs.constants.O_RDONLY |
+    return Q.nfcall<number>(fs.open, path, fs.constants.O_RDONLY |
       fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
   }
 
@@ -165,9 +161,8 @@ function openForTail_p(path, readAs) {
   });
 }
 
-exports.safeStat_p = safeStat_p;
-function safeStat_p(path) {
-  var deferred = Q.defer();
+export function safeStat_p(path: string) {
+  var deferred = Q.defer<fs.Stats | null>();
   fs.stat(path, function(err, stat) {
     if (err)
       deferred.resolve(null);
@@ -176,4 +171,3 @@ function safeStat_p(path) {
   })
   return deferred.promise;
 }
-

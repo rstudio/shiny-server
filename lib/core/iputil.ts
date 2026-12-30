@@ -1,5 +1,5 @@
 /*
- * iputil.js
+ * iputil.ts
  *
  * Copyright (C) 2009-18 by RStudio, Inc.
  *
@@ -10,12 +10,11 @@
  * AGPL (http://www.gnu.org/licenses/agpl-3.0.txt) for more details.
  *
  */
-const { Address4, Address6 } = require("ip-address");
+import { Address4, Address6 } from "ip-address";
 
 const wildcard6 = new Address6("::");
 
-exports.isWildcard = isWildcard;
-function isWildcard(address) {
+export function isWildcard(address: string) {
   if (address === "*" || address === "0.0.0.0") {
     return true;
   }
@@ -28,14 +27,13 @@ function isWildcard(address) {
   return false;
 }
 
-exports.isValid = isValid;
-function isValid(addr) {
+export function isValid(addr: string) {
   if (typeof(addr) !== "string")
     return false;
   return isValidIPv4(addr) || isValidIPv6(addr);
 }
 
-function isValidIPv4(addr) {
+function isValidIPv4(addr: string) {
   try {
     new Address4(addr);
     return true;
@@ -44,7 +42,7 @@ function isValidIPv4(addr) {
   }
 }
 
-function isValidIPv6(addr) {
+function isValidIPv6(addr: string) {
   try {
     new Address6(addr);
     return true;
@@ -53,13 +51,11 @@ function isValidIPv6(addr) {
   }
 }
 
-exports.hasZone = hasZone;
-function hasZone(addr) {
+export function hasZone(addr: string) {
   return isValidIPv6(addr) && !!(new Address6(addr).zone);
 }
 
-exports.normalize = normalize;
-function normalize(addr) {
+export function normalize(addr: string) {
   if (isValidIPv4(addr)) {
     return new Address4(addr).correctForm();
   }
@@ -70,8 +66,7 @@ function normalize(addr) {
   throw new Error(`Invalid IP address: "addr"`);
 }
 
-exports.equal = equal;
-function equal(addr1, addr2) {
+export function equal(addr1: string, addr2: string) {
   if (!isValid(addr1) || !isValid(addr2)) {
     throw new Error("Can't compare invalid IP address");
   }
@@ -91,8 +86,7 @@ function equal(addr1, addr2) {
  * To use an IPv6 address as a hostname in a URL, you must wrap it in [...].
  * This function adds the brackets, if they are required.
  */
-exports.addrToHostname = addrToHostname;
-function addrToHostname(addr) {
+export function addrToHostname(addr: string) {
   if (isValidIPv6(addr)) {
     return `[${addr}]`;
   } else {
@@ -105,8 +99,7 @@ function addrToHostname(addr) {
  * This function removes the brackets, if they are present. It doesn't validate
  * the address though.
  */
-exports.hostnameToAddr = hostnameToAddr;
-function hostnameToAddr(hostname) {
+export function hostnameToAddr(hostname: string) {
   const m = /^\[(.+)\]$/.exec(hostname);
   if (m) {
     return m[1];

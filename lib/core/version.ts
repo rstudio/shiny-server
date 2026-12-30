@@ -1,5 +1,5 @@
 /*
- * version.js
+ * version.ts
  *
  * Copyright (C) 2009-13 by RStudio, Inc.
  *
@@ -14,20 +14,19 @@
 // Resolves the Shiny Server version and publishes it as the SHINY_SERVER_VERSION
 // global.
 //
-// This used to live inline in lib/main.js, which meant the global was only ever
+// This used to live inline in lib/main.ts, which meant the global was only ever
 // populated when the server was started from the command line. lib/worker/
 // app-worker reads SHINY_SERVER_VERSION when it launches a worker, so anything
 // that booted the server in-process (i.e. a test) got `undefined` sent to the
 // app. Requiring this module is now what establishes the global, and
-// lib/server-init.js does so on every startup path.
+// lib/server-init.ts does so on every startup path.
 
-var fs = require('fs');
-var paths = require('./paths');
+import fs = require('fs');
+import paths = require('./paths');
 
-exports.serverName = 'Shiny Server';
+export const serverName = 'Shiny Server';
 
-exports.getVersion = getVersion;
-function getVersion() {
+export function getVersion() {
   if (fs.existsSync(paths.projectFile('VERSION'))) {
     return fs.readFileSync(
       paths.projectFile('VERSION'),
@@ -35,16 +34,16 @@ function getVersion() {
     ).trim();
   }
   var packageInfo =
-    JSON.parse(fs.readFileSync(paths.projectFile('package.json')));
+    JSON.parse(fs.readFileSync(paths.projectFile('package.json'), 'utf8'));
   return packageInfo['version'].trim() + '.0';
 }
 
-exports.version = getVersion();
+export const version = getVersion();
 
 // Kept as a global because lib/worker/app-worker.ts reads it that way.
-global.SHINY_SERVER_VERSION = exports.version;
+global.SHINY_SERVER_VERSION = version;
 
-exports.shinyVersionString = `${exports.serverName} v` + exports.version;
-exports.nodeVersionString = 'Node.js ' + process.version;
-exports.versionString =
-  exports.shinyVersionString + ' (' + exports.nodeVersionString + ')';
+export const shinyVersionString = `${serverName} v` + version;
+export const nodeVersionString = 'Node.js ' + process.version;
+export const versionString =
+  shinyVersionString + ' (' + nodeVersionString + ')';

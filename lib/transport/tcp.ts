@@ -1,5 +1,5 @@
 /*
- * tcp.js
+ * tcp.ts
  *
  * Copyright (C) 2009-13 by RStudio, Inc.
  *
@@ -11,22 +11,16 @@
  *
  */
 
-var net = require('net');
-var util = require('util');
-var websocket = require('faye-websocket');
-var Q = require('q');
-var _ = require('underscore');
-var BaseEndpoint = require('./shared').BaseEndpoint;
+import net = require('net');
+import websocket = require('faye-websocket');
+import Q = require('q');
+import _ = require('underscore');
+import { BaseEndpoint } from './shared';
 
-exports.Transport = Transport;
-function Transport() {
-}
-
-(function() {
-
-  this.setSocketDir = function(path) {
+export class Transport {
+  setSocketDir(path?: string) {
     // TCP transport doesn't use socket dir
-  };
+  }
 
   /**
    * Return a port number that we believe to be unused. When finished, call
@@ -38,15 +32,13 @@ function Transport() {
    * a good idea to keep that discipline in case we later need to switch
    * to a preallocated list of ports for some reason.)
    */
-  this.alloc_p = function() {
+  alloc_p(tries = 0): Q.Promise<BaseEndpoint> {
     var self = this;
-    var deferred = Q.defer();
-
-    var tries = arguments.length > 0 ? arguments[0] : 0;
+    var deferred = Q.defer<BaseEndpoint>();
 
     try {
       var server = net.createServer(function(conn) {conn.destroy();});
-      server.on('error', function(e) {
+      server.on('error', function(e: NodeJS.ErrnoException) {
         
         try {
           server.close();
@@ -70,7 +62,7 @@ function Transport() {
         }
       });
       server.listen(0, '127.0.0.1', function() {
-        var port = server.address().port;
+        var port = (server.address() as net.AddressInfo).port;
         server.close();
         deferred.resolve(new Endpoint(port));
       });
@@ -80,22 +72,21 @@ function Transport() {
 
 
     return deferred.promise;
-  };
-
-}).call(Transport.prototype);
-
-
-function Endpoint(port) {
-  BaseEndpoint.call(this);
-  this.$port = port;
+  }
 }
-util.inherits(Endpoint, BaseEndpoint);
 
-(function() {
+
+class Endpoint extends BaseEndpoint {
+  $port: number;
+
+  constructor(port: number) {
+    super();
+    this.$port = port;
+  }
 
   // Return true if there is an active listener on the port
-  this.connect_p = function() {
-    var deferred = Q.defer();
+  connect_p() {
+    var deferred = Q.defer<boolean>();
     var client = net.connect({
       host: '127.0.0.1',
       port: this.$port
@@ -109,18 +100,18 @@ util.inherits(Endpoint, BaseEndpoint);
       client.destroy();
     });
     return deferred.promise;
-  };
+  }
 
   // Get the object that can be used as the "target" option for an http-proxy
-  this.getHttpProxyTarget = function() {
+  getHttpProxyTarget() {
     return {
       host: '127.0.0.1',
       port: this.$port
     };
-  };
+  }
 
   // Return a new websocket.Client instance that's pointed at the target
-  this.createWebSocketClient = function(path, headers) {
+  createWebSocketClient(path: string, headers: any) {
     return new websocket.Client('ws://127.0.0.1:' + this.$port + path, undefined,
       {
         headers: _.extend(
@@ -143,26 +134,25 @@ util.inherits(Endpoint, BaseEndpoint);
         maxLength: 0x1fffffe8
       }
     );
-  };
+  }
 
-  this.getAppWorkerPort = function() {
+  getAppWorkerPort() {
     return this.$port + '';
-  };
+  }
 
-  this.getLogFileSuffix = function() {
+  getLogFileSuffix() {
     return this.getAppWorkerPort();
-  };
+  }
 
-  this.toString = function() {
+  override toString() {
     return "port " + this.$port;
-  };
+  }
 
   // differs from toString by capitalization ;)
-  this.ToString = function() {
+  ToString() {
     return "Port " + this.$port;
-  };
+  }
 
-  this.free = function() {
-  };
-
-}).call(Endpoint.prototype);
+  free() {
+  }
+}
