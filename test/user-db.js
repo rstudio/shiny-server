@@ -247,9 +247,10 @@ describe('user-db', function() {
 
     it('finds a real group', function() {
       // Not stubbed: runs this machine's own commands.
-      var group = freshUserDb().lookupGroup('daemon');
-      assert.strictEqual(group.name, 'daemon');
-      assert.strictEqual(group.gid, 1);
+      // `sys` has the same ID on all systems we test; `daemon` doesn't.
+      var group = freshUserDb().lookupGroup('sys');
+      assert.strictEqual(group.name, 'sys');
+      assert.strictEqual(group.gid, 3);
     });
   });
 
