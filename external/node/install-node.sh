@@ -19,6 +19,39 @@ check_node_needed () {
   fi
 }
 
+sha256 () {
+  # Not every macOS has sha256sum, and not every Linux has shasum.
+  if command -v sha256sum >/dev/null
+  then
+    sha256sum "$1"
+  else
+    shasum -a 256 "$1"
+  fi | cut -d' ' -f1
+}
+
+# Compares a download with the checksum that nodejs.org publishes for it. This
+# finds damaged downloads, but not a file that was replaced on nodejs.org
+# together with its checksum.
+verify_checksum () {
+  local FILE=$1
+  local NAME=$2
+  local SUMS_URL="https://nodejs.org/dist/${NODE_VERSION}/SHASUMS256.txt"
+
+  local EXPECTED=$(wget -q -O - "$SUMS_URL" | awk -v name="$NAME" '$2 == name { print $1 }')
+  if [ -z "$EXPECTED" ]
+  then
+    echo "Error: No checksum for ${NAME} in ${SUMS_URL}" >&2
+    return 1
+  fi
+
+  local ACTUAL=$(sha256 "$FILE")
+  if [ "$ACTUAL" != "$EXPECTED" ]
+  then
+    echo "Error: The checksum of ${NAME} is wrong: expected ${EXPECTED}, got ${ACTUAL}" >&2
+    return 1
+  fi
+}
+
 download_node () {
   # Determine the operating system
   local OS_TYPE=$(uname -s)
@@ -49,6 +82,11 @@ download_node () {
   echo "Downloading Node ${NODE_VERSION} from ${NODE_URL}"
 
   wget -O "$NODE_ARCHIVE_DEST" "$NODE_URL"
+  if ! verify_checksum "$NODE_ARCHIVE_DEST" "$NODE_FILENAME"
+  then
+    rm "$NODE_ARCHIVE_DEST"
+    exit 1
+  fi
 
   rm -rf ext/node
   mkdir -p ext/node
