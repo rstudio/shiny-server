@@ -38,7 +38,8 @@ function canRender() {
     env: {
       HOME: process.env.HOME,
       LANG: process.env.LANG,
-      PATH: process.env.PATH
+      PATH: process.env.PATH,
+      RSTUDIO_PANDOC: path.join(testConfig.projectRoot, 'ext', 'pandoc')
     }
   });
   return result.status === 0;

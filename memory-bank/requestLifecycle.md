@@ -140,7 +140,7 @@ cookie, so don't go looking for one.
 Why the order matters:
 
 - **SockJS before assets before proxy.** `__sockjs__`, `__assets__` and `__token__` are
-  requested by the browser *relative to the app prefix* — `R/SockJSAdapter.R:294-301`
+  requested by the browser *relative to the app prefix* — `R/SockJSAdapter.R:298-305`
   injects `<script src='__assets__/sockjs.min.js'>` etc. into the app page, so
   the browser asks for `/myapp/__assets__/sockjs.min.js`. Those URLs are inside
   an app's prefix and would otherwise be proxied straight into R. Both
@@ -197,7 +197,7 @@ works in `lib/server-init.js`.
 8. `req.headers['shiny-shared-secret']` is set (`:204`) from the endpoint's
    per-worker random secret (`lib/transport/shared.js:22`). The worker enforces
    it via `options(shiny.sharedSecret=...)` from the `SHINY_SHARED_SECRET` env
-   var (`R/SockJSAdapter.R:93,172`). This is the only thing stopping any local
+   var (`R/SockJSAdapter.R:93,176`). This is the only thing stopping any local
    process from talking to a worker's port.
 9. `proxy.web(req, res)`, then `req.resume()`.
 
@@ -331,8 +331,10 @@ Two consequences worth internalizing:
 - **In-flight SockJS sessions are orphaned by the new SockJS server.** Already-
   upgraded WebSockets keep working (they're piped sockets held by the old
   server object), but polling transports and robust-reconnect ids are unknown to
-  the replacement server, so clients will be forced to reconnect. *Inferred from
-  the code shape; not verified empirically.*
+  the replacement server, so clients will be forced to reconnect. A robust session
+  can't be resumed after a reload, whatever `reconnect_timeout` says; verified by
+  `test/integration/reconnect-timeout.js`. *The part about polling is inferred
+  from the code shape, not verified.*
 
 **Shutdown.** `gracefulShutdown` (`lib/main.js`) sets
 `shutdown.shuttingDown = true` — read by `lib/proxy/sockjs.js:215,225` so that

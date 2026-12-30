@@ -70,6 +70,16 @@ shiny-server 1.5.28
   https://github.com/rstudio/shiny-server/blob/master/docs/app-folders.md.
   (#466, #564)
 
+* The new `reconnect_timeout` directive sets how long, in seconds, a user whose
+  connection was interrupted can get back into the same session. It is for the
+  whole server, and works for R Shiny, R Markdown and Python Shiny apps. The
+  default is still 15 seconds. With a longer time, the sessions of users who
+  closed the page also stay open longer: they use memory, and count toward the
+  `simple_scheduler` limit.
+
+* If a directive in the configuration file has a value of the wrong type, such
+  as `listen abc;`, the error now names the directive and its line.
+
 shiny-server 1.5.27
 --------------------------------------------------------------------------------
 

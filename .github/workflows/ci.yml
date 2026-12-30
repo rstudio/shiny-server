@@ -368,9 +368,6 @@ jobs:
           # than the many minutes a source build would.
           use-public-rspm: true
 
-      # For the documents in test/integration-r/app-folders.js.
-      - uses: r-lib/actions/setup-pandoc@v2
-
       # NOT into R_LIBS_USER, which is where setup-r would put it by default.
       # lib/worker/app-worker.ts launches the R worker with a deliberately
       # scrubbed environment -- HOME, LANG and PATH only -- so a worker never
@@ -394,19 +391,29 @@ jobs:
           # Prove it resolves with the same bare environment a worker gets.
           # If this fails the job stops here, rather than after six confusing
           # 500s from a crash-looping worker.
-          env -i HOME="$HOME" PATH="$PATH" Rscript -e 'stopifnot(requireNamespace("shiny", quietly = TRUE), requireNamespace("rmarkdown", quietly = TRUE)); cat("worker-visible shiny:", as.character(packageVersion("shiny")), "\n")'
+          env -i HOME="$HOME" PATH="$PATH" Rscript -e 'for (pkg in c("shiny", "rmarkdown")) { stopifnot(requireNamespace(pkg, quietly = TRUE)); cat("worker-visible ", pkg, ": ", as.character(packageVersion(pkg)), "\n", sep = "") }'
+
+      # R Markdown needs pandoc. This puts the version we ship in ext/pandoc,
+      # which is where the server tells a worker to look.
+      - name: Install the bundled pandoc
+        run: cmake -S external/pandoc -B "$RUNNER_TEMP/pandoc"
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      - name: Install Python Shiny
+        run: uv sync --project dev/apps/py-hello
 
       - run: npm ci
 
       # Not part of `npm test`: this tier launches real R processes, so it is
-      # slower and needs R provisioned, as above. It skips itself rather than
-      # failing when something is missing -- convenient locally, useless here, so
-      # treat a skip as a provisioning failure.
+      # slower and needs R and Python provisioned, as above. Tests skip
+      # themselves rather than failing when something is missing -- convenient
+      # locally, useless here, so treat any skip as a provisioning failure.
       - name: Run the real-R integration tier
         run: |
           set -o pipefail
           npm run test:r 2>&1 | tee /tmp/r-tier.log
-          if grep -q "SKIPPING" /tmp/r-tier.log; then
-            echo "::error::The real-R tier skipped tests; R, pandoc, or the shiny or rmarkdown package is missing."
+          if grep -qE '^ +[0-9]+ pending' /tmp/r-tier.log; then
+            echo "::error::Some tests were skipped. The log above says what is missing."
             exit 1
           fi

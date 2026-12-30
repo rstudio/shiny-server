@@ -175,14 +175,14 @@ world-readable via `ps`, and app dirs/ports/shared secrets shouldn't be.
 `createShinyInput` (`lib/worker/app-worker.ts:560`) builds the `ShinyInput`
 object: `appDir`, `port`, `gaTrackingId`, `sharedSecret`, `shinyServerVersion`,
 `workerId`, `mode`, `pandocPath` (always `<projectRoot>/ext/pandoc`),
-`logFilePath`, `disableProtocols`, `reconnect`, `sanitizeErrors`,
-`bookmarkStateDir`. `test/app-worker.js:341` pins the exact serialized form,
+`logFilePath`, `disableProtocols`, `reconnect`, `reconnectTimeout` (milliseconds;
+left out unless `reconnect_timeout` is set), `sanitizeErrors`, `bookmarkStateDir`. `test/app-worker.js:341` pins the exact serialized form,
 including key order, so changing field order in `createShinyInput` will break the
 test.
 
 `port` is a **string** (`Endpoint.getAppWorkerPort()`, `lib/transport/tcp.js:148`
 returns `this.$port + ''`) precisely so it can also carry a Unix socket path
-(`lib/transport/unix-socket.js:109`). `R/SockJSAdapter.R:338-342` handles both:
+(`lib/transport/unix-socket.js:109`). `R/SockJSAdapter.R:342-346` handles both:
 `as.integer` and, if that yields `NA`, treat it as a socket path with a `0077`
 umask mask. **`SockJSAdapter.py` does `int(input["port"])`
 (`python/SockJSAdapter.py:235`), so Python mode cannot use socket transport.**
@@ -204,25 +204,25 @@ a one-shot backchannel (`lib/worker/app-worker.ts:412-426`):
    subsequent app stdout is discarded rather than causing backpressure
    (verified). Nothing after `==END==` is ever inspected.
 
-R emits these at `R/SockJSAdapter.R:184-194` and `:343` — i.e. *after* all
+R emits these at `R/SockJSAdapter.R:188-198` and `:347` — i.e. *after* all
 version checks and config, immediately before `runApp`. Python emits them at
 `python/SockJSAdapter.py:190-199` — *before* reading stdin and before importing
 the app, so a Python worker reports its pid much earlier in its lifecycle than an
-R worker does. If R fails a version check (`R/SockJSAdapter.R:196-250`) it
+R worker does. If R fails a version check (`R/SockJSAdapter.R:200-254`) it
 `stop()`s before ever printing `shiny_launch_info`, and `AppWorker.pid` stays
 `null`; `kill()` then falls back to `this.$proc.pid` (`lib/worker/app-worker.ts:526`).
 
 `sharedSecret` closes the loop: the proxy stamps every request with a
 `shiny-shared-secret` header (`lib/proxy/http.js:204`), R sets
-`options(shiny.sharedSecret=...)` (`R/SockJSAdapter.R:172`), and Python wraps the
+`options(shiny.sharedSecret=...)` (`R/SockJSAdapter.R:176`), and Python wraps the
 ASGI app in `SharedSecretMiddleware`, returning 403 to anything without the
 header (`python/SockJSAdapter.py:50-80`). Without this, any local user could hit
 the worker's loopback port directly.
 
 Both adapters also inject `sockjs.min.js`, `shiny-server-client.min.js`,
-`preShinyInit({reconnect, disableProtocols})`, the Shiny Server CSS, and any
+`preShinyInit({reconnect, reconnectTimeout?, disableProtocols, token})`, the Shiny Server CSS, and any
 Google Analytics snippet into the `</head>` of HTML responses
-(`R/SockJSAdapter.R:293-332` via `options(shiny.http.response.filter=)`;
+(`R/SockJSAdapter.R:297-336` via `options(shiny.http.response.filter=)`;
 `python/SockJSAdapter.py:83-181` via an ASGI middleware that buffers the body
 until it sees `</head>` and strips `Content-Length`).
 
@@ -321,7 +321,7 @@ up again. If the `chown` fails, the new user directory is removed and the launch
 rejects: leaving it root-owned would be permanent, because later launches would
 find it and never retry the `chown`. The
 per-app subdirectory (`<basename>-<md5 of appDir>`) is created lazily by R inside
-the `save.interface` callback (`R/SockJSAdapter.R:122-139`). Default is
+the `save.interface` callback (`R/SockJSAdapter.R:126-143`). Default is
 `/var/lib/shiny-server/bookmarks` (`lib/router/config-router-util.js:61`).
 Both go through `openOrCreateFolder`, which refuses a symlink an app could have
 put on the path; see "Paths root opens through a folder an app can write to" in
@@ -402,11 +402,11 @@ Typing escape hatches to be aware of:
   to the repo/install root (`lib/core/paths.js:15`). Adapter scripts must ship
   alongside `lib/`.
 - `bookmarkStateDir` is optional in the `ShinyInput` type, so `JSON.stringify`
-  would omit the key if it were `undefined`; `R/SockJSAdapter.R:128` then does
+  would omit the key if it were `undefined`; `R/SockJSAdapter.R:132` then does
   `nchar(NULL) > 0` inside an `if`, which is an error in R. In practice the
   config layer always supplies a string, so this is latent rather than live.
 - `reconnect` and `sanitizeErrors` are JSON booleans, but R compares them as
-  `identical("true", tolower(input$reconnect))` (`R/SockJSAdapter.R:114-115`).
+  `identical("true", tolower(input$reconnect))` (`R/SockJSAdapter.R:114-119`).
   This works only because `tolower(TRUE)` is `"true"`; sending strings instead of
   booleans would also work, but sending anything else would silently mean
   "false".

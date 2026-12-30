@@ -68,6 +68,8 @@ interface ShinyInput {
   logFilePath?: string;
   disableProtocols: ReadonlyArray<string>;
   reconnect: boolean;
+  /** In milliseconds. Left out to use the browser's default. */
+  reconnectTimeout?: number;
   sanitizeErrors: boolean;
   bookmarkStateDir?: string;
 }
@@ -618,6 +620,7 @@ function createShinyInput(
   workerId: string,
   logFile?: string
 ): ShinyInput {
+  const { reconnectTimeout } = appSpec.settings.appDefaults;
   return {
     appDir: appSpec.appDir,
     port: endpoint.getAppWorkerPort(),
@@ -630,6 +633,9 @@ function createShinyInput(
     logFilePath: logFile ?? "",
     disableProtocols: appSpec.settings.appDefaults.disableProtocols,
     reconnect: appSpec.settings.appDefaults.reconnect,
+    // JSON.stringify drops it if it's undefined.
+    reconnectTimeout:
+      reconnectTimeout === undefined ? undefined : reconnectTimeout * 1000,
     sanitizeErrors: appSpec.settings.appDefaults.sanitizeErrors,
     bookmarkStateDir: appSpec.settings.appDefaults.bookmarkStateDir,
   };

@@ -361,6 +361,10 @@ function expectedRStdin({ appSpec, endpoint, workerId, logFilePath }) {
       logFilePath,
       disableProtocols: ["websocket", "xhr-streaming"],
       reconnect: true,
+      // Milliseconds here, but seconds in the settings. Not sent if unset.
+      ...(appSpec.settings.appDefaults.reconnectTimeout && {
+        reconnectTimeout: appSpec.settings.appDefaults.reconnectTimeout * 1000,
+      }),
       sanitizeErrors: false,
       bookmarkStateDir: appSpec.settings.appDefaults.bookmarkStateDir,
     }
@@ -375,6 +379,14 @@ describe("app-worker", () => {
   it("works with logAsUser:false and current user", async () => {
     const { appSpec, pw, endpoint, logFilePath, workerId } =
       await createBaselineInput();
+
+    await testLaunchWorker_p(appSpec, logFilePath, pw, endpoint, workerId);
+  });
+
+  it("sends the app reconnect_timeout, in milliseconds", async () => {
+    const { appSpec, pw, endpoint, logFilePath, workerId } =
+      await createBaselineInput();
+    appSpec.settings.appDefaults.reconnectTimeout = 60;
 
     await testLaunchWorker_p(appSpec, logFilePath, pw, endpoint, workerId);
   });

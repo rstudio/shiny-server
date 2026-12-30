@@ -15,7 +15,7 @@ be named explicitly wherever tests are invoked:
 | `npm test` | `mocha test test/integration` — unit tests **and** the fast integration tier | nothing beyond `npm ci` |
 | `npm run test:unit` | `mocha test` only | nothing |
 | `npm run test:integration` | `mocha test/integration` only | nothing |
-| `npm run test:r` | `mocha test/integration-r` — real R processes | R with the `shiny` package; `app-folders.js` also needs `rmarkdown` and pandoc |
+| `npm run test:r` | `mocha test/integration-r` — real R processes, and a Python one | R with the `shiny` package. Tests that need more skip themselves: `rmarkdown`, or the virtual environment of `dev/apps/py-hello` (`uv sync --project dev/apps/py-hello`). CI installs all of it, and fails if any test is skipped |
 
 `test/support/` holds the harness and is deliberately *not* a test directory, so mocha
 never loads it directly.
@@ -308,7 +308,7 @@ message with a regex (`test/nested-locations.js:27-43`); the newer style uses
 | `lib/core/iputil.js` | **Good.** `test/iputil.js`, 7 tests, thorough edge cases (zones, v4-mapped v6, wildcards). |
 | `lib/core/render.js` | **Good.** `test/render.js`, template-resolution fallback order and caching. |
 | `lib/scheduler/*` | **Moderate.** `test/scheduler.js` (spawn bookkeeping, acquire/release, idle-kill timer), `test/simple-scheduler.js` (maxRequests semantics), `test/scheduler-registry.js` (per-appSpec scheduler lifecycle). All against mocked workers. |
-| `lib/proxy/robust-sockjs.js` | **Moderate.** Reconnect/collision/disconnect-buffering in `test/robust-sockjs.js`; end to end, `test/integration/sockjs.js` resumes a session on a new transport and checks the CONTINUE id, the replay of a message the worker sent while the browser was away, and that the worker-side WebSocket survives. |
+| `lib/proxy/robust-sockjs.js` | **Moderate.** Reconnect/collision/disconnect-buffering in `test/robust-sockjs.js`; end to end, `test/integration/sockjs.js` resumes a session on a new transport and checks the CONTINUE id, the replay of a message the worker sent while the browser was away, and that the worker-side WebSocket survives. `test/reconnect-timeout.js` checks the length of the window against the real client code, and `test/integration/reconnect-timeout.js` checks `reconnect_timeout` in a running server. |
 | `lib/proxy/sockjs.js`, `multiplex.js`, `errorcode.js` | **Moderate.** `test/integration/sockjs.js` covers both entry points: the native WebSocket via the `upgrade` handler, and the XHR fallback via the Express middleware. It checks two-way relay including messages queued before the worker socket opens, the `/websocket/` URL rewrite and shared secret, `sockConn` accounting, the app-exit alert and `APP_EXIT` close, `ACCESS_DENIED` for a robust session on a `reconnect false` app, and subapp channels (a non-empty `o` URL): one below the page reaches the worker, one naming another app is refused. Each was checked by mutating the code it covers. Not covered: `OUT_OF_CAPACITY`, `SHUTTING_DOWN`, and the `xhr_streaming`/polling transports. |
 | `lib/config/app-config.js` | **Narrow.** Only `addLocalConfig` merge semantics. |
 | `lib/router/config-router-util.js` | **Narrow.** Only `parseApplication`. |

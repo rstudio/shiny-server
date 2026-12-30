@@ -426,12 +426,21 @@ hard invariant: `set(conn, false)` on a mature conn is a programming error.
 
 **Withholding close/end** (`:351-366`). When the underlying conn emits `end` or
 `close`, `RobustConn` swallows it and starts a single timer (default **15 seconds**,
-`:43-47`; `sockjs.js:48` constructs the registry with no argument, so 15s is what
-production uses). If a new conn arrives first, `set()` clears the withheld events and
+or the `reconnect_timeout` directive; see below). If a new conn arrives first, `set()` clears the withheld events and
 the timer (`:211-216`). If the timer fires, the withheld events are replayed, the id
 is deleted from the registry, and `_readyState` flips to 3. Note `readyState` is a
 getter over `_readyState` (`:168-176`) so callers see a *stable* "open" state across
 transport churn — deliberately lying about the truth.
+
+**The window is server-wide, and both ends must agree on it.** `reconnect_timeout` is
+only legal at `$`, because one `RobustSockJSRegistry` holds the connections of every
+app and doesn't know the app when it creates a `RobustConn`. `parseReconnectTimeout`
+(`lib/router/config-router-util.js`) feeds both ends: the registry (through
+`ConfigRouter.reconnectTimeout`), and the browser (through `appDefaults` → the worker's
+stdin JSON → `reconnectTimeout` in `preShinyInit()`, in **milliseconds**). When the
+directive is absent nothing is sent, and the browser uses the 15 s default of
+`shiny-server-client`. `test/reconnect-timeout.js` runs the real client code to check
+that this default still equals the server's.
 
 **How the swap works** (`:264-370`). `conn.emit` is monkey-patched so events fire on
 both the `RobustConn` and the original conn (`_oldEmit`). On retire, the original
@@ -441,7 +450,7 @@ one robust id.
 
 **Leak risks:**
 
-- `MessageBuffer` is unbounded. A client that connects, receives a lot, and never ACKs
+- `MessageBuffer` is unbounded, and a long `reconnect_timeout` gives it longer to grow. A client that connects, receives a lot, and never ACKs
   (or reconnects) holds all of it in memory for the life of the RobustConn.
 - `self._connections[id]` is only deleted by the withhold timer (`:363`). To be clear,
   **holding the entry for the full withhold window is the design, not a leak** — that
@@ -556,7 +565,7 @@ per-server/app `template_dir` override):
 | Server socket idle timeout | 45s, config `http_keepalive_timeout` | `lib/server-init.js`, `config-router.js:116-119` |
 | SockJS heartbeat | 25s, config `sockjs_heartbeat_delay` | `sockjs.js:44`, `config-router.js:121-124` |
 | SockJS disconnect delay | 5s, config `sockjs_disconnect_delay` | `sockjs.js:45`, `config-router.js:126-129` |
-| Robust reconnect window | 15s, **hardcoded** | `robust-sockjs.js:43-47` (registry built with no arg at `sockjs.js:48`) |
+| Robust reconnect window | 15s, config `reconnect_timeout` | `parseReconnectTimeout` in `config-router-util.js`; default in `robust-sockjs.js` |
 | Robust auto-ACK | 2s, **hardcoded** | `MessageReceiver` default |
 | Pending-session reservation | 45s, **hardcoded** | `http.js:171` |
 | Worker idle reap | 5s, config `app_idle_timeout` | `scheduler.js:127-137` |

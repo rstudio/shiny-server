@@ -58,6 +58,8 @@ export interface AppDefaults {
   idleTimeout: number;
   preserveLogs: boolean;
   reconnect: boolean;
+  /** In seconds. Unset if the config doesn't have reconnect_timeout. */
+  reconnectTimeout?: number;
   sanitizeErrors: boolean;
   disableProtocols: Array<string>;
   bookmarkStateDir: string;
