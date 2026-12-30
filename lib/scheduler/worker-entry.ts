@@ -1,5 +1,5 @@
 /*
- * worker-entry.js
+ * worker-entry.ts
  *
  * Copyright (C) 2009-17 by RStudio, Inc.
  *
@@ -10,9 +10,11 @@
  * AGPL (http://www.gnu.org/licenses/agpl-3.0.txt) for more details.
  *
  */
-const crypto = require("crypto");
-var EventEmitter = require('events');
-require('../core/log');
+import crypto = require("crypto");
+import EventEmitter = require('events');
+import '../core/log';
+import type Q = require('q');
+import type AppWorkerHandle = require('../worker/app-worker-handle');
 
 /**
  * An entry in the worker table in Scheduler. This provides:
@@ -35,7 +37,15 @@ require('../core/log');
  * 4. An id field which uniquely identifies this worker.
  */
 class WorkerEntry extends EventEmitter {
-  constructor(promise, data, idleTimeout) {
+  id: string;
+  promise: Q.Promise<AppWorkerHandle>;
+  data: Record<string, any>;
+  idleTimeout: number;
+  closed: boolean;
+  pendingReleaseTimers: NodeJS.Timeout[];
+  timer?: NodeJS.Timeout | null;
+
+  constructor(promise: Q.Promise<AppWorkerHandle>, data: Record<string, any>, idleTimeout: number) {
     super();
     // Because appSpec will no longer uniquely identify a worker, assign a
     // random ID to each worker for addressing purposes.
@@ -88,7 +98,7 @@ class WorkerEntry extends EventEmitter {
     return this.data.sockConn + this.data.pendingConn;
   }
 
-  acquire(connType) {
+  acquire(connType: string) {
     if (connType === "http") {
       this.data.httpConn++;
     } else if (connType === "sock") {
@@ -115,7 +125,7 @@ class WorkerEntry extends EventEmitter {
     return this.promise;
   }
 
-  release(connType) {
+  release(connType: string) {
     if (this.closed) {
       // Must have already been deleted. Don't need to do any work.
       return;
@@ -150,7 +160,7 @@ class WorkerEntry extends EventEmitter {
     if (this.data.sockConn + this.data.httpConn + this.data.pendingConn === 0) {
       if (this.idleTimeout > 0){
         logger.trace("No clients connected to worker #" + this.id + ". Starting timer");
-        global.clearTimeout(this.timer);
+        global.clearTimeout(this.timer!);
         this.timer = global.setTimeout(() => {
           this.emit("idletimeout");
         }, this.idleTimeout);
@@ -163,7 +173,7 @@ class WorkerEntry extends EventEmitter {
 
   // Create a new timer to call release("pending") after a delay, and
   // push the timer onto a list. See also shiftPendingReleaseTimer.
-  pushPendingReleaseTimer(timeout) {
+  pushPendingReleaseTimer(timeout: number) {
     const timerId = global.setTimeout(() => {
       if (this.pendingReleaseTimers.length > 0 && this.pendingReleaseTimers[0] === timerId) {
         this.pendingReleaseTimers.shift();
@@ -195,11 +205,12 @@ class WorkerEntry extends EventEmitter {
     // after the entry is closed, only to fire "idletimeout" for a worker that
     // is already gone. Harmless but pointless -- and it keeps a short-lived
     // process (a test run) alive waiting for a timer nobody needs.
-    global.clearTimeout(this.timer);
+    global.clearTimeout(this.timer!);
     this.timer = null;
     while (this.shiftPendingReleaseTimer()) {
       // intentionally empty
     }
   }
 }
-module.exports = WorkerEntry;
+
+export = WorkerEntry;

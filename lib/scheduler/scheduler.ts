@@ -1,5 +1,5 @@
 /*
- * scheduler.js
+ * scheduler.ts
  *
  * Copyright (C) 2009-13 by RStudio, Inc.
  *
@@ -10,46 +10,31 @@
  * AGPL (http://www.gnu.org/licenses/agpl-3.0.txt) for more details.
  *
  */
-const child_process = require('child_process');
-const fs = require('fs');
-const os = require('os');
-const events = require('events');
-const net = require('net');
-const map = require('../core/map');
-const path = require('path');
-const moment = require('moment');
-const util = require('util');
-const Q = require('q');
-const _ = require('underscore');
-require('../core/log');
-const fsutil = require('../core/fsutil');
-const readAsUser = require('../core/read-as-user');
-let userLog = require('../core/user-log');
-const AppWorkerHandle = require('../worker/app-worker-handle');
-// can't use const for app_worker because test/scheduler.js uses rewire to mock
-let app_worker = require('../worker/app-worker');
-const userDb = require('../core/user-db');
-const WorkerEntry = require('./worker-entry');
-
-/**
- * @param appSpec the appSpec associated
- * with this scheduler. Will be used to identify the scheduler if/when it 
- * runs out of workers and needs to be terminated.
- */
-var Scheduler = function(eventBus, appSpec) {
-  events.EventEmitter.call(this);
-
-  this.$eventBus = eventBus;
-  this.$workers = map.create();
-  this.$appSpec = appSpec;
-};
-Scheduler.prototype.__proto__ = events.EventEmitter.prototype;
-
-module.exports = Scheduler;
+import child_process = require('child_process');
+import fs = require('fs');
+import events = require('events');
+import map = require('../core/map');
+import path = require('path');
+import moment = require('moment');
+import util = require('util');
+import Q = require('q');
+import _ = require('underscore');
+import '../core/log';
+import readAsUser = require('../core/read-as-user');
+import userLog = require('../core/user-log');
+import AppWorkerHandle = require('../worker/app-worker-handle');
+import app_worker = require('../worker/app-worker');
+import userDb = require('../core/user-db');
+import WorkerEntry = require('./worker-entry');
+import type { AppSpec } from '../worker/app-spec';
+import type { ExitStatus } from '../worker/app-worker';
+import type { BaseEndpoint } from '../transport/shared';
+import type { Transport, User } from '../types';
+import type { EventEmitter } from 'events';
 
 // Deletes an app's log file, as whoever created it. Never rejects: a failure
 // is only logged.
-async function deleteLogFile_p(appSpec, pw, logFilePath) {
+async function deleteLogFile_p(appSpec: AppSpec, pw: User | null, logFilePath: string) {
   try {
     if (appSpec.settings.readFilesAs) {
       const owner = await readAsUser.lookupFileUser(appSpec.settings.readFilesAs);
@@ -57,9 +42,9 @@ async function deleteLogFile_p(appSpec, pw, logFilePath) {
         throw new Error('No such user: ' + appSpec.settings.readFilesAs);
       await userLog.deleteUserLog(owner, logFilePath);
     } else if (appSpec.settings.logAsUser) {
-      await new Promise((resolve, reject) => {
+      await new Promise<void>((resolve, reject) => {
         const rm = child_process.spawn("rm", [logFilePath],
-          {uid: pw.uid, gid: pw.gid});
+          {uid: pw!.uid, gid: pw!.gid});
         rm.on('error', reject);
         rm.on('close', code => {
           if (code === 0)
@@ -71,7 +56,7 @@ async function deleteLogFile_p(appSpec, pw, logFilePath) {
     } else {
       await fs.promises.unlink(logFilePath);
     }
-  } catch (err) {
+  } catch (err: any) {
     // An app in a home directory may have run without a log (see
     // createHomeLogFile in lib/worker/app-worker.ts).
     if (appSpec.settings.readFilesAs && err.code === 'ENOENT')
@@ -88,8 +73,8 @@ async function deleteLogFile_p(appSpec, pw, logFilePath) {
 // On success, the promise resolves to true.
 // On timeout, the promise is rejected with an error.
 // On shouldContinue() == false, the promise is rejected with an error.
-function connectEndpoint_p(endpoint, timeout, shouldContinue) {
-  var deferred = Q.defer();
+function connectEndpoint_p(endpoint: BaseEndpoint, timeout: number, shouldContinue: () => boolean) {
+  var deferred = Q.defer<boolean>();
 
   // Retry using increasing intervals; when we use them all, use maxInterval
   var intervals = [50, 50, 100, 100, 100, 100, 100, 200, 200, 300, 300, 300];
@@ -98,7 +83,7 @@ function connectEndpoint_p(endpoint, timeout, shouldContinue) {
   // The previously used interval
   var lastInterval = 0;
   var elapsed = 0;
-  var timeoutId = null;
+  var timeoutId: any = null;
 
   attemptToConnect();
 
@@ -143,21 +128,38 @@ function connectEndpoint_p(endpoint, timeout, shouldContinue) {
   return deferred.promise;
 }
 
-(function() {
-  this.setTransport = function(transport) {
-    this.$transport = transport;
-  };
+/**
+ * @param appSpec the appSpec associated
+ * with this scheduler. Will be used to identify the scheduler if/when it 
+ * runs out of workers and needs to be terminated.
+ */
+class Scheduler extends events.EventEmitter {
+  $eventBus: EventEmitter;
+  $workers: Record<string, WorkerEntry>;
+  $appSpec: AppSpec;
+  $transport?: Transport;
 
-  /**
-   * @param preemptive true if we're creating this worker before we're actually
-   * allocating a request to it. false if we're creating this request as we 
-   * allocate a request to it. This is needed to maintain a proper count of
-   * how many connections are active for a worker.
-   */
-  this.spawnWorker = function(appSpec, workerData, preemptive){
+  constructor(eventBus: EventEmitter, appSpec: AppSpec) {
+    super();
+
+    this.$eventBus = eventBus;
+    this.$workers = map.create();
+    this.$appSpec = appSpec;
+  }
+
+  setTransport(transport: Transport) {
+    this.$transport = transport;
+  }
+
+  /** Each kind of scheduler picks or starts a worker here. */
+  acquireWorker(appSpec: AppSpec, url: string, worker?: string): WorkerEntry {
+    throw new Error('Not implemented');
+  }
+
+  spawnWorker(appSpec: AppSpec, workerData?: Record<string, any>): WorkerEntry {
     var self = this;
 
-    var defer = Q.defer();
+    var defer = Q.defer<AppWorkerHandle>();
 
     var idleTimeout = 5 * 1000;
     if (appSpec.settings.appDefaults && (appSpec.settings.appDefaults.idleTimeout || appSpec.settings.appDefaults.idleTimeout === 0)){
@@ -175,8 +177,8 @@ function connectEndpoint_p(endpoint, timeout, shouldContinue) {
     let workerId = workerEntry.id;
     this.$workers[workerId] = workerEntry;
 
-    var logFilePath = null;
-    var doReject = function(err) {
+    var logFilePath: string;
+    var doReject = function(err: any) {
       err.consoleLogFile = logFilePath;
       if (self.$workers[workerId]) {
         logger.trace("Subprocess failed to start, removing worker entry");
@@ -196,7 +198,7 @@ function connectEndpoint_p(endpoint, timeout, shouldContinue) {
     })
     .eat();
 
-    this.$transport.alloc_p()
+    this.$transport!.alloc_p()
     .then(function(endpoint) {
 
       logFilePath = self.getLogFilePath(appSpec, endpoint);
@@ -204,10 +206,10 @@ function connectEndpoint_p(endpoint, timeout, shouldContinue) {
         throw new Error("No user specified");
 
       var deleteLogFileOnExit = false;
-      var pw = null;
+      var pw: User | null = null;
       // The lookup is part of workerPromise so that if it fails, the cleanup
       // below runs too.
-      var workerPromise = Q(userDb.lookupUser_p(appSpec.runAs))
+      var workerPromise = Q(userDb.lookupUser_p(appSpec.runAs as string))
       .then(function(user) {
         // May be null; launchWorker_p turns that into the existing
         // "User ... does not exist" error.
@@ -215,10 +217,10 @@ function connectEndpoint_p(endpoint, timeout, shouldContinue) {
         logger.trace('Launching ' + appSpec.appDir + ' as ' + appSpec.runAs +
           ' with on ' + endpoint.toString());
         return app_worker.launchWorker_p(
-          appSpec, pw, endpoint, logFilePath, workerId);
+          appSpec, pw!, endpoint, logFilePath, workerId);
       });
 
-      var exitPromise = workerPromise.invoke('getExit_p');
+      var exitPromise: Q.Promise<ExitStatus> = workerPromise.invoke('getExit_p');
       exitPromise
       .fin(function() {
         if (self.$workers[workerId]) {
@@ -232,7 +234,7 @@ function connectEndpoint_p(endpoint, timeout, shouldContinue) {
         endpoint.free();
         logger.trace(endpoint.ToString() + ' returned');
       })
-      .then(function(status) {
+      .then(function() {
         if (deleteLogFileOnExit) {
           if (logFilePath === '/dev/null'){
             logger.trace("Refusing to delete /dev/null.");
@@ -266,7 +268,7 @@ function connectEndpoint_p(endpoint, timeout, shouldContinue) {
             logger.trace('Interrupting process on socket ' + endpoint.toString());
             try {
               appWorker.kill();
-            } catch (err) {
+            } catch (err: any) {
               logger.error('Failed to kill process on ' + endpoint.toString() + ': ' + err.message);
             }
           }
@@ -298,15 +300,15 @@ function connectEndpoint_p(endpoint, timeout, shouldContinue) {
         .eat();
       });
     })
-    .fail(function(error) {
+    .fail(function(error: any) {
       doReject(error);
     })
     .done();
 
     return workerEntry;
-  };
+  }
 
-  this.getLogFilePath = function(appSpec, endpoint) {
+  getLogFilePath(appSpec: AppSpec, endpoint: BaseEndpoint) {
     if (!appSpec.logDir)
       return '/dev/null'; // TODO: Windows-compatible equivalent?
 
@@ -315,33 +317,25 @@ function connectEndpoint_p(endpoint, timeout, shouldContinue) {
       appSpec.runAs + '-' + timestamp + '-' + endpoint.getLogFileSuffix() +
       '.log';
     return path.join(appSpec.logDir, filename);
-  };
+  }
 
-  this.shutdown = function() {
+  shutdown() {
     return _.each(_.values(this.$workers), function(worker) {
       if (worker.promise.isFulfilled()) {
         try {
-          worker.promise.inspect().value.kill(true);
-        } catch (err) {
+          worker.promise.inspect().value!.kill(true);
+        } catch (err: any) {
           logger.error('Failed to kill process: ' + err.message);
         }
       }
     });
-  };
-
-  function summarizeWorker(worker) {
-    return {
-      appSpec: worker.appSpec,
-      endpoint: worker.endpoint.ToString(),
-      logFilePath: worker.logFilePath
-    };
   }
 
-  this.dump = function() {
+  dump() {
     logger.info('Dumping up to ' + _.size(this.$workers) + ' worker(s)');
     _.each(_.values(this.$workers), function(worker) {
       if (worker.promise.isFulfilled()) {
-        console.log(util.inspect(summarizeWorker(worker.promise.inspect().value),
+        console.log(util.inspect(summarizeWorker(worker.promise.inspect().value!),
           false, null, true
         ));
       }
@@ -350,5 +344,15 @@ function connectEndpoint_p(endpoint, timeout, shouldContinue) {
       }
     });
     logger.info('Dump completed')
+  }
+}
+
+function summarizeWorker(worker: AppWorkerHandle) {
+  return {
+    appSpec: worker.appSpec,
+    endpoint: worker.endpoint.ToString(),
+    logFilePath: worker.logFilePath
   };
-}).call(Scheduler.prototype);
+}
+
+export = Scheduler;
