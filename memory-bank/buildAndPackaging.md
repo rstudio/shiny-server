@@ -280,6 +280,10 @@ copies that diverge only in target platforms and publishing:
   includes at `CMakeLists.txt:127-129`. That overlay is the Shiny Server Pro
   hook; it is absent from this repo.
 
+GitHub Actions also builds the .deb, only to test it. The `package` job passes it on
+to `package-scripts` (installing, upgrading, removing) and `test-package` (real
+apps in real R; see "The installed package" in `testingGuide.md`).
+
 ## Developer setup
 
 `tools/setup-devenv-debian.sh` / `-redhat.sh` install make, git and cmake, then delegate to

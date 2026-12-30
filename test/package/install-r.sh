@@ -1,0 +1,70 @@
+#!/bin/bash
+# Installs R, and the shiny and rmarkdown packages, where every account finds
+# them. For test/package/check.sh, on a machine you can throw away.
+#
+# All of it is ready-built. The packages go into R's site library, because
+# Shiny Server starts apps without R_LIBS_USER.
+
+set -eo pipefail
+
+R_VERSION=4.5.2
+
+if [ "$(id -u)" != 0 ]; then
+  echo "Run this as root." >&2
+  exit 1
+fi
+
+. /etc/os-release
+snapshot=latest
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
+case "$ID-$VERSION_ID" in
+  ubuntu-*)
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update
+    apt-get install -y --no-install-recommends ca-certificates curl
+    curl -fsSL --retry 3 -o "$tmp/r.deb" \
+      "https://cdn.posit.co/r/ubuntu-${VERSION_ID/./}/pkgs/r-${R_VERSION}_1_$(dpkg --print-architecture).deb"
+    chmod 755 "$tmp"
+    apt-get install -y --no-install-recommends "$tmp/r.deb"
+    repo="$VERSION_CODENAME"
+    # Newer snapshots don't have all packages ready-built for this one.
+    [ "$VERSION_ID" != 20.04 ] || snapshot=2026-02-01
+    ;;
+  rocky-8*|rocky-9*)
+    major="${VERSION_ID%%.*}"
+    dnf install -y dnf-plugins-core epel-release
+    if [ "$major" = 8 ]; then
+      dnf config-manager --set-enabled powertools
+      build=centos-8 repo=centos8
+    else
+      dnf config-manager --set-enabled crb
+      build=rhel-9 repo=rhel9
+    fi
+    dnf install -y --setopt=install_weak_deps=False \
+      "https://cdn.posit.co/r/$build/pkgs/R-$R_VERSION-1-1.$(uname -m).rpm"
+    ;;
+  *)
+    echo "Don't know how to install R on $PRETTY_NAME." >&2
+    exit 1
+    ;;
+esac
+
+ln -sf "/opt/R/$R_VERSION/bin/R" /usr/bin/R
+ln -sf "/opt/R/$R_VERSION/bin/Rscript" /usr/bin/Rscript
+
+# R looks here with no environment variable set, but only if it exists.
+export SITE_LIB="/opt/R/$R_VERSION/lib/R/site-library"
+export REPO="https://packagemanager.posit.co/cran/__linux__/$repo/$snapshot"
+mkdir -p "$SITE_LIB"
+# The repo picks the build from the user agent.
+Rscript - <<'EOF'
+options(HTTPUserAgent = sprintf("R/%s R (%s)", getRversion(),
+  paste(getRversion(), R.version$platform, R.version$arch, R.version$os)))
+install.packages(c("shiny", "rmarkdown"), lib = Sys.getenv("SITE_LIB"),
+  repos = Sys.getenv("REPO"))
+EOF
+
+# With as little environment as an app gets.
+env -i HOME=/ PATH=/usr/bin:/bin Rscript -e 'library(shiny); library(rmarkdown)'

@@ -1,6 +1,6 @@
 ---
 title: Testing Guide
-description: How Shiny Server is tested — the three tiers (unit tests in test/, the in-process integration harness in test/integration/ built on test/support/, and the real-R tier in test/integration-r/), the Mocha/Should.js/Sinon/Rewire conventions, what each file covers and the gaps that remain, the bit-rotted manual.test/ scripts, fixtures and tools/test-config.sh, Q-promise async conventions, and the traps (wrong Node ABI, ephemeral-port shadowing, socket pooling across recycled ports, no-op `.should.be.true`, root-only paths, fake timers vs. nextTick) to avoid when adding tests.
+description: How Shiny Server is tested — the three tiers (unit tests in test/, the in-process integration harness in test/integration/ built on test/support/, and the real-R tier in test/integration-r/), the checks of an installed package with real apps (test/package/), the Mocha/Should.js/Sinon/Rewire conventions, what each file covers and the gaps that remain, the bit-rotted manual.test/ scripts, fixtures and tools/test-config.sh, Q-promise async conventions, and the traps (wrong Node ABI, ephemeral-port shadowing, socket pooling across recycled ports, no-op `.should.be.true`, root-only paths, fake timers vs. nextTick) to avoid when adding tests.
 ---
 
 # Testing Guide
@@ -42,6 +42,44 @@ install the `shiny` R package: Jenkins runs `mocha test test/integration`, never
 uses — and it broke the ubuntu-20.04 image, whose R falls back to compiling from
 source, where `shiny -> bslib -> sass -> fs` needs libuv. Jenkins is expected to be
 retired after the current round of refactors; don't add R provisioning back to it.
+
+## The installed package (`test/package/`)
+
+Not mocha: `check.sh` installs a package on a whole machine and uses it as a
+visitor would. The `test-package` CI job runs it for the .deb that the `package`
+job built. It covers what only shows up there: apps started as another account
+through `su`, `user_dirs`, `members_of`, bookmarks, the bundled pandoc, and an
+upgrade that keeps the configuration. `tools/test-package.sh` is about the
+package's install scripts instead, and needs no R.
+
+- **`install-r.sh`** installs ready-built R, `shiny` and `rmarkdown` in R's site
+  library. Apps start with only `HOME`, `LANG` and `PATH`, so they never see
+  `R_LIBS_USER`.
+- **`check.sh [--upgrade-from <old>] <package>`** needs root, systemd and a machine
+  you can throw away. It refuses to run if Shiny Server is already there. It takes
+  a .deb or an .rpm. If a check fails, it goes on, and prints the logs of the
+  server and the apps at the end.
+- **`check.sh --no-systemd <package>`** is for a plain container. It starts the
+  server itself and runs only the checks on apps. CI does this on Ubuntu 20.04:
+
+  ```bash
+  docker run --rm --platform linux/amd64 -v "$PWD:/src:ro" -w /src ubuntu:20.04 \
+    sh -c 'test/package/install-r.sh &&
+           test/package/check.sh --no-systemd <package>'
+  ```
+- **`checks.js`** has the checks on apps. It runs on the Node.js in the package and
+  uses nothing else, so it needs no `npm ci`. It talks to apps over a WebSocket, as
+  shiny-server-client does, and looks in `/proc` for the account an app runs as.
+
+When adding a check, break what it checks once, to see it fail. Things that could
+hide a failure:
+
+- `rmarkdown` uses the newest pandoc it finds, so the document prints which one
+  that was.
+- The server remembers accounts for a while, so users and groups are made before
+  it starts.
+- A 404 is also what a missing app gives, so the `members_of` check first loads
+  the same app where there is no `members_of`.
 
 `.mocharc.json` auto-requires three modules before any test file, and sets a timeout
 that a server boot can survive (mocha's 2s default cannot):

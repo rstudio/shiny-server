@@ -1,0 +1,15 @@
+---
+title: "Package check"
+output: html_document
+runtime: shiny
+references:
+  - id: check
+    type: book
+    title: A Book
+    author: [{family: Someone, given: Ann}]
+    issued: 2001
+---
+
+Made by pandoc in `r rmarkdown::find_pandoc()$dir`.
+
+From the bibliography: [@check].
