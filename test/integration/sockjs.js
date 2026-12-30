@@ -376,7 +376,7 @@ describe('sockjs', function() {
   describe('on URLs that are not a servable app', function() {
     // A SockJS connection reaches the routers with no `res`: sockjs.js calls
     // getAppSpec_p(conn) with just the connection. A router branch that writes
-    // a response anyway throws, the exception is uncaught, and lib/main.js
+    // a response anyway throws, the exception is uncaught, and lib/main.ts
     // shuts the whole server down -- every user's session with it. Each URL
     // here is one channel-open away from a branch that writes to `res`.
     //
@@ -419,7 +419,7 @@ describe('sockjs', function() {
     // Routers can fail for operational reasons -- UserDirsRouter rejects when
     // an account lookup times out. That router needs root, so stand in for it
     // by making the site_dir router reject. Before sockjs.js handled the
-    // rejection, .done() rethrew it and lib/main.js shut the server down.
+    // rejection, .done() rethrew it and lib/main.ts shut the server down.
     var stub;
 
     beforeEach(function() {

@@ -11,12 +11,12 @@
  *
  */
 
-// Characterization of the __assets__ middleware (lib/server-init.js), which is
+// Characterization of the __assets__ middleware (lib/server-init.ts), which is
 // the most Express-version-sensitive thing in the codebase: it rewrites req.url
 // out from under express.static, in ways express.static was never meant to see.
 //
 // These assert status and body directly rather than checking for fall-through,
-// because there is no fall-through. filterByRegex (lib/core/connect-util.js)
+// because there is no fall-through. filterByRegex (lib/core/connect-util.ts)
 // hands a matching request to the asset handler, which passes next404 to
 // express.static, so a miss renders a 404 page instead of calling next(). A
 // request matching __assets__ never reaches ShinyProxy.

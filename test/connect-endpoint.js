@@ -12,7 +12,7 @@
  */
 
 // connectEndpoint_p is what decides whether a freshly launched app "came up".
-// It's module-private in lib/scheduler/scheduler.js, hence rewire. Every one of
+// It's module-private in lib/scheduler/scheduler.ts, hence rewire. Every one of
 // its exit paths is user-visible: the two rejection messages are what end up on
 // the 500 page.
 

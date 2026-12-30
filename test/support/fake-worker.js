@@ -17,9 +17,9 @@
 //
 // The seam is lib/worker/app-worker's `launchWorker_p` export. Scheduler
 // resolves it as a property at call time (see the `let app_worker` comment in
-// lib/scheduler/scheduler.js), so reassigning the export is enough -- no rewire,
+// lib/scheduler/scheduler.ts), so reassigning the export is enough -- no rewire,
 // which matters because rewire would produce a second copy of the module that
-// the server built by lib/server-init.js would never see.
+// the server built by lib/server-init.ts would never see.
 //
 // Everything else stays real: the real TcpTransport allocates a real ephemeral
 // port, the fake worker binds a real http.Server to it, and Scheduler's

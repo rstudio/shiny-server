@@ -13,29 +13,29 @@ happen. It is TypeScript, compiled to
 
 The only public entry point is `launchWorker_p(appSpec, pw, endpoint,
 logFilePath, workerId)` (`lib/worker/app-worker.ts:117`). Its sole caller is
-`Scheduler.spawnWorker` (`lib/scheduler/scheduler.js:176`).
+`Scheduler.spawnWorker` (`lib/scheduler/scheduler.ts:176`).
 
 ## The contract with the scheduler
 
 The scheduler owns the surrounding lifecycle, and understanding the split
 matters:
 
-- The scheduler allocates the `Endpoint` first (`lib/scheduler/scheduler.js:164`).
+- The scheduler allocates the `Endpoint` first (`lib/scheduler/scheduler.ts:164`).
   An endpoint carries the port/socket path *and* a per-worker random 16-byte
-  shared secret (`lib/transport/shared.js:22`).
+  shared secret (`lib/transport/shared.ts:22`).
 - The scheduler computes the log file path
-  (`Scheduler.getLogFilePath`, `lib/scheduler/scheduler.js:281`), awaits
+  (`Scheduler.getLogFilePath`, `lib/scheduler/scheduler.ts:281`), awaits
   `userDb.lookupUser_p(appSpec.runAs)`, and hands the user record in. AppWorker
   never looks up the `run_as` user itself.
 - AppWorker returns a promise for an `AppWorker` object as soon as the process
   has been *spawned*. It makes no claim that the app is up. Readiness is
   determined entirely by the scheduler polling `endpoint.connect_p()` with
   backoff until `app_init_timeout` (`connectEndpoint_p`,
-  `lib/scheduler/scheduler.js:56` and `:252`). The stdout handshake described
+  `lib/scheduler/scheduler.ts:56` and `:252`). The stdout handshake described
   below is *not* the readiness signal.
 - `appSpec.runAs` is typed `string | ReadonlyArray<string> | undefined`
   (`lib/worker/app-spec.ts:16`) because config can supply a list of candidate
-  users. `SquashRunAsRouter` (`lib/router/squash-run-as-router.js:37`) collapses
+  users. `SquashRunAsRouter` (`lib/router/squash-run-as-router.ts:37`) collapses
   it to a single non-`:special:` string before it reaches here.
   `createAppWorker` re-asserts this at runtime
   (`lib/worker/app-worker.ts:328`) because the type system can't.
@@ -45,7 +45,7 @@ matters:
 `launchWorker_p` rejects up front if the passwd entry is missing, if the user has
 no home directory, if `appDir` is unset, or if `appDir` doesn't exist
 (`lib/worker/app-worker.ts:124-142`). The "app dir does not exist" error is
-tagged `code = "ENOTFOUND"`, which `lib/proxy/http.js:212` translates into a 404
+tagged `code = "ENOTFOUND"`, which `lib/proxy/http.ts:212` translates into a 404
 rather than a 500.
 
 The security-critical invariant lives at `lib/worker/app-worker.ts:325-335`:
@@ -127,7 +127,7 @@ interleaving of lines in the log would be wrong.
 ## Environment handed to the app
 
 The child env is built from scratch, not inherited — `map.compact()`
-(`lib/core/map.js:28`) drops null/undefined keys:
+(`lib/core/map.ts:28`) drops null/undefined keys:
 
 - `HOME` = `pw.home` (from the passwd entry, not from the server's env)
 - `LANG` = the server's `LANG`
@@ -161,7 +161,7 @@ custom `PATH` entries. `-m` asks `su` to preserve the environment that Node
 passed in the `spawn` `env` option. It is left out on Linux, where util-linux `su`
 ignores it alongside `--login` and prints a warning into the app's log.
 
-User records come from `lib/core/user-db.js` (command-backed lookups).
+User records come from `lib/core/user-db.ts` (command-backed lookups).
 
 **`lib/worker/run-as.js` is gone.** It was a standalone script that dropped
 privileges via `setgid`/`initgroups`/`setuid` and re-spawned, using the old
@@ -182,15 +182,15 @@ left out unless `reconnect_timeout` is set), `sanitizeErrors`, `bookmarkStateDir
 including key order, so changing field order in `createShinyInput` will break the
 test.
 
-`port` is a **string** (`Endpoint.getAppWorkerPort()`, `lib/transport/tcp.js:148`
+`port` is a **string** (`Endpoint.getAppWorkerPort()`, `lib/transport/tcp.ts:148`
 returns `this.$port + ''`) precisely so it can also carry a Unix socket path
-(`lib/transport/unix-socket.js:109`). `R/SockJSAdapter.R:342-346` handles both:
+(`lib/transport/unix-socket.ts:109`). `R/SockJSAdapter.R:342-346` handles both:
 `as.integer` and, if that yields `NA`, treat it as a socket path with a `0077`
 umask mask. **`SockJSAdapter.py` does `int(input["port"])`
 (`python/SockJSAdapter.py:235`), so Python mode cannot use socket transport.**
-This is moot today: `lib/server-init.js` unconditionally constructs a
+This is moot today: `lib/server-init.ts` unconditionally constructs a
 `TcpTransport`; `UnixSocketTransport` is imported but never instantiated, and
-`transport.setSocketDir(...)` is a no-op on TCP (`lib/transport/tcp.js:27`).
+`transport.setSocketDir(...)` is a no-op on TCP (`lib/transport/tcp.ts:27`).
 The `socket_dir` config directive is therefore currently inert.
 
 The worker writes two well-known lines to **stdout**, which the server treats as
@@ -215,7 +215,7 @@ R worker does. If R fails a version check (`R/SockJSAdapter.R:200-254`) it
 `null`; `kill()` then falls back to `this.$proc.pid` (`lib/worker/app-worker.ts:526`).
 
 `sharedSecret` closes the loop: the proxy stamps every request with a
-`shiny-shared-secret` header (`lib/proxy/http.js:204`), R sets
+`shiny-shared-secret` header (`lib/proxy/http.ts:204`), R sets
 `options(shiny.sharedSecret=...)` (`R/SockJSAdapter.R:176`), and Python wraps the
 ASGI app in `SharedSecretMiddleware`, returning 403 to anything without the
 header (`python/SockJSAdapter.py:50-80`). Without this, any local user could hit
@@ -238,7 +238,7 @@ a `shiny.express` import or a `# shiny_mode:` magic comment
 ## Logging
 
 Per-worker log file naming is the scheduler's job
-(`lib/scheduler/scheduler.js:281-290`):
+(`lib/scheduler/scheduler.ts:281-290`):
 
 ```
 <logDir>/<basename(appDir)>-<runAs>-<YYYYMMDD-HHmmss>-<port-or-sockname>.log
@@ -246,10 +246,10 @@ Per-worker log file naming is the scheduler's job
 
 If `appSpec.logDir` is falsy the path is `/dev/null`. Mode defaults to `"640"`
 and is overridable with the `log_file_mode` directive, validated as an octal
-string (`lib/router/config-router-util.js:79-87`).
+string (`lib/router/config-router-util.ts:79-87`).
 
 There are two entirely different capture strategies, selected by the
-`log_as_user` directive (`lib/router/config-router.js:500`):
+`log_as_user` directive (`lib/router/config-router.ts:500`):
 
 **`log_as_user false` (default)** — `createLogFile`
 (`lib/worker/app-worker.ts:193`). The *server* (running as root) creates the log
@@ -304,7 +304,7 @@ stderr line into its own log as `[<appDir>:<pid>] <line>`
 `config/logrotate` covers `/var/log/shiny-server.log` and is installed to
 `/etc/logrotate.d` by the deb/rpm postinst scripts. Worker logs are instead
 garbage-collected by the scheduler: on a clean idle-timeout exit, the log file is
-deleted unless `preserve_logs` is set (`lib/scheduler/scheduler.js:193-223`).
+deleted unless `preserve_logs` is set (`lib/scheduler/scheduler.ts:193-223`).
 `deleteLogFileOnExit` is only ever set to `true` in the `idletimeout` handler
 (`:234`), so a *crashed* worker's log is always kept — which is what makes the
 error page below useful. `/dev/null` is explicitly refused as a deletion target
@@ -324,7 +324,7 @@ rejects: leaving it root-owned would be permanent, because later launches would
 find it and never retry the `chown`. The
 per-app subdirectory (`<basename>-<md5 of appDir>`) is created lazily by R inside
 the `save.interface` callback (`R/SockJSAdapter.R:126-143`). Default is
-`/var/lib/shiny-server/bookmarks` (`lib/router/config-router-util.js:61`).
+`/var/lib/shiny-server/bookmarks` (`lib/router/config-router-util.ts:61`).
 Both go through `openOrCreateFolder`, which refuses a symlink an app could have
 put on the path; see "Paths root opens through a folder an app can write to" in
 `nativePrivileges.md`. If a folder can't be created, or such a symlink is refused
@@ -341,14 +341,14 @@ Python receives
   that matters is *when* it exits: if it exits while the scheduler is still
   connecting, `connectEndpoint_p`'s `shouldContinue` short-circuits and the
   request is rejected with "The application exited during initialization."
-  (`lib/scheduler/scheduler.js:267-270`).
+  (`lib/scheduler/scheduler.ts:267-270`).
 - `kill(force = false)` (`lib/worker/app-worker.ts:520`) sends `SIGINT` to the
   *reported* pid, then `SIGTERM` after a hardcoded 20 s if the process hasn't
   exited. `kill(true)` skips straight to `SIGTERM` with no escalation. The
   `force` variant exists because of issue #494: R processes that had called
   `reticulate::source_python()` would swallow `SIGINT` and leak across a server
   restart, so `Scheduler.shutdown` uses `kill(true)`
-  (`lib/scheduler/scheduler.js:296`).
+  (`lib/scheduler/scheduler.ts:296`).
 - The child is spawned `detached: true` (`lib/worker/app-worker.ts:395`) so it
   gets its own process group. The inline comment says this is so signals reach
   the process `su` spawns; since the pid backchannel landed, the practical effect
@@ -357,16 +357,16 @@ Python receives
   the reported pid or the direct child (`lib/worker/app-worker.ts:448-464`).
   A write error on the child's stdin also triggers `proc.kill()` (`:407-410`).
 - **There is no temp-file or socket-file cleanup.** `Endpoint.free()` is a no-op
-  for both transports (`lib/transport/tcp.js:165`,
-  `lib/transport/unix-socket.js:126`); TCP ports need no cleanup, and the
+  for both transports (`lib/transport/tcp.ts:165`,
+  `lib/transport/unix-socket.ts:126`); TCP ports need no cleanup, and the
   unix-socket transport (unused, see above) would leak `.sock` files.
 
 **What the user sees on failure:** the scheduler attaches `err.consoleLogFile =
-logFilePath` to whatever error propagates (`lib/scheduler/scheduler.js:145`), and
+logFilePath` to whatever error propagates (`lib/scheduler/scheduler.ts:145`), and
 `ShinyProxy` renders the `error-500` template with the message "The application
 failed to start.", the underlying error text, and the last 8 KB of the worker's
-log file (`lib/proxy/http.js:212-216`, `fsutil.safeTail_p`). The log tail is
-suppressed when `sanitize_errors` is on (`lib/proxy/http.js:42` in the excerpt at
+log file (`lib/proxy/http.ts:212-216`, `fsutil.safeTail_p`). The log tail is
+suppressed when `sanitize_errors` is on (`lib/proxy/http.ts:42` in the excerpt at
 `error500`), which is the default. This is why worker logs of failed launches are
 never auto-deleted.
 
@@ -378,17 +378,9 @@ nothing at runtime**; `npm test` builds first, a bare `npx mocha` does not.
 
 Typing escape hatches to be aware of:
 
-- Untyped neighbors are pulled in with `var x = require(...)` rather than
-  `import`, which yields `any` and skips module resolution entirely: `path`,
-  `bash`, `map`, `paths`, `permissions`, `userDb`
-  (`lib/worker/app-worker.ts:25-32`). A side effect: `logDir` in `createLogFile`
-  is `any` (it comes from the untyped `path.dirname`), which is the only reason
-  `logDir = null` on the error path type-checks (`:210`, `:213`).
-- Two hand-written declaration files paper over JS modules:
-  `lib/transport/tcp.d.ts` and `lib/core/fsutil.d.ts`.
 - `lib/globals.d.ts` declares the ambient `logger` and `SHINY_SERVER_VERSION`
   globals and augments `q`'s `Promise` with the project's `.eat()` / `.done()`
-  helpers from `lib/core/qutil.js`.
+  helpers from `lib/core/qutil.ts`.
 - The `logStream: fs.WriteStream | string` union is load-bearing — the `string`
   arm means "the worker writes its own log", and every write site guards with
   `typeof logStream !== "string"`.
@@ -397,7 +389,7 @@ Typing escape hatches to be aware of:
 
 - `rprog` and both adapter script paths are resolved once at module load
   (`lib/worker/app-worker.ts:37-39`) via `paths.projectFile`, which is relative
-  to the repo/install root (`lib/core/paths.js:15`). Adapter scripts must ship
+  to the repo/install root (`lib/core/paths.ts:15`). Adapter scripts must ship
   alongside `lib/`.
 - `bookmarkStateDir` is optional in the `ShinyInput` type, so `JSON.stringify`
   would omit the key if it were `undefined`; `R/SockJSAdapter.R:132` then does

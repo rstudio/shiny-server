@@ -14,7 +14,7 @@ The `memory-bank/` directory contains architectural documentation, with YAML fro
 
 - `projectbrief.md` — What Shiny Server is, deployment model, subsystem map, maintenance posture. **Read first when orienting.**
 - `requestLifecycle.md` — The spine document: startup order, middleware stack, and the end-to-end dispatch of HTTP / WebSocket / SockJS requests. Read this when you need the whole story rather than one layer.
-- `systemPatterns.md` — Code conventions: the IIFE prototype block, inheritance styles, the global `logger`, Q and the `_p` suffix, how `lib/` is compiled to `dist/`. **Read before writing or reviewing code in `lib/`.**
+- `systemPatterns.md` — Code conventions: classes, imports and exports, the global `logger`, Q and the `_p` suffix, how `lib/` is compiled to `dist/`. **Read before writing or reviewing code in `lib/`.**
 - `techContext.md` — Dependency set and pinned forks, lockfile policy, license compliance, Node version pinning, `.npmrc` release age, npm traps. The `overrides` in `package.json` are explained in `OVERRIDES.md` at the repo root; update it whenever that block changes. Read before adding, upgrading or auditing a dependency.
 - `configSystem.md` — The bespoke config language: lexer, parser, schema, inheritance, per-app overlays, adding a directive.
 - `routerChain.md` — URL → `AppSpec` resolution, the router wrapper stack, `AppSpec.getKey()` and scheduler pooling.
@@ -64,7 +64,7 @@ npm run build && npx mocha test/scheduler.js
 npm run test:root    # file reading as another user, bookmark folders, app logs and the access
                      # log; run after touching src/posix.cc, read-as-user.ts,
                      # root-path.ts, createLogFile (app-worker.ts) or
-                     # safeTail_p (fsutil.js)
+                     # safeTail_p (fsutil.ts)
 ```
 
 **Run the browser tests (needs uv, and R with shiny):**
@@ -117,7 +117,7 @@ npm run dev          # nodemon against dev/shiny-server.conf, port 3838
 
 ### Request Flow
 
-1. **`lib/main.js`** — Entry point (`dist/main.js` once built). Parses CLI args, loads config, sets up Express app with middleware, creates the router/proxy hierarchy, and starts HTTP server(s).
+1. **`lib/main.ts`** — Entry point (`dist/main.js` once built). Parses CLI args, loads config, sets up Express app with middleware, creates the router/proxy hierarchy, and starts HTTP server(s).
 
 2. **Config system (`lib/config/`)** — Custom config language with its own lexer, parser, and schema validator. Config files use an nginx-like block syntax with `server { listen ...; location / { ... } }` directives. Per-app config overlays are supported via `shiny-server-rules.config`.
 
@@ -128,13 +128,13 @@ npm run dev          # nodemon against dev/shiny-server.conf, port 3838
    - `UserDirsRouter` — routes to user home directories (`~username/`)
    - `RestartRouter` — checks for `restart.txt` to trigger app restarts
 
-4. **Proxy layer (`lib/proxy/`)** — `ShinyProxy` (in `http.js`) takes an incoming request, resolves it to an `AppSpec` via the router, asks the scheduler for a worker, and proxies the request. Supports HTTP, WebSocket, and SockJS fallback.
+4. **Proxy layer (`lib/proxy/`)** — `ShinyProxy` (in `http.ts`) takes an incoming request, resolves it to an `AppSpec` via the router, asks the scheduler for a worker, and proxies the request. Supports HTTP, WebSocket, and SockJS fallback.
 
 5. **Scheduler (`lib/scheduler/`)** — Manages pools of worker processes per app. Handles spawning, health tracking, idle timeouts, and session counting. `SchedulerRegistry` maps `AppSpec` keys to scheduler instances. Note there is *no* spawn backoff: a crash-looping app forks a fresh process per request (see `memory-bank/schedulerSystem.md`).
 
 6. **Workers (`lib/worker/`)** — `AppWorker` (TypeScript) launches Shiny app processes as the configured `run_as` user by shelling out to `su`, and captures stderr to log files. Supports R Shiny, Python Shiny (`shiny-python` mode), and R Markdown (`rmd` mode).
 
-7. **Native code (`src/posix.cc`)** — The only C++, and only for what Node can't do, on Linux: one file operation with another user's permissions, on a private, short-lived thread, and reading a symlink that is already open. The thread is the only privilege switching in the server process; it exists so `user_dirs`/`user_apps` serve only what each user could read, and `site_dir`/`app_dir` only what the `run_as` account could (`lib/core/read-as-user.ts`), and so app logs in home directories are created as that user (`lib/core/user-log.ts`; see `memory-bank/nativePrivileges.md`). `lib/core/posix.ts` wraps it. **It is committed ready-built in `lib/native`: after changing it, run `tools/build-native.sh` and commit the result** (CI compares). On x64 and arm64 with glibc, `npm install` and the package build need no compiler; keep it that way. Elsewhere on Linux, `npm install` compiles it (`tools/compile-native.js`). Account lookups are command-backed (`lib/core/user-db.js`), the `--pidfile` lock is taken by a short-lived `flock`/`lockf` helper (`lib/core/pidfile.js`), and `bin/shiny-server` is a shell script that `exec`s the bundled Node; it is not setuid.
+7. **Native code (`src/posix.cc`)** — The only C++, and only for what Node can't do, on Linux: one file operation with another user's permissions, on a private, short-lived thread, and reading a symlink that is already open. The thread is the only privilege switching in the server process; it exists so `user_dirs`/`user_apps` serve only what each user could read, and `site_dir`/`app_dir` only what the `run_as` account could (`lib/core/read-as-user.ts`), and so app logs in home directories are created as that user (`lib/core/user-log.ts`; see `memory-bank/nativePrivileges.md`). `lib/core/posix.ts` wraps it. **It is committed ready-built in `lib/native`: after changing it, run `tools/build-native.sh` and commit the result** (CI compares). On x64 and arm64 with glibc, `npm install` and the package build need no compiler; keep it that way. Elsewhere on Linux, `npm install` compiles it (`tools/compile-native.js`). Account lookups are command-backed (`lib/core/user-db.ts`), the `--pidfile` lock is taken by a short-lived `flock`/`lockf` helper (`lib/core/pidfile.ts`), and `bin/shiny-server` is a shell script that `exec`s the bundled Node; it is not setuid.
 
 ### Key Data Types
 
@@ -155,4 +155,4 @@ Specified in `.nvmrc`. The build system installs its own Node via `external/node
 
 ### Promises
 
-Legacy code uses the Q promise library (`lib/core/qutil.js` provides helpers). The `_p` suffix convention on method names indicates a function returns a promise (e.g., `getAppSpec_p`). Newer TypeScript code uses native `async`/`await` internally but still returns `Q.Promise` at seams that JS callers touch.
+Legacy code uses the Q promise library (`lib/core/qutil.ts` provides helpers). The `_p` suffix convention on method names indicates a function returns a promise (e.g., `getAppSpec_p`). Newer code uses native `async`/`await` internally but still returns `Q.Promise` at seams that older callers touch.

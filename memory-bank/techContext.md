@@ -37,7 +37,7 @@ The non-obvious entries:
   It is API-compatible for everything `ShinyProxy` uses, except that it no
   longer emits `proxySocket`.
 - **`mime-types` is a direct dependency on purpose.** `send` delegates MIME
-  lookup to it, and `lib/router/directory-router.js` registers `.R` as
+  lookup to it, and `lib/router/directory-router.ts` registers `.R` as
   `text/R` by mutating `require('mime-types').types`. That only works if our
   copy and send's copy are the same hoisted instance; declaring it guarantees
   that instead of leaving it to hoisting luck.
@@ -46,7 +46,7 @@ The non-obvious entries:
 - **`sockjs`** (the server) is the unforked registry package and is
   abandoned. Don't confuse it with `sockjs-client`. Do not "just upgrade" it to
   the unreleased 0.4 line: that removes `Server.prototype.middleware()`, which
-  `lib/server-init.js` calls, and changes `prefix` semantics so that all
+  `lib/server-init.ts` calls, and changes `prefix` semantics so that all
   `__sockjs__` traffic would be silently dropped. Its vulnerable transitive
   dependencies are handled with overrides instead (see `OVERRIDES.md`).
 
@@ -59,12 +59,12 @@ would swap them for the registry package. Upgrading them is a human decision.
 1. **`optimist` → `rstudio/node-optimist`.** Upstream is deprecated and
    depends on a `minimist` with prototype-pollution advisories. The fork keeps
    the version string but bumps `minimist`. The real fix is replacing
-   `optimist` with a maintained argv parser; `lib/main.js` uses only a thin
+   `optimist` with a maintained argv parser; `lib/main.ts` uses only a thin
    slice of its API.
 2. **`shiny-server-client` → `rstudio/shiny-server-client`.** First-party,
    AGPL-licensed, never published to npm. It is dual-purpose:
-   `lib/server-init.js` serves its `dist/` bundle to browsers, and
-   `lib/proxy/robust-sockjs.js` `require`s modules from its `common/`
+   `lib/server-init.ts` serves its `dist/` bundle to browsers, and
+   `lib/proxy/robust-sockjs.ts` `require`s modules from its `common/`
    directory so both ends of the reconnect protocol share one implementation.
    Bump its tag in lockstep with a release of that repo; the wire protocol is
    shared. `tools/check-licenses.js` exempts it from the license check by name.

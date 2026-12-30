@@ -67,7 +67,7 @@ Four layers, each with its own memory-bank document:
   browser
     │  HTTP / WebSocket / SockJS fallback
     ▼
-  main.js ──── config/ ────────── the bespoke config language
+  main.ts ──── config/ ────────── the bespoke config language
     │                             (configSystem.md)
     ▼
   router/  ─── URL → AppSpec      (routerChain.md)
@@ -102,8 +102,8 @@ conventions), `techContext.md` (dependencies, licenses, Node pinning, npm policy
 - **`shiny-server-client`** (`rstudio/shiny-server-client`, a pinned GitHub
   dependency) — the browser-side counterpart. It implements the SockJS
   fallback, the multiplexed-channel protocol, and reconnect/robust-connection
-  logic. The wire protocol in `lib/proxy/multiplex.js` and
-  `lib/proxy/robust-sockjs.js` is only meaningful in pair with it; changing one
+  logic. The wire protocol in `lib/proxy/multiplex.ts` and
+  `lib/proxy/robust-sockjs.ts` is only meaningful in pair with it; changing one
   side means changing both.
 - **The `shiny` R package and `shiny` Python package** — the apps themselves.
   Shiny Server does not depend on a particular version, but the adapter scripts

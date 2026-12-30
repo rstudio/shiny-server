@@ -11,7 +11,7 @@
  *
  */
 
-// Regression test for the SockJS URL prefix in lib/proxy/sockjs.js.
+// Regression test for the SockJS URL prefix in lib/proxy/sockjs.ts.
 //
 // SockJS builds its route regexes by appending its own numbered capture
 // groups -- "([^/.]+)" for the server number, then "([^/.]+)" for the
@@ -89,7 +89,7 @@ describe('SockJS session-id parsing', function() {
   });
 
   // sockjs looks sessions up in a plain object, so without the check in
-  // lib/proxy/sockjs.js these ids find an inherited property. The polling and
+  // lib/proxy/sockjs.ts these ids find an inherited property. The polling and
   // streaming requests then never got a complete response.
   ['constructor', '__proto__', 'toString'].forEach(function(id) {
     [

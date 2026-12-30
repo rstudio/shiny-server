@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /*
- * main.js
+ * main.ts
  *
  * Copyright (C) 2009-13 by RStudio, Inc.
  *
@@ -13,19 +13,19 @@
  */
 
 // The command-line entry point. Everything that actually builds and runs the
-// server lives in lib/server-init.js; what's left here is the part that only
+// server lives in lib/server-init.ts; what's left here is the part that only
 // makes sense for a process launched from a shell: argument parsing, the
 // pidfile, process.exit, and the signal handlers.
 
-require('./core/log');
-var fs = require('fs');
-var path = require('path');
-var optimist = require('optimist');
-var pidfileutil = require('./core/pidfile');
-var render = require('./core/render');
-var shutdown = require('./core/shutdown');
-var version = require('./core/version');
-var server_init = require('./server-init');
+import './core/log';
+import fs = require('fs');
+import path = require('path');
+import optimist = require('optimist');
+import pidfileutil = require('./core/pidfile');
+import render = require('./core/render');
+import shutdown = require('./core/shutdown');
+import version = require('./core/version');
+import server_init = require('./server-init');
 
 // --version
 if (optimist.argv.version) {
@@ -42,13 +42,13 @@ logger.info(version.versionString);
 if (process.platform === 'linux') {
   try {
     fs.writeFileSync('/proc/self/comm', 'shiny-server');
-  } catch (err) {
+  } catch (err: any) {
     logger.debug('Could not set the process name: ' + err.message);
   }
 }
 
 if (optimist.argv.pidfile) {
-  var pidfile = optimist.argv.pidfile;
+  var pidfile: string = optimist.argv.pidfile;
   if (typeof(pidfile) !== 'string') {
     console.error('ERROR: Argument is required for pidfile');
     process.exit(1);
@@ -77,13 +77,14 @@ logger.info('Using config file "' + configFilePath + '"');
 // The handle returned by createServer_p. Null until the first successful
 // startup; the signal handlers below tolerate that, because a signal can
 // arrive while the config is still being read.
-var handle = null;
+type Handle = Awaited<ReturnType<typeof server_init.createServer_p>>;
+var handle: Handle | null = null;
 
 server_init.createServer_p(configFilePath)
 .then(function(h) {
   handle = h;
 })
-.fail(err => {
+.fail(() => {
   // If we fail to load the config during startup, exit with a
   // failing error code.
   process.exit(1);
@@ -121,7 +122,7 @@ function gracefulShutdown() {
   if (handle) {
     try {
       handle.stopListening_p().eat();
-    } catch (err) {
+    } catch (err: any) {
       logger.error('Error while attempting to stop server: ' + err.message);
     }
     logger.info('Shutting down worker processes (with notification)');
@@ -133,7 +134,7 @@ function gracefulShutdown() {
   }, 500);
 }
 
-function lastDitchShutdown(code) {
+function lastDitchShutdown(code: number) {
   if (exitCode === 0 && code !== 0) {
     exitCode = code;
   }
@@ -148,7 +149,7 @@ function lastDitchShutdown(code) {
     handle.shutdownWorkers();
 }
 
-function shutdownWithExitCode(code) {
+function shutdownWithExitCode(code: number) {
   return () => {
     exitCode = code;
     gracefulShutdown();
@@ -162,7 +163,7 @@ process.on('uncaughtException2', shutdownWithExitCode(1));
 process.on('uncaughtException', function(err) {
   logger.error('Uncaught exception: ' + err);
   logger.error(err.stack);
-  process.emit('uncaughtException2', err);
+  (process as NodeJS.EventEmitter).emit('uncaughtException2', err);
   throw err;
 });
 process.on('exit', lastDitchShutdown);

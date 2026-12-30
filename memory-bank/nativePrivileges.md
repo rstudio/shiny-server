@@ -1,6 +1,6 @@
 ---
 title: Native Component And The Privilege Model
-description: How a server that stays root acts as other accounts — the one piece of C++ (src/posix.cc, wrapped by lib/core/posix.ts and committed ready-built in lib/native by tools/build-native.sh), which does one file operation with a user's permissions on a private thread, for home directories, site_dir and app_dir, and reads open symlinks; tools/compile-native.js, which compiles it where no ready-built file works; root-path.ts, which opens the access log, log_dir and bookmark_state_dir and refuses symlinks an app could have made; command-backed account lookups (lib/core/user-db.js: getent/id/dscacheutil); BSD descriptor locking for the pidfile via a short-lived flock/lockf helper (lib/core/pidfile.js); the bin/shiny-server launcher script; and the privilege model: server stays root, workers drop to `run_as` by shelling out to `su`, supplementary groups, root-vs-non-root config validation, macOS/dev vs Linux. Read before touching user switching, `run_as`, log-file ownership, `members_of`, the pidfile lock, reading files in users' home directories, site_dir or app_dir, or anything under src/.
+description: How a server that stays root acts as other accounts — the one piece of C++ (src/posix.cc, wrapped by lib/core/posix.ts and committed ready-built in lib/native by tools/build-native.sh), which does one file operation with a user's permissions on a private thread, for home directories, site_dir and app_dir, and reads open symlinks; tools/compile-native.js, which compiles it where no ready-built file works; root-path.ts, which opens the access log, log_dir and bookmark_state_dir and refuses symlinks an app could have made; command-backed account lookups (lib/core/user-db.ts: getent/id/dscacheutil); BSD descriptor locking for the pidfile via a short-lived flock/lockf helper (lib/core/pidfile.ts); the bin/shiny-server launcher script; and the privilege model: server stays root, workers drop to `run_as` by shelling out to `su`, supplementary groups, root-vs-non-root config validation, macOS/dev vs Linux. Read before touching user switching, `run_as`, log-file ownership, `members_of`, the pidfile lock, reading files in users' home directories, site_dir or app_dir, or anything under src/.
 ---
 
 # Native Component And The Privilege Model
@@ -12,9 +12,9 @@ process, and reads a symlink only by path. Apps get their account from `su`.
 
 Other jobs that need the system are done without C++:
 
-1. **User/group/membership lookups** → `lib/core/user-db.js`, which shells out
+1. **User/group/membership lookups** → `lib/core/user-db.ts`, which shells out
    to platform account commands (see below).
-2. **The `--pidfile` lock** → `lib/core/pidfile.js`, which has a short-lived
+2. **The `--pidfile` lock** → `lib/core/pidfile.ts`, which has a short-lived
    `flock`/`lockf` helper take a BSD descriptor lock on an already-open fd.
 3. **The launcher** → `bin/shiny-server`, a shell script.
 
@@ -38,13 +38,13 @@ and compares. It uses only Node-API, so one file works with every Node version.
 On other Linux machines, such as other processors, `npm install` runs
 `tools/compile-native.js`, which compiles `lib/native/posix-compiled-here.node`.
 That file is used only if no ready-built one loads. Alpine still doesn't work:
-`user-db.js` calls `getent` with `--`, and `pidfile.js` calls `flock` with `-E`,
+`user-db.ts` calls `getent` with `--`, and `pidfile.ts` calls `flock` with `-E`,
 which Alpine's own versions don't know. On macOS and FreeBSD nothing is loaded.
 
-## Account lookups — `lib/core/user-db.js`
+## Account lookups — `lib/core/user-db.ts`
 
 Node's built-ins cover *changing* identity (`process.setuid`, `setgid`,
-`initgroups`) but not *querying* the user/group databases. `user-db.js` runs
+`initgroups`) but not *querying* the user/group databases. `user-db.ts` runs
 the host's own account utilities, so lookups stay
 aware of NSS (Linux) and Directory Service (macOS) — LDAP/SSSD/centrally
 managed accounts resolve exactly as local ones do. Parsing `/etc/passwd` or
@@ -55,10 +55,10 @@ Public surface:
 
 | Function | Backed by (Linux / macOS) | Used for |
 |---|---|---|
-| `getCurrentUser()` | `os.userInfo()` | name of the current process user (`lib/core/permissions.js`) |
-| `lookupUser_p(name)` | `getent -- passwd` / `id -P --` | resolve `run_as` user → `{name, uid, gid, home}` (`lib/scheduler/scheduler.js`, `lib/router/user-dirs-router.js`, `lib/worker/app-worker.ts`) |
-| `lookupGroup(name)` (sync) | `getent -- group` / `dscacheutil -q group -a name` | group name → gid when parsing `members_of` (`lib/router/config-router.js`) |
-| `getGroupIds_p(name)` | `id -G --` (both) | **supplementary groups** of a user, for `members_of` access control (`lib/router/user-dirs-router.js`) |
+| `getCurrentUser()` | `os.userInfo()` | name of the current process user (`lib/core/permissions.ts`) |
+| `lookupUser_p(name)` | `getent -- passwd` / `id -P --` | resolve `run_as` user → `{name, uid, gid, home}` (`lib/scheduler/scheduler.ts`, `lib/router/user-dirs-router.ts`, `lib/worker/app-worker.ts`) |
+| `lookupGroup(name)` (sync) | `getent -- group` / `dscacheutil -q group -a name` | group name → gid when parsing `members_of` (`lib/router/config-router.ts`) |
+| `getGroupIds_p(name)` | `id -G --` (both) | **supplementary groups** of a user, for `members_of` access control (`lib/router/user-dirs-router.ts`) |
 
 Contract details worth knowing:
 
@@ -96,7 +96,7 @@ Contract details worth knowing:
 FreeBSD uses the commands of macOS (`id -P`, `id -G`), except that
 `lookupGroup` runs `getent group`, without `--`: its `getent` has no options.
 
-## The pidfile lock — `lib/core/pidfile.js`
+## The pidfile lock — `lib/core/pidfile.ts`
 
 The lock behind `--pidfile` is a **BSD `flock(2)`-style descriptor lock**, not
 a lockfile and not the old `fcntl(F_SETLK)` record lock:
@@ -144,14 +144,14 @@ bit, and the systemd unit runs as root by omission (no `User=`).
 - `ext/node/bin/shiny-server` is a copy of `node`, made by
   `external/node/install-node.sh`, so that the command line in `ps` shows `shiny-server`. The
   short process name (`/proc/<pid>/comm`), which `pgrep` and `top` use, is set by
-  `lib/main.js`, because Node 24 changes it to `MainThread`. systemd doesn't need it.
+  `lib/main.ts`, because Node 24 changes it to `MainThread`. systemd doesn't need it.
 
 Covered by `test/launcher.js`.
 
 ## The privilege model
 
 **The server process stays root for its entire life.** There is no
-`process.setuid` anywhere in `lib/main.js` or the request path. Root is
+`process.setuid` anywhere in `lib/main.ts` or the request path. Root is
 retained because the server must:
 
 - bind privileged ports (`listen 80`),
@@ -192,12 +192,12 @@ The construction of that command lives in `wrapWithUserSwitch`
   runAs`.
 - **`appSpec.runAs` must be a plain string by launch time.** `run_as` in config
   can hold a *list* (including the `:HOME_USER:` keyword); `SquashRunAsRouter`
-  (`lib/router/squash-run-as-router.js`, wired at `lib/main.js`) collapses it,
+  (`lib/router/squash-run-as-router.ts`, wired at `lib/main.ts`) collapses it,
   and `app-worker.ts` asserts the collapse happened. A non-string here would
   reach the `su` command line.
-- **`permissions.canRunAs(user)`** (`lib/core/permissions.js`) is the single
+- **`permissions.canRunAs(user)`** (`lib/core/permissions.ts`) is the single
   definition of "may I become this user": true iff we are root, or the user
-  *is* us. Config validation uses it (`lib/router/config-router.js`).
+  *is* us. Config validation uses it (`lib/router/config-router.ts`).
 - **Worker addresses/secrets never appear in argv.** The whole `ShinyInput`
   blob goes over stdin specifically so `ps` can't leak it. See
   `memory-bank/transportLayer.md`.
@@ -245,10 +245,10 @@ a symlink between check and read.
 - Covered by `test/read-as-user-root.js` and `test/site-files-root.js`, which
   need Linux and root; CI runs them as root.
 
-Callers: static files (`directory-router.js` overrides `send`'s private
+Callers: static files (`directory-router.ts` overrides `send`'s private
 `send()`/`stream()` per request so headers come from the descriptor's
 `fstat` and the body from the descriptor), directory listings, the Rmd
-`index.html`, `.shiny_app.conf` (`app-config.js`), and the error pages' log
+`index.html`, `.shiny_app.conf` (`app-config.ts`), and the error pages' log
 tail (`fsutil.safeTail_p`). They know an app is in a home directory from
 `settings.readFilesAs` (the username), which `UserDirsRouter` sets.
 
@@ -273,7 +273,7 @@ as root here, so a publisher can learn whether a root-only folder holds an app.
 A folder's URL needs only permission to enter the folder, so one with mode 711
 serves its `index.html`, but no listing. That goes for home directories too.
 
-`user-db.js` keeps a user's uid and groups for a minute, for these files, for home
+`user-db.ts` keeps a user's uid and groups for a minute, for these files, for home
 directories and for launching apps, because the lookup runs two commands. So a
 change to the groups takes that long to apply; a reload or restart applies it at
 once. (The app process itself gets its groups from `su`, which always asks the
@@ -284,7 +284,7 @@ keep their old groups until they exit, whatever the server does.
 It applies only as root on Linux. Otherwise the server reads files itself.
 
 If `run_as` holds only `:HOME_USER:`, there is no account to read as, so nothing
-is served. `pickFileReader` in `config-router.js` warns about it at startup; it
+is served. `pickFileReader` in `config-router.ts` warns about it at startup; it
 isn't an error, because the `user_dirs` locations still work.
 
 `resolvePython_p` also looks at the `python` path as the `run_as` account, with
@@ -381,10 +381,10 @@ Covered by `test/root-path-root.js` (Linux and root), `test/root-path.js` and
 
 Two distinct uses:
 
-- **Access control (`members_of`).** `lib/router/config-router.js` resolves
+- **Access control (`members_of`).** `lib/router/config-router.ts` resolves
   each configured group name to a gid with `userDb.lookupGroup` at config parse
   time (failing fast on unknown groups). At request time,
-  `lib/router/user-dirs-router.js` awaits `userDb.getGroupIds_p(username)` and
+  `lib/router/user-dirs-router.ts` awaits `userDb.getGroupIds_p(username)` and
   intersects with those gids; an empty intersection means the request resolves
   to no app (a 404), not a 403.
 - **Worker identity.** Supplementary groups for the worker process itself are
@@ -393,7 +393,7 @@ Two distinct uses:
 
 ### Root vs. non-root startup
 
-`checkPermissions()` (`lib/router/config-router.js`), called from
+`checkPermissions()` (`lib/router/config-router.ts`), called from
 `createRouter_p`, validates the config against the current identity *before*
 the router is built:
 
@@ -421,12 +421,12 @@ revisiting the escaping and env story; `su` is the live mechanism.
 FreeBSD is in the same position as macOS: it runs from source, and the `freebsd`
 CI job (`tools/test-freebsd.sh`) tests it, but nothing there can read files as another user. So a server that runs
 as root reads `site_dir` and `app_dir` as root (`readFilesAs` in
-`lib/core/permissions.js`), and home directories with the owner-only fallback.
+`lib/core/permissions.ts`), and home directories with the owner-only fallback.
 
 The codebase supports macOS well enough to develop and test on, but not to
 deploy on:
 
-- `lib/core/user-db.js` and `lib/core/pidfile.js` have command tables for Linux,
+- `lib/core/user-db.ts` and `lib/core/pidfile.ts` have command tables for Linux,
   macOS and FreeBSD only; any other platform gets a clear "unsupported platform" error
   when an account lookup or pidfile lock is requested.
 - `wrapWithUserSwitch` (`lib/worker/app-worker.ts`) uses a different `su`
