@@ -70,7 +70,8 @@ local({
         FALSE
       })
     }
-    docs <- Filter(is_prerendered, docs)
+    # Sorted the same way in every locale: index.Rmd before index.qmd.
+    docs <- Filter(is_prerendered, sort(docs, method = "radix"))
     if (length(docs) == 0) {
       message("There is no ui.R, and no document here can be the UI: that needs ",
         "'runtime: shinyrmd' or 'server: shiny' in its header.")

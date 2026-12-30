@@ -60,8 +60,8 @@ the socket can speak to the app.
   transport itself (`lib/transport/tcp.js:127`,
   `lib/transport/unix-socket.js:103`) — note `lib/proxy/sockjs.js:167` passes no
   headers, so the transport default is what protects the WebSocket path.
-- R side: `options(shiny.sharedSecret = ...)` at `R/SockJSAdapter.R:171`, from
-  the `SHINY_SHARED_SECRET` env var set at `R/SockJSAdapter.R:92`. httpuv/shiny
+- R side: `options(shiny.sharedSecret = ...)` at `R/SockJSAdapter.R:172`, from
+  the `SHINY_SHARED_SECRET` env var set at `R/SockJSAdapter.R:93`. httpuv/shiny
   enforces it.
 - Python side: `SharedSecretMiddleware` (`python/SockJSAdapter.py:50-80`) wraps
   the ASGI app (`python/SockJSAdapter.py:185`) and returns a 403 for any HTTP or
@@ -134,7 +134,7 @@ nobody can *list* the directory to discover names. Combined with the 128-bit
 random name, that's the unguessability story.
 
 **Permissions on the socket itself** are set by the R side, not by Node:
-`R/SockJSAdapter.R:340` attaches `attr(port, 'mask') <- strtoi('0077', 8)`,
+`R/SockJSAdapter.R:341` attaches `attr(port, 'mask') <- strtoi('0077', 8)`,
 which httpuv applies as a umask when creating the socket, yielding an
 owner-only (`0700`) socket owned by the `run_as` user. So under Unix sockets a
 worker is reachable only by its own `run_as` user and root — a real
@@ -185,12 +185,12 @@ available and on what ports."
 into that JSON blob. Note the field is named `port` regardless of transport —
 for Unix sockets it carries a filesystem path.
 
-**R** (`R/SockJSAdapter.R:86-98`) parses the JSON from stdin and re-exports it as
+**R** (`R/SockJSAdapter.R:87-99`) parses the JSON from stdin and re-exports it as
 env vars including `SHINY_PORT`. The polymorphism is resolved at
-`R/SockJSAdapter.R:334-341`: try `as.integer()`; if it's `NA`, treat the value
+`R/SockJSAdapter.R:335-342`: try `as.integer()`; if it's `NA`, treat the value
 as a socket path and attach the `mask` attribute. The result is passed straight
 to `runApp(port = port)` or `rmarkdown::run(shiny_args = list(port = port))`
-(`R/SockJSAdapter.R:345`, `:359`).
+(`R/SockJSAdapter.R:346`, `:360`).
 
 **Python** (`python/SockJSAdapter.py:235`) does
 `uvicorn.run(app, host="127.0.0.1", port=int(input["port"]))` — an unconditional
@@ -199,7 +199,7 @@ line would raise `ValueError`. Any future re-enablement of Unix sockets has to
 handle `shiny-python` mode (uvicorn's `uds=` parameter) or exclude it.
 
 Both adapters print `==END==` to stdout once they're configured
-(`R/SockJSAdapter.R:342`, `python/SockJSAdapter.py:199`) — the handshake
+(`R/SockJSAdapter.R:343`, `python/SockJSAdapter.py:199`) — the handshake
 `app-worker.ts` watches for before considering startup input consumed. Actual
 readiness, though, is determined by polling `endpoint.connect_p()`
 (`lib/scheduler/scheduler.js:89-100`), not by `==END==`.

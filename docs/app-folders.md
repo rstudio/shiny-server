@@ -66,13 +66,14 @@ Render the document before you copy the app to the server, and copy the rendered
 With a document as the UI of a `server.R`, R Markdown runs the app, and some things work differently:
 
 - **Chunks named `setup`**: `server.R` is ignored if the document has a chunk named `setup`, and the outputs stay empty. Rename the chunk, or move its code to `global.R`. The same goes for chunks with `context="setup"`, `context="data"` or `context="server"`: use either those or a `server.R`.
+- **End of `server.R`**: the server function, or the call to `shinyServer()`, must be the last thing in the file.
 - **`global.R`**: it is loaded after `server.R`. Use its objects only inside the server function.
 - **`R/`**: the files in it are not loaded. Use `source()` in `global.R`.
 - **`www/`**: write the folder in the address, as in `www/logo.png`.
 
 ### Several documents in one folder
 
-Name the main one `index.Rmd` or `index.qmd`. Beside a `server.R`, `ui.Rmd` and `ui.qmd` work, too. Documents whose names start with `_` are never the main one.
+Name the main one `index.Rmd` or `index.qmd`. Beside a `server.R`, `ui.Rmd` and `ui.qmd` work, too, and if there are several of these, the first one in this order is used: `index.Rmd`, `index.qmd`, `ui.Rmd`, `ui.qmd`. Documents whose names start with `_` are never the main one.
 
 Without a `server.R`, the other documents open at their own address, such as `/my-folder/other.Rmd`. This doesn't work if the main one is a Shiny document.
 

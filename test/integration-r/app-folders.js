@@ -203,12 +203,28 @@ var APPS = [
     }
   },
   {
-    // This and the next four are how rmarkdown::run() does it.
+    name: 'prefers index.Rmd to index.qmd', dir: 'rmd-and-qmd',
+    page: /doc-rmd/, live: FROM_SERVER_R,
+    files: {
+      'index.qmd': doc('doc-qmd', 'server: shiny'),
+      'index.Rmd': doc('doc-rmd', 'runtime: shinyrmd')
+    }
+  },
+  {
+    // This and the next five are how rmarkdown::run() does it.
     name: 'ignores server.R if the document has a setup chunk',
     dir: 'setup-chunk', page: /doc-ui/, live: /"values":\{\}/,
     files: {
       'ui.Rmd': doc('doc-ui', 'runtime: shinyrmd') +
         lines('', '```{r setup, include=FALSE}', 'x <- 1', '```')
+    }
+  },
+  {
+    name: 'needs the server function at the end of server.R for a document',
+    dir: 'server-not-last', page: /The application failed to start/,
+    files: {
+      'ui.Rmd': doc('doc-ui', 'runtime: shinyrmd'),
+      'server.R': 'shinyServer(' + SERVER_R.trim() + ')\nmessage("done")\n'
     }
   },
   {
@@ -502,11 +518,13 @@ describe('app folders', function() {
   });
 
   it('logs why a document is not used', function() {
-    var logs = path.join(server.config.dir, 'logs');
-    var log = fs.readdirSync(logs).find(function(name) {
-      return /^plain-doc-/.test(name);
+    return server.get_p('/plain-doc/', {timeout: 110000}).then(function() {
+      var logs = path.join(server.config.dir, 'logs');
+      var log = fs.readdirSync(logs).find(function(name) {
+        return /^plain-doc-/.test(name);
+      });
+      assert.match(fs.readFileSync(path.join(logs, log), 'utf8'),
+        /no document here can be the UI/);
     });
-    assert.match(fs.readFileSync(path.join(logs, log), 'utf8'),
-      /no document here can be the UI/);
   });
 });
