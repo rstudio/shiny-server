@@ -229,6 +229,8 @@ Matches `^prefix(?:(/)|$)`. If the trailing slash is missing and `res` exists,
 ends in `/` (`lib/router/router.js:206`). Then it reads the app directory to decide
 `settings.mode`: `server.R`/`app.R` → `shiny`, any `*.Rmd`/`*.qmd` → `rmd`,
 `app.py` → `shiny-python`, in that order (the same order `DirectoryRouter` uses).
+A `server.R` with a document as its UI is `shiny` here; `R/SockJSAdapter.R` sorts
+that out (see `appWorkers.md`). `docs/app-folders.md` lists all of this for users.
 
 Gotchas:
 

@@ -10,9 +10,73 @@
 # AGPL (http://www.gnu.org/licenses/agpl-3.0.txt) for more details.
 #
 
+# The name of the document that server.R has as its UI, if any.
+shinyDocument <- NULL
+
 local({
   dir_exists <- function(path) {
     utils::file_test('-d', path)
+  }
+
+  # Shiny apps can have an R Markdown or Quarto document as their UI, beside
+  # server.R. Any file name will do: what counts is that its header asks for
+  # prerendered Shiny. rmarkdown::run() is what runs these.
+  #
+  # Only for folders without a UI that runApp() knows, where it could only say
+  # "No UI defined". So an app that has a UI keeps it, whatever documents are
+  # beside it. With an app.R as well, it's unclear what is meant; leave that
+  # to runApp().
+  #
+  # This is done here, not in the routers, so that the files are read once per
+  # process and as the app's user.
+  find_shiny_document <- function(dir) {
+    files <- list.files(dir)
+    matching <- function(pattern) {
+      grep(pattern, files, ignore.case = TRUE, value = TRUE)
+    }
+
+    # Unlike runApp(), rmarkdown::run() doesn't find a server.r.
+    if (!("server.R" %in% files) ||
+        length(matching("^(ui|app)\\.r$")) > 0 ||
+        file.exists(file.path(dir, "www", "index.html"))) {
+      return(NULL)
+    }
+
+    # Like rmarkdown::run(), leave out documents that start with "_".
+    docs <- matching("^[^_].*\\.[rq]md$")
+    if (length(docs) == 0) {
+      return(NULL)
+    }
+    if (!requireNamespace("rmarkdown", quietly = TRUE)) {
+      message("There is no ui.R. To use an R Markdown or Quarto document as ",
+        "the UI, install the rmarkdown package where the user that runs this ",
+        "app can load it.")
+      return(NULL)
+    }
+
+    # The same test as rmarkdown:::is_shiny_prerendered()
+    is_prerendered <- function(doc) {
+      tryCatch({
+        header <- rmarkdown::yaml_front_matter(file.path(dir, doc))
+        server <- header[["server"]]
+        if (is.list(server)) {
+          server <- server[["type"]]
+        }
+        identical(header[["runtime"]], "shinyrmd") ||
+          identical(header[["runtime"]], "shiny_prerendered") ||
+          identical(server, "shiny")
+      }, error = function(e) {
+        message("Can't read the header of ", doc, ": ", conditionMessage(e))
+        FALSE
+      })
+    }
+    docs <- Filter(is_prerendered, docs)
+    if (length(docs) == 0) {
+      return(NULL)
+    }
+
+    preferred <- grepl("^(index|ui)\\.", docs, ignore.case = TRUE)
+    c(docs[preferred], docs)[[1]]
   }
 
   # Read config directives from stdin and put them in the environment.
@@ -144,6 +208,16 @@ local({
     }  
   }
 
+  if (identical(Sys.getenv('SHINY_MODE'), "shiny")) {
+    shinyDocument <<- find_shiny_document(Sys.getenv('SHINY_APP'))
+    if (!is.null(shinyDocument)) {
+      Sys.setenv(SHINY_MODE = "rmd")
+      # The first version with "server: shiny". (server.R beside a document
+      # needs 2.6.)
+      MIN_RMARKDOWN_VERSION <- "2.10"
+    }
+  }
+
   mode <- Sys.getenv('SHINY_MODE')
   # Trying to use rmd, verify package.
   if (identical(mode, "rmd")){
@@ -270,12 +344,25 @@ if (identical(Sys.getenv('SHINY_MODE'), "shiny")){
 } else if (identical(Sys.getenv('SHINY_MODE'), "rmd")){
   # If we might be rendering Quarto docs, it's important to suppress the
   # prerender step (see https://github.com/rstudio/shiny-server/pull/531)
-  if (length(list.files(Sys.getenv('SHINY_APP'), pattern = "*.qmd")) > 0) {
+  mayBeQuarto <- if (is.null(shinyDocument)) {
+    length(list.files(Sys.getenv('SHINY_APP'), pattern = "*.qmd")) > 0
+  } else {
+    grepl("\\.qmd$", shinyDocument, ignore.case = TRUE)
+  }
+  if (mayBeQuarto) {
     Sys.setenv(RMARKDOWN_RUN_PRERENDER = "0")
   }
   library(rmarkdown)
-  rmarkdown::run(file=NULL, dir=Sys.getenv('SHINY_APP'),
-    shiny_args=list(port=port,launch.browser=FALSE), auto_reload=FALSE)
+  if (is.null(shinyDocument)) {
+    rmarkdown::run(file=NULL, dir=Sys.getenv('SHINY_APP'),
+      shiny_args=list(port=port,launch.browser=FALSE), auto_reload=FALSE)
+  } else {
+    # Without default_file, run() reads the headers of the other documents, too,
+    # and stops if one is broken.
+    rmarkdown::run(file=file.path(Sys.getenv('SHINY_APP'), shinyDocument),
+      dir=Sys.getenv('SHINY_APP'), default_file=shinyDocument,
+      shiny_args=list(port=port,launch.browser=FALSE), auto_reload=FALSE)
+  }
 } else{
   stop(paste("Unclear Shiny mode:", Sys.getenv('SHINY_MODE')))
 }

@@ -140,7 +140,7 @@ cookie, so don't go looking for one.
 Why the order matters:
 
 - **SockJS before assets before proxy.** `__sockjs__`, `__assets__` and `__token__` are
-  requested by the browser *relative to the app prefix* — `R/SockJSAdapter.R:217-224`
+  requested by the browser *relative to the app prefix* — `R/SockJSAdapter.R:291-298`
   injects `<script src='__assets__/sockjs.min.js'>` etc. into the app page, so
   the browser asks for `/myapp/__assets__/sockjs.min.js`. Those URLs are inside
   an app's prefix and would otherwise be proxied straight into R. Both
@@ -197,7 +197,7 @@ works in `lib/server-init.js`.
 8. `req.headers['shiny-shared-secret']` is set (`:204`) from the endpoint's
    per-worker random secret (`lib/transport/shared.js:22`). The worker enforces
    it via `options(shiny.sharedSecret=...)` from the `SHINY_SHARED_SECRET` env
-   var (`R/SockJSAdapter.R:26,105`). This is the only thing stopping any local
+   var (`R/SockJSAdapter.R:90,105`). This is the only thing stopping any local
    process from talking to a worker's port.
 9. `proxy.web(req, res)`, then `req.resume()`.
 

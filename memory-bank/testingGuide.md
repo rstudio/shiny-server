@@ -15,7 +15,7 @@ be named explicitly wherever tests are invoked:
 | `npm test` | `mocha test test/integration` — unit tests **and** the fast integration tier | nothing beyond `npm ci` |
 | `npm run test:unit` | `mocha test` only | nothing |
 | `npm run test:integration` | `mocha test/integration` only | nothing |
-| `npm run test:r` | `mocha test/integration-r` — real R processes | R with the `shiny` package |
+| `npm run test:r` | `mocha test/integration-r` — real R processes | R with the `shiny` package; `app-folders.js` also needs `rmarkdown` and pandoc |
 
 `test/support/` holds the harness and is deliberately *not* a test directory, so mocha
 never loads it directly.
@@ -35,6 +35,11 @@ so new jobs need no change there. Don't require Jenkins itself: it reports on on
 some pull requests (in December 2026, those whose branch name starts with `ci-`), and
 a required check that never reports blocks the merge. After re-running a failed job,
 re-run `pr-done` too.
+
+**`test/integration-r/app-folders.js` backs `docs/app-folders.md`,** the user-facing
+list of which files make a folder an app: each row of its tables has a test (the
+Python rows in `test/router.js`). Change both together. FreeBSD CI has no
+`rmarkdown`, so that file skips itself there.
 
 **The real-R tier runs on GitHub Actions only.** The Jenkins images deliberately do not
 install the `shiny` R package: Jenkins runs `mocha test test/integration`, never
@@ -122,8 +127,8 @@ fail on purpose, so its errors are expected in a passing run. To see the whole l
 ## Current real state of `npm test`
 
 The whole suite should pass on Linux and macOS, with no known failures, in a
-few seconds. `npm run test:r` adds a handful of real-R tests and takes about a
-second once R is warm.
+few seconds. `npm run test:r` adds about 40 real-R tests and takes about half a
+minute, as most of them start R.
 
 The macOS-only `test/app-worker.js` failure (the `/blah` mkdir case returns `EROFS`
 rather than `EACCES` on darwin) is fixed — the assertion now accepts either errno.

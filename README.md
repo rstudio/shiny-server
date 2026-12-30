@@ -42,6 +42,8 @@ Now start a web browser and point it to `http://<hostname>:3838/APP_NAME/`
 
 **If the browser is not able to connect to the server, configure your server's firewall to allow inbound TCP connections on port 3838.**
 
+Apps can be written in R or Python, or as R Markdown or Quarto documents. See [which files make a folder an app](https://github.com/rstudio/shiny-server/blob/master/docs/app-folders.md) for what Shiny Server runs, and what it doesn't.
+
 To customize any of the above, or to explore the other ways Shiny Server can host Shiny apps, see the [Shiny Server Configuration Reference](https://rstudio.github.io/shiny-server/latest/#configuration-settings) for details on the various ways Shiny Server can be configured.
 
 ## Documentation & Contact & Support
