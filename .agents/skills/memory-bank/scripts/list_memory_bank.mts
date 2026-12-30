@@ -6,9 +6,8 @@
 
 import fs from "fs";
 import path from "path";
-import { fileURLToPath } from "url";
 
-function unquote(value) {
+function unquote(value: string) {
   if (value.length >= 2) {
     const first = value[0];
     const last = value[value.length - 1];
@@ -21,11 +20,11 @@ function unquote(value) {
 
 // Minimal frontmatter reader: top-level `key: value` pairs plus `|`/`>` block
 // scalars. Anything more exotic is ignored rather than guessed at.
-function parseFrontmatter(content) {
+function parseFrontmatter(content: string): Record<string, string> {
   const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
   if (!match) return {};
 
-  const meta = {};
+  const meta: Record<string, string> = {};
   const lines = match[1].split(/\r?\n/);
 
   for (let i = 0; i < lines.length; i++) {
@@ -37,7 +36,7 @@ function parseFrontmatter(content) {
 
     if (rest === "|" || rest === ">" || /^[|>][-+]?\d*$/.test(rest)) {
       const folded = rest[0] === ">";
-      const block = [];
+      const block: string[] = [];
       while (i + 1 < lines.length && /^(\s*$|[ \t]+\S)/.test(lines[i + 1])) {
         block.push(lines[++i].replace(/^\s{1,4}/, ""));
       }
@@ -52,11 +51,9 @@ function parseFrontmatter(content) {
   return meta;
 }
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-
 const memoryBank = process.argv[2]
   ? path.resolve(process.argv[2])
-  : path.resolve(__dirname, "..", "..", "..", "..", "memory-bank");
+  : path.resolve(import.meta.dirname, "..", "..", "..", "..", "memory-bank");
 
 if (!fs.existsSync(memoryBank) || !fs.statSync(memoryBank).isDirectory()) {
   console.error(`Error: ${memoryBank} is not a directory`);

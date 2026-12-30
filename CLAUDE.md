@@ -46,7 +46,12 @@ npm run build        # compiles lib/ to dist/, which is what runs; not committed
 
 **Regenerate the config reference (required after editing `config/shiny-server-rules.config`):**
 ```bash
-node tools/makedocs.js   # regenerates config.html; commit the result (CI enforces freshness)
+node tools/makedocs.mts   # regenerates config.html; commit the result (CI enforces freshness)
+```
+
+**Check the types of the scripts that Node.js runs directly (`tools/`, `manual.test/`):**
+```bash
+npm run typecheck
 ```
 
 **Run all tests:**
@@ -134,7 +139,7 @@ npm run dev          # nodemon against dev/shiny-server.conf, port 3838
 
 6. **Workers (`lib/worker/`)** — `AppWorker` (TypeScript) launches Shiny app processes as the configured `run_as` user by shelling out to `su`, and captures stderr to log files. Supports R Shiny, Python Shiny (`shiny-python` mode), and R Markdown (`rmd` mode).
 
-7. **Native code (`src/posix.cc`)** — The only C++, and only for what Node can't do, on Linux: one file operation with another user's permissions, on a private, short-lived thread, and reading a symlink that is already open. The thread is the only privilege switching in the server process; it exists so `user_dirs`/`user_apps` serve only what each user could read, and `site_dir`/`app_dir` only what the `run_as` account could (`lib/core/read-as-user.ts`), and so app logs in home directories are created as that user (`lib/core/user-log.ts`; see `memory-bank/nativePrivileges.md`). `lib/core/posix.ts` wraps it. **It is committed ready-built in `lib/native`: after changing it, run `tools/build-native.sh` and commit the result** (CI compares). On x64 and arm64 with glibc, `npm install` and the package build need no compiler; keep it that way. Elsewhere on Linux, `npm install` compiles it (`tools/compile-native.js`). Account lookups are command-backed (`lib/core/user-db.ts`), the `--pidfile` lock is taken by a short-lived `flock`/`lockf` helper (`lib/core/pidfile.ts`), and `bin/shiny-server` is a shell script that `exec`s the bundled Node; it is not setuid.
+7. **Native code (`src/posix.cc`)** — The only C++, and only for what Node can't do, on Linux: one file operation with another user's permissions, on a private, short-lived thread, and reading a symlink that is already open. The thread is the only privilege switching in the server process; it exists so `user_dirs`/`user_apps` serve only what each user could read, and `site_dir`/`app_dir` only what the `run_as` account could (`lib/core/read-as-user.ts`), and so app logs in home directories are created as that user (`lib/core/user-log.ts`; see `memory-bank/nativePrivileges.md`). `lib/core/posix.ts` wraps it. **It is committed ready-built in `lib/native`: after changing it, run `tools/build-native.sh` and commit the result** (CI compares). On x64 and arm64 with glibc, `npm install` and the package build need no compiler; keep it that way. Elsewhere on Linux, `npm install` compiles it (`tools/compile-native.mts`). Account lookups are command-backed (`lib/core/user-db.ts`), the `--pidfile` lock is taken by a short-lived `flock`/`lockf` helper (`lib/core/pidfile.ts`), and `bin/shiny-server` is a shell script that `exec`s the bundled Node; it is not setuid.
 
 ### Key Data Types
 
@@ -144,6 +149,8 @@ npm run dev          # nodemon against dev/shiny-server.conf, port 3838
 ### TypeScript
 
 `npm run build` compiles `lib/` to `dist/`, which is not committed. `dist/` is what runs and what the tests load, so an edit in `lib/` changes nothing until you build. `npm test`, `npm start` and `npm run dev` build first. TypeScript is in strict mode (`tsconfig.json`).
+
+Scripts outside `lib/` aren't compiled: Node.js runs `tools/*.mts` as they are, which needs 22.18 or later. It only removes the types, so they can't use enums or parameter properties. `tsconfig.scripts.json` checks them.
 
 ### Testing
 

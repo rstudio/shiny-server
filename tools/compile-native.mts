@@ -10,19 +10,20 @@
 // libraries, so one compiler command is enough. node-gyp would need that same
 // compiler, and also Python, make and a binding.gyp.
 
-const child_process = require('child_process');
-const fs = require('fs');
-const path = require('path');
+import child_process from 'node:child_process';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
 
-const root = path.join(__dirname, '..');
+const root = path.join(import.meta.dirname, '..');
 const output = path.join(root, 'lib/native/posix-compiled-here.node');
 
 if (process.platform === 'linux' && !works(`posix-linux-${process.arch}.node`))
   compile();
 
-function works(name) {
+function works(name: string) {
   try {
-    require(path.join(root, 'lib/native', name));
+    createRequire(import.meta.url)(path.join(root, 'lib/native', name));
     return true;
   } catch (err) {
     return false;
@@ -56,7 +57,7 @@ function compile() {
   fs.renameSync(unfinished, output);
 }
 
-function fail(message, fix) {
+function fail(message: string, fix: string): never {
   console.error(`Could not compile the native part of Shiny Server. ${message} Fix: ${fix}`);
   process.exit(1);
 }

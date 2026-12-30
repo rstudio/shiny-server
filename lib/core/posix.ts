@@ -19,7 +19,7 @@
  * permissions.
  *
  * It comes ready-built in lib/native, made by tools/build-native.sh. Where that
- * doesn't work, `npm install` compiles it (tools/compile-native.js).
+ * doesn't work, `npm install` compiles it (tools/compile-native.mts).
  *
  * Only Linux has permissions per thread, so elsewhere these functions are
  * undefined. Use them through read-as-user.ts, user-log.ts and root-path.ts,
@@ -71,7 +71,7 @@ function loadNative(): Native {
   }
   throw new Error(
     "Could not load the native part of Shiny Server. Fix: run `node " +
-      `${path.join(__dirname, "../../tools/compile-native.js")}\`, which needs ` +
+      `${path.join(__dirname, "../../tools/compile-native.mts")}\`, which needs ` +
       `a C++ compiler. (${errors.join("; ")})`
   );
 }

@@ -5,7 +5,7 @@
 # and macOS, and needs `npm install` first.
 #
 # These two are where Node.js has full (Tier 1) support on Linux. Other Linux
-# machines compile it themselves (tools/compile-native.js). There is none for
+# machines compile it themselves (tools/compile-native.mts). There is none for
 # macOS, because it has no permissions per thread: lib/core/posix.ts loads nothing
 # there, and its callers have a fallback for development.
 #

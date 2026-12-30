@@ -49,7 +49,7 @@ piece of C++, `src/posix.cc`, comes ready-built in `lib/native`: run
 downloads a fixed version of Zig, whose C++ compiler makes the same files on any
 machine, for x64 and arm64 and for glibc 2.28 (what the bundled Node needs). The
 `native` CI job builds them again and compares. On other Linux machines,
-`npm install` compiles it (`tools/compile-native.js`). CMake
+`npm install` compiles it (`tools/compile-native.mts`). CMake
 is used only as a **staging and packaging engine**. The `package` CI job builds
 the .deb in a container without a compiler, installs it, and gets a page from it.
 
@@ -102,7 +102,7 @@ Both are three-line `sh` scripts that resolve relative to their own directory
 the vendored node, bypassing the deleted symlink.
 
 **This is the contract for all project tooling.** `tools/preflight.sh:9` runs
-`bin/node tools/check-licenses.js`; the `test-oldest`
+`bin/node tools/check-licenses.mts`; the `test-oldest`
 CI job runs mocha with it. Using your own `node`/`npm` from `nvm` or Homebrew is
 means testing with another runtime than the one that ships. `.nvmrc` exists mostly so
 `install-node.sh` has a single source of truth; a developer who `nvm use`s it

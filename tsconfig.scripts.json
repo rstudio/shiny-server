@@ -1,0 +1,16 @@
+{
+  // Checks the scripts that Node.js runs as they are, without compiling them.
+  // `npm run typecheck` does it.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "noEmit": true,
+    "module": "nodenext",
+    "types": ["node"],
+    // Node.js removes the types, and can't do more than that.
+    "erasableSyntaxOnly": true,
+    // Takes the types of the server's own modules from dist/.
+    "allowJs": true
+  },
+  "include": ["lib/modules.d.ts", "tools/*.mts", "manual.test/*.mts", ".agents/skills/*/scripts/*.mts"]
+}

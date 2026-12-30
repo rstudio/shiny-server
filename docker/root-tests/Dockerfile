@@ -12,9 +12,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends acl \
 
 WORKDIR /shiny-server
 
-# `npm ci` runs tools/compile-native.js, which looks at lib/native.
+# `npm ci` runs tools/compile-native.mts, which looks at lib/native.
 COPY package.json package-lock.json .npmrc ./
-COPY tools/compile-native.js ./tools/
+COPY tools/compile-native.mts ./tools/
 COPY lib/native ./lib/native
 COPY src ./src
 RUN npm ci

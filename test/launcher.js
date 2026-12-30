@@ -98,7 +98,7 @@ describe('installing the dependencies', function() {
     // npm builds a package that has a binding.gyp, even without a script.
     assert.ok(!fs.existsSync(path.join(project, 'binding.gyp')));
     const packages = require('../package-lock.json').packages;
-    // Shiny Server's own, tools/compile-native.js. Without this line in the file,
+    // Shiny Server's own, tools/compile-native.mts. Without this line in the file,
     // `npm install` adds it, and CI refuses to build with a changed file.
     assert.strictEqual(packages[''].hasInstallScript, true);
     const withScripts = Object.keys(packages)

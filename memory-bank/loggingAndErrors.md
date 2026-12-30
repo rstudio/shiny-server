@@ -276,7 +276,7 @@ Other invariants worth knowing:
   Source Code Pro, made by `tools/build-fonts.py`. **They must not be named
   "Source"**: the font license reserves that name (`test/fonts.js` checks this).
 - `templates/config.html` — **not a runtime template.** It is consumed at build
-  time by `tools/makedocs.js:129-131` to generate the admin-guide directive
+  time by `tools/makedocs.mts:129-131` to generate the admin-guide directive
   reference from `config/shiny-server-rules.config`. It never passes through
   `render.ts`.
 
