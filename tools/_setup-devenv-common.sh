@@ -27,6 +27,4 @@ sudo chown shiny:shiny /var/log/shiny-server
 mkdir -p build
 (cd build && "$CMAKE" ../.. && make)
 
-# npm runs scripts with the `node` on the PATH.
-(cd .. && external/node/install-node.sh &&
-  export PATH="$PWD/ext/node/bin:$PATH" && bin/npm install && bin/npm run build)
+(cd .. && external/node/install-node.sh && bin/npm install && bin/npm run build)
