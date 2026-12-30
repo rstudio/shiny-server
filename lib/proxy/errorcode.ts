@@ -1,5 +1,5 @@
 /*
- * errorcode.js
+ * errorcode.ts
  *
  * Copyright (C) 2009-13 by RStudio, Inc.
  *
@@ -41,7 +41,7 @@ Examples of 45xx:
 
 **/
 
-module.exports = {
+export = {
   // It is more important than the baseNum values be *unique*
   // and *stable between releases* than for them to be in a
   // logical grouping/order. (i.e. please don't insert a new
@@ -56,7 +56,7 @@ module.exports = {
   RETIRED          : closureCode(6, false, false)
 };
 
-function closureCode(baseNum, allowReconnect, allowRestart) {
+function closureCode(baseNum: number, allowReconnect: boolean, allowRestart: boolean) {
   if (baseNum < 0 || baseNum > 99) {
     logger.warn("Invalid closure code base number: " + baseNum);
     baseNum = Math.abs(baseNum) % 100;
