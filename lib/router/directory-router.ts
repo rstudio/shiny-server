@@ -174,6 +174,11 @@ class DirectoryRouter {
               template: 'error-500',
               templateDir: self.$settings.templateDir
             });
+          })
+          .catch(function(err) {
+            // A mistake in a custom template, for example.
+            logger.error('Error serving ' + indexPath + ': ' + err.message);
+            res.end();
           }));
           return true;
         }

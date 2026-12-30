@@ -73,6 +73,25 @@ describe('DirectoryRouter, looking for apps', function() {
     });
   }
 
+  it('ends the response if it can show neither the index.html nor an error page', async function() {
+    fs.writeFileSync(path.join(dir, 'rmd', 'index.html'), 'INDEX');
+    fs.mkdirSync(path.join(dir, 'templates'));
+    fs.writeFileSync(path.join(dir, 'templates', 'error-500.html'), '{{#if}');
+    const broken = await support.startRouterServer_p(new DirectoryRouter(dir,
+      'nobody', false, '/s', null, {templateDir: path.join(dir, 'templates')}));
+    const logError = sandbox.stub(logger, 'error');
+    sandbox.stub(fs.promises, 'readFile').rejects(new Error('unreadable'));
+    try {
+      // An error that got out would stop the server, and mocha would report it.
+      const response = await support.request_p(broken.address().port, 'GET', '/s/rmd/');
+      assert.deepStrictEqual([response.status, response.body], [500, '']);
+      assert.match(logError.firstCall.args[0], /Error serving .*index\.html: Parse error/);
+    } finally {
+      broken.closeAllConnections();
+      broken.close();
+    }
+  });
+
   it('finds an app by name in a folder it may not list', async function() {
     failToList('EACCES');
     for (const url of ['shiny/', 'shiny/app.R', 'lower/', 'python/']) {
