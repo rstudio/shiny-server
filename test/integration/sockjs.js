@@ -276,7 +276,7 @@ describe('sockjs', function() {
       .then(function(msg) {
         assert.strictEqual(msg, '0|m|echo:one');
         // Lose the transport, as a laptop going to sleep would. RobustConn
-        // withholds the close for 15 seconds, so the worker never hears of it.
+        // withholds the close for 15 seconds by default, so the worker never hears of it.
         session.transport.close();
         return session.transport.closed_p;
       })

@@ -365,7 +365,7 @@ after editing the `.ts`):
 - `logDir` — where worker stderr goes.
 - `settings` — `AppSettings`: `templateDir`, `restart?`, `mode`, `scheduler`,
   `logAsUser`, `gaTrackingId?`, and the nested `appDefaults` (`initTimeout`,
-  `idleTimeout`, `preserveLogs`, `reconnect`, `sanitizeErrors`, `disableProtocols`,
+  `idleTimeout`, `preserveLogs`, `reconnect`, `reconnectTimeout?`, `sanitizeErrors`, `disableProtocols`,
   `bookmarkStateDir`, `logFileMode`, `frameOptions?`, `python?`).
 
 `getKey()` (`lib/worker/app-spec.ts:29`) is a newline-joined concatenation of all

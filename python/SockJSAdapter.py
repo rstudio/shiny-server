@@ -34,6 +34,8 @@ class ShinyInput(TypedDict):
     port: str
     sharedSecret: str
     reconnect: boolean
+    # In milliseconds. Not in the dict at all if reconnect_timeout isn't set.
+    reconnectTimeout: Optional[int]
     disableProtocols: List[str]
     gaTrackingId: Optional[str]
     shinyServerVersion: str
@@ -85,6 +87,9 @@ class ShinyInjectHeadMiddleware:
         self.app = app
 
         reconnect = "true" if input["reconnect"] else "false"
+        # Without it, the browser uses its default
+        timeout = input.get("reconnectTimeout")
+        reconnect_timeout = "" if timeout is None else f"reconnectTimeout:{timeout},"
         if input["disableProtocols"] and len(input["disableProtocols"]) > 0:
             disable_protocols = '"' + '","'.join(input["disableProtocols"]) + '"'
         else:
@@ -128,11 +133,11 @@ class ShinyInjectHeadMiddleware:
 
         self.script = """  <script src="__assets__/sockjs.min.js"></script>
     <script src="__assets__/shiny-server-client.min.js"></script>
-    <script>preShinyInit({{reconnect:{0},disableProtocols:[{1}],token:true}});</script>
-    <link rel="stylesheet" type="text/css" href="__assets__/shiny-server.css">{2}
+    <script>preShinyInit({{reconnect:{0},{1}disableProtocols:[{2}],token:true}});</script>
+    <link rel="stylesheet" type="text/css" href="__assets__/shiny-server.css">{3}
   </head>
         """.format(
-            reconnect, disable_protocols, gaTrackingCode
+            reconnect, reconnect_timeout, disable_protocols, gaTrackingCode
         ).encode(
             "ascii"
         )
