@@ -30,7 +30,6 @@ import url_util = require('./core/url-util');
 import compression = require('compression');
 import express = require('express');
 import morgan = require('morgan');
-import Q = require('q');
 import _ = require('underscore');
 import connect_util = require('./core/connect-util');
 import paths = require('./core/paths');
@@ -212,19 +211,14 @@ export function createServer_p(configFilePath: string, options?: {transport?: Tr
   // configured address came up.
   var bindErrors: any[] = [];
 
-  var loadConfig_p = qutil.serialized(function() {
-    return config_router.createRouter_p(configFilePath, schedulerRegistry)
-    .then(function(configRouter) {
+  var loadConfig_p = qutil.serialized(async function() {
+    try {
+      const configRouter =
+        await config_router.createRouter_p(configFilePath, schedulerRegistry);
       // First, because it can fail. Then nothing has changed yet: a reload
       // keeps the old config, and a startup leaves no listener behind.
-      return createLogger_p(configRouter.accessLogSpec)
-      .then(function(logfunc) {
-        return {configRouter: configRouter, logfunc: logfunc};
-      });
-    })
-    .then(function(loaded) {
-      var configRouter = loaded.configRouter;
-      requestLogger = loaded.logfunc;
+      requestLogger = await createLogger_p(configRouter.accessLogSpec);
+
       indirectRouter.setRouter(configRouter);
       localConfigRouter.setAppOverride(configRouter.getAppOverride());
       var addresses_p = server.setAddresses(configRouter.getAddresses());
@@ -247,18 +241,15 @@ export function createServer_p(configFilePath: string, options?: {transport?: Tr
 
       // Don't report the config as loaded until the sockets have actually
       // settled; setAddresses returns as soon as listen() is called.
-      return addresses_p.then(function(errors) {
-        bindErrors = errors;
-      });
-    })
-    .fail(function(err) {
+      bindErrors = await addresses_p;
+    } catch (err: any) {
       if (err.code === 'ENOENT') {
         logger.error('Error loading config: File "' + configFilePath + '" does not exist');
       } else {
         logger.error('Error loading config: ' + err.message);
       }
       throw err;
-    });
+    }
   });
 
   var handle = {
@@ -318,17 +309,18 @@ export function createServer_p(configFilePath: string, options?: {transport?: Tr
      * Stop listening and kill the workers. Resolves once the listeners are
      * closed.
      */
-    shutdown_p: function() {
-      var stopped_p: Q.Promise<void>;
+    shutdown_p: async function() {
+      var stopped_p: Promise<void> | undefined;
       try {
         stopped_p = server.destroy();
       } catch (err: any) {
         logger.error('Error while attempting to stop server: ' + err.message);
-        stopped_p = Q.resolve();
       }
-      return stopped_p.fin(function() {
+      try {
+        await stopped_p;
+      } finally {
         schedulerRegistry.shutdown();
-      });
+      }
     }
   };
 
@@ -337,31 +329,32 @@ export function createServer_p(configFilePath: string, options?: {transport?: Tr
   });
 }
 
-function createLogger_p(logSpec: {path: string, format: string} | null):
-    Q.Promise<((req: Request, res: Response) => void) | null> {
+async function createLogger_p(logSpec: {path: string, format: string} | null):
+    Promise<((req: Request, res: Response) => void) | null> {
   if (!logSpec || !logSpec.path) {
     logger.debug('No access log configured');
-    return Q.resolve(null);
+    return null;
   }
 
   logger.debug('Access log path: ' + logSpec.path);
 
   // Not by path: the log may be in a folder that apps can write to, and root
   // would follow a symlink there. See lib/core/root-path.ts.
-  return Q(rootPath.openForAppend(logSpec.path))
-  .then(function(fd) {
-    var stream = fs.createWriteStream(logSpec.path, {fd: fd});
-    var next = function(){};
-    var format = logSpec.format;
-    if (format === "default") {
-      format = "combined";  // "default" is deprecated in morgan
-    }
-    var log = morgan(format, {stream: stream});
-    return function(req: Request, res: Response) {
-      log(req, res, next);
-    };
-  }, function(err) {
+  let fd: number;
+  try {
+    fd = await rootPath.openForAppend(logSpec.path);
+  } catch (err: any) {
     throw new Error('Could not open the access log ' + logSpec.path + ': ' +
       err.message);
-  });
+  }
+  var stream = fs.createWriteStream(logSpec.path, {fd: fd});
+  var next = function(){};
+  var format = logSpec.format;
+  if (format === "default") {
+    format = "combined";  // "default" is deprecated in morgan
+  }
+  var log = morgan(format, {stream: stream});
+  return function(req: Request, res: Response) {
+    log(req, res, next);
+  };
 }

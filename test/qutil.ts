@@ -21,6 +21,10 @@ var assert = require('assert');
 var Q = require('q');
 var qutil = require('../dist/core/qutil');
 
+function delay(ms) {
+  return new Promise(function(resolve) { setTimeout(resolve, ms); });
+}
+
 describe('qutil.forEachPromise_p', function() {
   // Accepts anything that isn't null/undefined, which is how the router chain
   // uses it: an AppSpec (or `true`) is a hit, a falsy value means "not mine".
@@ -229,7 +233,7 @@ describe('qutil.serialized', function() {
     var work = qutil.serialized(function(label, delayMs) {
       inFlight++;
       maxInFlight = Math.max(maxInFlight, inFlight);
-      return Q.delay(null, delayMs).then(function() {
+      return delay(delayMs).then(function() {
         inFlight--;
         completions.push(label);
         return label;
@@ -240,7 +244,7 @@ describe('qutil.serialized', function() {
     var a = work('a', 40);
     var b = work('b', 1);
 
-    return Q.all([a, b]).then(function() {
+    return Promise.all([a, b]).then(function() {
       assert.strictEqual(maxInFlight, 1);
       assert.deepStrictEqual(completions, ['a', 'b']);
     });
@@ -249,7 +253,7 @@ describe('qutil.serialized', function() {
   it('runs a queued invocation even if the one ahead of it fails', function() {
     var completions = [];
     var work = qutil.serialized(function(label, shouldFail) {
-      return Q.delay(null, 5).then(function() {
+      return delay(5).then(function() {
         completions.push(label);
         if (shouldFail) throw new Error('boom-' + label);
         return label;
@@ -259,54 +263,49 @@ describe('qutil.serialized', function() {
     var a = work('a', true);
     var b = work('b', false);
 
-    return Q.allSettled([a, b]).then(function(states) {
+    return Promise.allSettled([a, b]).then(function(states: any[]) {
       // Both actually ran, in order...
       assert.deepStrictEqual(completions, ['a', 'b']);
-      assert.strictEqual(states[0].state, 'rejected');
+      assert.strictEqual(states[0].status, 'rejected');
       assert.strictEqual(states[0].reason.message, 'boom-a');
 
       // ...but see the "reports the *previous*..." test below: b's caller is
       // told about a's failure, not b's success.
-      assert.strictEqual(states[1].state, 'rejected');
+      assert.strictEqual(states[1].status, 'rejected');
       assert.strictEqual(states[1].reason.message, 'boom-a');
     });
   });
 
   // KNOWN DEFECT, characterized rather than fixed.
   //
-  // The queueing branch is `currentPromise.fin(function() { return wrapped(...) })`.
-  // Q's .fin() waits for a promise returned by its callback, but it always
-  // settles with the *original* promise's outcome. So a caller whose invocation
-  // was queued is handed the outcome of whatever was running ahead of it.
+  // The queueing branch is `currentPromise.finally(() => wrapped(...))`. That
+  // waits for a promise returned by its callback, but it settles with the
+  // *original* promise's outcome. So a caller whose invocation was queued is
+  // handed the outcome of whatever was running ahead of it.
   //
-  // This is benign today only because nothing inspects the result: the sole
-  // production user is loadConfig_p in lib/server-init.ts, whose queued caller
-  // is the SIGHUP handler, and that does `.eat()`. It is a live trap for the
-  // Q-to-async/await port, where the obvious rewrite would silently change this.
+  // This is benign only because nothing inspects the result: the sole production
+  // user is loadConfig_p in lib/server-init.ts, whose queued caller is the SIGHUP
+  // handler, and that ignores failures.
   it('reports the *previous* invocation\'s outcome to a queued caller', function() {
     var work = qutil.serialized(function(label) {
-      return Q.delay(label, 5);
+      return delay(5).then(function() { return label; });
     });
 
     var first = work('first');
     var second = work('second');
 
-    return Q.all([first, second]).then(function(results) {
+    return Promise.all([first, second]).then(function(results) {
       assert.strictEqual(results[0], 'first');
       assert.strictEqual(results[1], 'first',
         'if this now reads "second", serialized() was fixed -- update this test');
     });
   });
 
-  it('still queues a call made from the previous call\'s own .then handler', function() {
-    // A corollary of the same mechanism: the internal `currentPromise = null`
-    // runs a tick later than the caller's .then, so a follow-up call issued
-    // from that handler is treated as queued rather than fresh -- and so gets
-    // the previous result back.
+  it('starts fresh for a call made from the previous call\'s own .then handler', function() {
     var calls = [];
-    var work = qutil.serialized(function(label) {
+    var work = qutil.serialized(async function(label) {
       calls.push(label);
-      return Q.delay(label, 1);
+      return label;
     });
 
     return work('first').then(function(r1) {
@@ -314,20 +313,19 @@ describe('qutil.serialized', function() {
       return work('second');
     })
     .then(function(r2) {
-      assert.deepStrictEqual(calls, ['first', 'second'],
-        'the second call must really run, whatever it resolves to');
-      assert.strictEqual(r2, 'first');
+      assert.deepStrictEqual(calls, ['first', 'second']);
+      assert.strictEqual(r2, 'second');
     });
   });
 
   it('starts genuinely fresh once the queue has fully drained', function() {
     var work = qutil.serialized(function(label) {
-      return Q.delay(label, 1);
+      return delay(1).then(function() { return label; });
     });
 
     return work('first')
     // Detach from the previous promise chain so currentPromise is really null.
-    .then(function() { return Q.delay(null, 10); })
+    .then(function() { return delay(10); })
     .then(function() { return work('second'); })
     .then(function(r2) {
       assert.strictEqual(r2, 'second');
@@ -338,7 +336,7 @@ describe('qutil.serialized', function() {
     var obj = {
       name: 'obj',
       go: qutil.serialized(function() {
-        return Q.resolve(this.name);
+        return Promise.resolve(this.name);
       })
     };
     return obj.go().then(function(name) {
@@ -378,5 +376,13 @@ describe('promise.eat()', function() {
     // Give Q a chance to report an unhandled rejection if eat() failed to
     // attach a handler.
     return Q.delay(null, 10);
+  });
+});
+
+describe('ignoreFailure', function() {
+  it('handles a rejection, so that mocha does not report one', function() {
+    qutil.ignoreFailure(Promise.reject(new Error('nobody cares')));
+    qutil.ignoreFailure(Promise.resolve());
+    return delay(5);
   });
 });

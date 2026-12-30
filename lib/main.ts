@@ -22,6 +22,7 @@ import fs = require('fs');
 import path = require('path');
 import optimist = require('optimist');
 import pidfileutil = require('./core/pidfile');
+import { ignoreFailure } from './core/qutil';
 import render = require('./core/render');
 import shutdown = require('./core/shutdown');
 import version = require('./core/version');
@@ -80,23 +81,20 @@ logger.info('Using config file "' + configFilePath + '"');
 type Handle = Awaited<ReturnType<typeof server_init.createServer_p>>;
 var handle: Handle | null = null;
 
-server_init.createServer_p(configFilePath)
-.then(function(h) {
+server_init.createServer_p(configFilePath).then(function(h) {
   handle = h;
-})
-.fail(() => {
+}, function() {
   // If we fail to load the config during startup, exit with a
   // failing error code.
   process.exit(1);
-})
-.eat();
+});
 
 // On SIGHUP (i.e., initctl reload), reload configuration
 process.on('SIGHUP', function() {
   logger.info('SIGHUP received, reloading configuration');
   render.flushCache();
   if (handle)
-    handle.reload_p().eat();
+    ignoreFailure(handle.reload_p());
 });
 
 // On SIGUSR1, write worker registry contents to log
@@ -121,7 +119,7 @@ function gracefulShutdown() {
   shutdown.shuttingDown = true;
   if (handle) {
     try {
-      handle.stopListening_p().eat();
+      ignoreFailure(handle.stopListening_p());
     } catch (err: any) {
       logger.error('Error while attempting to stop server: ' + err.message);
     }
@@ -165,6 +163,11 @@ process.on('uncaughtException', function(err) {
   logger.error(err.stack);
   (process as NodeJS.EventEmitter).emit('uncaughtException2', err);
   throw err;
+});
+// Without this, Node.js would treat a rejection that nobody handles like an
+// uncaught exception, and one forgotten promise would stop every app.
+process.on('unhandledRejection', function(err) {
+  logger.error('Unhandled rejection: ' + (err instanceof Error ? err.stack : err));
 });
 process.on('exit', lastDitchShutdown);
 
