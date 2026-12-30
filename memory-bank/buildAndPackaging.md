@@ -274,7 +274,9 @@ Jenkins also builds branches whose name starts with `ci-`. It does steps 1 and 2
 them, into `branches/<name>/` in S3. Use such a name to try a change to these steps.
 
 The S3 folders `ubuntu-20.04` and `centos8` are only names by now: both packages are
-built on Ubuntu 24.04.
+built on Ubuntu 24.04. Each has a folder per processor: `x86_64` for both, and
+`arm64` for the .deb or `aarch64` for the .rpm. The dailies page has no such level,
+so arm64 builds have their own platforms there, such as `ubuntu-20.04-arm64`.
 
 `Jenkinsfile.internal` is from the internal copy of this repo. Its build images were
 never here, so it can't run from this one. `publish-build.sh` tells the open-source

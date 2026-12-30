@@ -16,6 +16,8 @@ set -eo pipefail
 ARTIFACTS=(
   "deb-x64 amd64.deb"
   "rpm-x64 x86_64.rpm"
+  "deb-arm64 arm64.deb"
+  "rpm-arm64 aarch64.rpm"
 )
 
 : "${BRANCH_NAME:?}" "${BUILD_NUMBER:?}" "${GITHUB_PAT:?}"

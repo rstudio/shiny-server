@@ -14,6 +14,9 @@ shiny-server 1.5.28
   compiles it, which needs a C++ compiler but not Python. Alpine Linux is still
   not supported. The `shiny-server` command is now a shell script.
 
+* There are now installers (.deb and .rpm) for 64-bit ARM (arm64), for the same
+  systems as the ones for 64-bit Intel/AMD. (#532)
+
 * Shiny Server can now run on FreeBSD, for development: user and group lookups,
   `--pidfile` and `external/node/install-node.sh` work there. FreeBSD
   is not a supported system, and there is no installer. Don't use it in

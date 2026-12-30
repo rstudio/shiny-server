@@ -12,7 +12,7 @@ Shiny Server is a server program that makes [Shiny](https://rstudio.com/shiny) a
 
 ## Installing
 
-Shiny Server runs on Linux. There are installers for these systems, all 64-bit Intel/AMD (x86-64):
+Shiny Server runs on Linux. There are installers for these systems, for 64-bit Intel/AMD (x86-64) and ARM (arm64):
 
 * Red Hat Enterprise Linux 8 and higher
 * Ubuntu 22.04 and higher (LTS releases only)

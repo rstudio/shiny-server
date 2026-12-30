@@ -26,6 +26,8 @@ const path = require('path');
 const script = path.join(__dirname, '../docker/jenkins/get-packages.sh');
 const DEB = 'shiny-server-1.2.3.45-amd64.deb';
 const RPM = 'shiny-server-1.2.3.45-x86_64.rpm';
+const ARM_DEB = 'shiny-server-1.2.3.45-arm64.deb';
+const ARM_RPM = 'shiny-server-1.2.3.45-aarch64.rpm';
 
 function run(command, args, options) {
   return new Promise((resolve, reject) => {
@@ -76,7 +78,9 @@ describe('docker/jenkins/get-packages.sh', function() {
       states: [['queued', null], ['in_progress', null], ['completed', 'success']],
       artifacts: {
         'deb-x64': zip('deb', {[DEB]: 'the deb', VERSION: '1.2.3.45\n'}),
-        'rpm-x64': zip('rpm', {[RPM]: 'the rpm', VERSION: '1.2.3.45\n'})
+        'rpm-x64': zip('rpm', {[RPM]: 'the rpm', VERSION: '1.2.3.45\n'}),
+        'deb-arm64': zip('deb-arm64', {[ARM_DEB]: 'the arm64 deb', VERSION: '1.2.3.45\n'}),
+        'rpm-arm64': zip('rpm-arm64', {[ARM_RPM]: 'the arm64 rpm', VERSION: '1.2.3.45\n'})
       }
     };
 
@@ -143,7 +147,7 @@ describe('docker/jenkins/get-packages.sh', function() {
       {ref: 'some-branch', inputs: {build_number: '45'}});
     assert.strictEqual(requests.filter(r => r.method === 'POST').length, 1);
     assert.strictEqual(requests.filter(r => r.url === '/runs/7').length, 3);
-    assert.deepStrictEqual(built(), ['VERSION', DEB, RPM]);
+    assert.deepStrictEqual(built(), ['VERSION', DEB, RPM, ARM_DEB, ARM_RPM].sort());
     assert.strictEqual(fs.readFileSync(path.join(project, 'packaging/build', DEB), 'utf8'), 'the deb');
   });
 
@@ -152,7 +156,7 @@ describe('docker/jenkins/get-packages.sh', function() {
     assert.strictEqual(result.status, 0, result.stderr);
     for (const request of requests)
       assert.strictEqual(request.auth, request.storage ? undefined : 'Bearer the-token');
-    assert.strictEqual(requests.filter(r => r.storage).length, 2);
+    assert.strictEqual(requests.filter(r => r.storage).length, 4);
     assert.ok(!(result.stdout + result.stderr).includes('the-token'));
   });
 
