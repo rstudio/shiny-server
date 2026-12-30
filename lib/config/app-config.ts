@@ -1,5 +1,5 @@
 /*
- * app-config.js
+ * app-config.ts
  *
  * Copyright (C) 2009-13 by RStudio, Inc.
  *
@@ -10,30 +10,31 @@
  * AGPL (http://www.gnu.org/licenses/agpl-3.0.txt) for more details.
  *
  */
-var config = require('../config/config');
-var schema = require('../config/schema');
-var fsutil = require('../core/fsutil');
-var map = require('../core/map');
-var permissions = require('../core/permissions');
-var readAsUser = require('../core/read-as-user');
-var paths = require('../core/paths');
-var path = require('path');
-var _ = require('underscore');
-var Q = require('q');
-var events = require('events');
+import config = require('../config/config');
+import fsutil = require('../core/fsutil');
+import map = require('../core/map');
+import permissions = require('../core/permissions');
+import readAsUser = require('../core/read-as-user');
+import paths = require('../core/paths');
+import path = require('path');
+import _ = require('underscore');
+import Q = require('q');
+import type { AppSpec } from '../worker/app-spec';
+import type { EventEmitter } from 'events';
 
-exports.AppConfig = AppConfig;
-function AppConfig(eventBus) {
-  this.$cache = map.create();
-  var self = this;
+export class AppConfig {
+  $cache: Record<string, any>;
 
-  eventBus.on('vacantSched', function(appKey){
-    delete self.$cache[appKey];
-  });
-}
+  constructor(eventBus: EventEmitter) {
+    this.$cache = map.create();
+    var self = this;
 
-(function() {
-  this.readConfig_p = function(appSpec) {
+    eventBus.on('vacantSched', function(appKey: string){
+      delete self.$cache[appKey];
+    });
+  }
+
+  readConfig_p(appSpec: AppSpec) {
     var key = appSpec.getKey();
     if (_.has(this.$cache, key)){
       // We already have this appSpec cached, just return it.
@@ -76,7 +77,7 @@ function AppConfig(eventBus) {
    * Supplement the base config with the app-specific config.
    * 
    */ 
-  this.addLocalConfig = function(baseConfig, appConfig){
+  addLocalConfig(baseConfig: any, appConfig: any){
     if (!appConfig || _.size(appConfig) == 0){
       return baseConfig;
     }
@@ -102,8 +103,7 @@ function AppConfig(eventBus) {
 
     return baseConfig;
   }
-
-}).call(AppConfig.prototype);
+}
 
 
 /**
@@ -113,10 +113,10 @@ function AppConfig(eventBus) {
  * @return A promise resolving to the path of the application-specific
  *   configuration file
  */
-function findConfig_p(appDir){
+function findConfig_p(appDir: string){
   var filePath = path.join(appDir, ".shiny_app.conf");
   return fsutil.safeStat_p(filePath)
-  .then(function(stat){
+  .then(function(stat: any){
     if (stat && stat.isFile()){
       return (filePath);
     }
@@ -131,7 +131,7 @@ function findConfig_p(appDir){
  * The two cases are deliberately indistinguishable: otherwise a symlink here
  * would reveal whether a file the user can't see exists.
  */
-function readUserConfig_p(username, appDir) {
+function readUserConfig_p(username: string, appDir: string) {
   var filePath = path.join(appDir, ".shiny_app.conf");
   // If the lookup itself fails, so does this: the file may have settings that
   // matter.
@@ -157,7 +157,7 @@ function readUserConfig_p(username, appDir) {
  * Tells the admin when `conf`, read from the .shiny_app.conf at `confPath`,
  * sets something that only the server's config can. Returns `conf`.
  */
-function warnIfIgnored(conf, confPath) {
+function warnIfIgnored(conf: any, confPath: string) {
   ['bookmark_state_dir', 'reconnect_timeout'].forEach(function(name) {
     if (conf.getOne(name, false)) {
       logger.warn('Ignoring ' + name + ' in ' + confPath +
@@ -167,8 +167,7 @@ function warnIfIgnored(conf, confPath) {
   return conf;
 }
 
-exports.merge = merge;
-function merge(src, target){
+export function merge(src: any, target: any){
   for (var el in src){
     // if it's an object (and not an array), recurse.
     if (typeof src[el] === 'object' && 

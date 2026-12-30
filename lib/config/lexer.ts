@@ -1,5 +1,5 @@
 /*
- * lexer.js
+ * lexer.ts
  *
  * Copyright (C) 2009-13 by RStudio, Inc.
  *
@@ -10,14 +10,14 @@
  * AGPL (http://www.gnu.org/licenses/agpl-3.0.txt) for more details.
  *
  */
-var assert = require('assert');
-var util = require('util');
-var _ = require('underscore');
+import assert = require('assert');
+import util = require('util');
+import _ = require('underscore');
 
 /**
  * Token type constants
  */
-var TT = exports.TT = {
+export const TT = {
   WORD: 'TT_WORD',
   OPENBRACE: 'TT_OPENBRACE',
   CLOSEBRACE: 'TT_CLOSEBRACE',
@@ -46,50 +46,68 @@ var C_CONTROL = c_++;
 var C_OTHER = c_ + 100;
 var C_EOD = c_ + 101;
 
-function Position(line, col, offset, file) {
-  this.line = line;
-  this.col = col;
-  this.offset = offset;
-  this.file = file;
-}
-(function() {
-  this.toString = function() {
+class Position {
+  line: number;
+  col: number;
+  offset: number;
+  file?: string;
+
+  constructor(line: number, col: number, offset: number, file?: string) {
+    this.line = line;
+    this.col = col;
+    this.offset = offset;
+    this.file = file;
+  }
+
+  toString() {
     if (this.file)
       return util.format("%s:%d:%d", this.file, this.line, this.col);
     else
       return util.format("at line %d, column %d", this.line, this.col);
   }
-}).call(Position.prototype);
-
-function Token(type, content, position) {
-  this.type = type;
-  this.content = content;
-  this.position = position;
 }
 
-(function() {
-}).call(Token.prototype);
+export class Token {
+  type: string;
+  content: string;
+  position: Position;
 
-exports.Lexer = Lexer;
+  constructor(type: string, content: string, position: Position) {
+    this.type = type;
+    this.content = content;
+    this.position = position;
+  }
+}
+
+// Which class a character has, by the group that matches.
+const CLASS_PATTERN = /^(?:([a-zA-Z])|([0-9])|(\{)|(\})|(;)|(#)|(')|(")|(\\)|(\n)|([ \t\r])|([\x00-\x08\x0B-\x0C\x0E-\x1F]))$/
+const CLASS_MAP = [C_ALPHA, C_DIGIT, C_OPENBRACE, C_CLOSEBRACE, C_SEMICOLON, C_HASH, C_SQUOTE, C_DQUOTE, C_BACKSLASH, C_EOL, C_WS, C_CONTROL];
+
 /**
  * @param {String} data The config data.
  * @param {String} [pathHint] The path to the config data's file (for error
  *   logging/debugging purposes).
  */
-function Lexer(data, pathHint) {
-  this.$data = data.replace(/\r/, ''); // Strip carriage return
-  this.$pathHint = pathHint;
+export class Lexer {
+  $data: string;
+  $pathHint?: string;
+  $pos: number;
+  $line: number;
+  $col: number;
 
-  // Pointer into this.$data that indicates where the next character is.
-  // This value must never be changed except by $nextChar(), which knows
-  // how to keep $line and $col in sync.
-  this.$pos = 0;
-  // 1-based row and column
-  this.$line = 1;
-  this.$col = 1;
-}
+  constructor(data: string, pathHint?: string) {
+    this.$data = data.replace(/\r/, ''); // Strip carriage return
+    this.$pathHint = pathHint;
 
-(function() {
+    // Pointer into this.$data that indicates where the next character is.
+    // This value must never be changed except by $nextChar(), which knows
+    // how to keep $line and $col in sync.
+    this.$pos = 0;
+    // 1-based row and column
+    this.$line = 1;
+    this.$col = 1;
+  }
+
   /**
    * Return the next token, or null if done.
    *
@@ -97,7 +115,7 @@ function Lexer(data, pathHint) {
    * encountered. The exception will have a `position` property that is an
    * object with line and col properties (1-based).
    */
-  this.nextToken = function() {
+  nextToken() {
     // This is the position of the next character, and thus the starting
     // position of the new token
     var tokenStart = new Position(
@@ -105,9 +123,9 @@ function Lexer(data, pathHint) {
 
     // String value indicating the logical token value--may differ from the
     // source characters (for example quoting/escaping are performed)
-    var content;
+    var content: any;
     // One of the TT.XXX constants
-    var type = 0;
+    var type = '';
 
     // General approach: We can tell by peeking at the first character what
     // kind of token we're going to match. Then call $matchXXX methods that
@@ -166,13 +184,13 @@ function Lexer(data, pathHint) {
 
       return new Token(type, content, tokenStart);
 
-    } catch (ex) {
+    } catch (ex: any) {
       ex.position = tokenStart;
       throw ex;
     }
-  };
+  }
 
-  this.$matchWord = function() {
+  $matchWord() {
     var result = "";
     while (true) {
       switch (this.$classify(this.$peekChar())) {
@@ -186,22 +204,22 @@ function Lexer(data, pathHint) {
           return result;
       }
     }
-  };
+  }
 
-  this.$matchWhitespace = function() {
+  $matchWhitespace() {
     // Eat one or more whitespace characters
     return this.$consumeRegex(/[ \t\r]+/g);
-  };
+  }
 
-  this.$matchComment = function() {
+  $matchComment() {
     // Discard the leading #
     var hash = this.$nextChar();
     assert.equal(hash, '#');
     // Eat # to end of line
     return this.$consumeRegex(/[^\n]*/g);
-  };
+  }
 
-  this.$matchQuoted = function() {
+  $matchQuoted() {
     var value = '';
     var nextChar;
     var quot = this.$nextChar();
@@ -234,9 +252,9 @@ function Lexer(data, pathHint) {
           throw new Error('Closing ' + quot + ' character was not found');
       }
     }
-  };
+  }
 
-  this.$consumeRegex = function(re) {
+  $consumeRegex(re: RegExp) {
     re.lastIndex = this.$pos;
     var m = re.exec(this.$data);
     assert(m);
@@ -248,7 +266,7 @@ function Lexer(data, pathHint) {
   /**
    * Get the next char and advance the cursor.
    */
-  this.$nextChar = function() {
+  $nextChar() {
     if (this.$eod())
       return null;
     var c = this.$data.charAt(this.$pos++);
@@ -259,7 +277,7 @@ function Lexer(data, pathHint) {
       this.$col++;
     }
     return c;
-  };
+  }
 
   /**
    * Skip over n characters.
@@ -269,7 +287,7 @@ function Lexer(data, pathHint) {
    * $pos. There are faster ways than this of course, but would take more code
    * than seems worth it.
    */
-  this.$advanceBy = function(n) {
+  $advanceBy(n: number) {
     assert(n >= 0);
 
     var c;
@@ -277,38 +295,34 @@ function Lexer(data, pathHint) {
       c = this.$nextChar();
       assert.notEqual(c, null);
     }
-  };
+  }
 
   /**
    * Get the next character but don't advance the cursor.
    */
-  this.$peekChar = function() {
+  $peekChar() {
     if (this.$eod())
       return null;
     return this.$data.charAt(this.$pos);
-  };
+  }
 
   // Return true if we're done
-  this.$eod = function() {
+  $eod() {
     return this.$pos < 0 || this.$pos >= this.$data.length;
-  };
+  }
 
-  var re = /^(?:([a-zA-Z])|([0-9])|(\{)|(\})|(;)|(#)|(')|(")|(\\)|(\n)|([ \t\r])|([\x00-\x08\x0B-\x0C\x0E-\x1F]))$/
-  var classMap = [C_ALPHA, C_DIGIT, C_OPENBRACE, C_CLOSEBRACE, C_SEMICOLON, C_HASH, C_SQUOTE, C_DQUOTE, C_BACKSLASH, C_EOL, C_WS, C_CONTROL];
   /**
    * Classify the character. Let's try not to call it on every character
    * in the stream.
    */
-  this.$classify = function(char) {
+  $classify(char: string | null) {
     if (char === null)
       return C_EOD;
-    var m = re.exec(char);
+    var m = CLASS_PATTERN.exec(char);
     if (!m)
       return C_OTHER;
     var capture = _.indexOf(_.map(_.rest(m), function(x) {return !!x}), true);
-    assert(capture >= 0 && capture < classMap.length, "Unexpected capture value " + capture);
-    return classMap[capture];
-  };
-
-}).call(Lexer.prototype);
-
+    assert(capture >= 0 && capture < CLASS_MAP.length, "Unexpected capture value " + capture);
+    return CLASS_MAP[capture];
+  }
+}

@@ -1,5 +1,5 @@
 /*
- * parser.js
+ * parser.ts
  *
  * Copyright (C) 2009-13 by RStudio, Inc.
  *
@@ -10,53 +10,56 @@
  * AGPL (http://www.gnu.org/licenses/agpl-3.0.txt) for more details.
  *
  */
-var assert = require('assert');
-var fs = require('fs');
-var util = require('util');
-var _ = require('underscore');
-var lexer = require('./lexer');
+import assert = require('assert');
+import _ = require('underscore');
+import lexer = require('./lexer');
 
 var TT = lexer.TT;
 
-function Directive(nameToken, args, parent, children) {
-  this.nameToken = nameToken;
-  this.args = args;
-  this.children = children;
-}
+export class Directive {
+  nameToken: lexer.Token | null;
+  args: lexer.Token[];
+  children: Directive[];
 
-(function() {
-  this.getName = function() {
+  constructor(nameToken: lexer.Token | null, args: lexer.Token[], parent: Directive | null, children: Directive[]) {
+    this.nameToken = nameToken;
+    this.args = args;
+    this.children = children;
+  }
+
+  getName(): any {
     return this.nameToken ? this.nameToken.content : null;
-  };
-  this.getArgs = function() {
+  }
+  getArgs() {
     return _.pluck(this.args, 'content');
-  };
-  this.getPosition = function() {
+  }
+  getPosition() {
     return this.nameToken ? this.nameToken.position : null;
-  };
-}).call(Directive.prototype);
-
-exports.ConfigParser = ConfigParser;
-function ConfigParser(data, pathHint) {
-  this.$tokens = new lexer.Lexer(data, pathHint);
+  }
 }
 
-(function() {
+export class ConfigParser {
+  $tokens: lexer.Lexer;
+  $lastKnownPos: any;
 
-  this.parse = function() {
+  constructor(data: string, pathHint?: string) {
+    this.$tokens = new lexer.Lexer(data, pathHint);
+  }
+
+  parse() {
     try {
       var rootScope = new Directive(null, [], null, []);
       this.$parseChildDirectives(rootScope, true);
       return rootScope;
-    } catch(err) {
+    } catch (err: any) {
       if (err.position) {
         err.message += ' (' + err.position.toString() + ')';
       }
       throw err;
     }
-  };
+  }
 
-  this.$parseChildDirectives = function(parent, atRoot) {
+  $parseChildDirectives(parent: Directive, atRoot: boolean) {
     while (true) {
       var nextDirective = this.$parseOne(parent);
       if (nextDirective === null) {
@@ -77,9 +80,9 @@ function ConfigParser(data, pathHint) {
         parent.children.push(nextDirective);
       }
     }
-  };
+  }
 
-  this.$parseOne = function(parent) {
+  $parseOne(parent: Directive): Directive | null | false {
     var nameToken;
     var token;
 
@@ -126,9 +129,9 @@ function ConfigParser(data, pathHint) {
         }
       }
     }
-  };
+  }
 
-  this.$nextToken = function() {
+  $nextToken() {
     while (true) {
       var t = this.$tokens.nextToken();
       switch (t.type) {
@@ -141,12 +144,12 @@ function ConfigParser(data, pathHint) {
           return t;
       }
     }
-  };
+  }
 
-  this.$throw = function(err, position) {
+  $throw(err: any, position?: any): never {
     position = position || this.$lastKnownPos;
     if (position)
       err.position = position;
     throw err;
-  };
-}).call(ConfigParser.prototype);
+  }
+}
