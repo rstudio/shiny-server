@@ -1,3 +1,5 @@
+# Lets CI run this file on its own, to get only pandoc.
+cmake_minimum_required(VERSION 3.20.0)
 project(pandoc NONE)
 
 # Current versions of the rmarkdown R package need at least 2.8. When changing
