@@ -536,12 +536,16 @@ function adapterPrints_p(dir, rmarkdown, pattern) {
   fs.writeFileSync(path.join(app, 'ui.Rmd'), doc('doc-ui', 'runtime: shinyrmd'));
   child_process.execFileSync('R', ['CMD', 'INSTALL', '--no-test-load',
     '--library=' + lib, pkg], {stdio: 'pipe'});
+  return runAdapter_p(dir, app, 'shiny', {R_LIBS: lib}, pattern);
+}
 
+/** Runs R/SockJSAdapter.R for `app` until what it prints matches `pattern`. */
+function runAdapter_p(dir, app, mode, env, pattern) {
   return new Promise(function(resolve, reject) {
     var output = '';
     var r = child_process.spawn('R', ['--no-save', '--slave', '-f',
       path.join(testConfig.projectRoot, 'R', 'SockJSAdapter.R')], {
-      env: Object.assign({}, process.env, {R_LIBS: lib})
+      env: Object.assign({}, process.env, env)
     });
     function onData(data) {
       output += data;
@@ -559,7 +563,7 @@ function adapterPrints_p(dir, rmarkdown, pattern) {
     });
     r.stdin.end(JSON.stringify({
       appDir: app, port: path.join(dir, 'sock'), gaTrackingId: '',
-      sharedSecret: '', shinyServerVersion: '', workerId: '', mode: 'shiny',
+      sharedSecret: '', shinyServerVersion: '', workerId: '', mode: mode,
       pandocPath: '', logFilePath: '', disableProtocols: [],
       reconnect: 'true', sanitizeErrors: 'false', bookmarkStateDir: ''
     }) + '\n');
@@ -667,6 +671,19 @@ describe('app folders', function() {
         version: '2.32',
         code: '.onLoad <- function(...) stop("no")\nyaml_front_matter <- 1\n'
       }, /install the rmarkdown package/);
+    });
+
+    it('says that a Quarto document with Python code needs app.py if there is none', function() {
+      var app = path.join(dir, 'app');
+      var profile = path.join(dir, 'profile.R');
+      fs.mkdirSync(app);
+      fs.writeFileSync(path.join(app, 'foo.qmd'), pyDoc('server: shiny'));
+      // As if rmarkdown weren't installed: the adapter looks for its version.
+      fs.writeFileSync(profile, lines('packageVersion <- function(pkg) {',
+        '  if (pkg == "rmarkdown") stop("not found")',
+        '  utils::packageVersion(pkg)', '}'));
+      return runAdapter_p(dir, app, 'rmd', {R_PROFILE_USER: profile},
+        /Quarto document with Python code[^]*app\.py[^]*package was not found/);
     });
   });
 

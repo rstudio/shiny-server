@@ -282,7 +282,15 @@ local({
   if (identical(mode, "rmd")){
     if (compareVersion(MIN_RMARKDOWN_VERSION,markdownVer)>0){
       if (markdownVer == "0.0.0"){
-        # rmarkdown not found
+        # rmarkdown not found. It isn't needed for a Quarto document with Python
+        # code; we can't read the header to tell, as that takes rmarkdown.
+        if (length(list.files(Sys.getenv('SHINY_APP'), "\\.qmd$",
+            ignore.case = TRUE)) > 0) {
+          message("If this app is a Quarto document with Python code, it ",
+            "doesn't need rmarkdown, but an app.py. Run `quarto render`, and ",
+            "copy all the files that it makes, including app.py, to the ",
+            "folder of this app.")
+        }
         stop(paste("You are attempting to load an rmarkdown file, but the ",
           "rmarkdown package was not found in the library. Ensure that ",
           "rmarkdown is installed and is available in the Library of the ",
