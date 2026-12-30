@@ -13,7 +13,7 @@
 
 
 // bin/shiny-server, the script that starts the server, in a copy of the
-// installed layout with a stand-in for lib/main.js.
+// installed layout with a stand-in for dist/main.js.
 
 const assert = require('assert');
 const child_process = require('child_process');
@@ -29,12 +29,12 @@ describe('bin/shiny-server', function() {
   beforeEach(function() {
     dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'launcher-')));
     root = path.join(dir, 'opt dir/shiny-server');
-    for (const d of ['bin', 'lib', 'ext/node/bin'])
+    for (const d of ['bin', 'dist', 'ext/node/bin'])
       fs.mkdirSync(path.join(root, d), {recursive: true});
     fs.copyFileSync(path.join(project, 'bin/shiny-server'),
       path.join(root, 'bin/shiny-server'));
     fs.symlinkSync(process.execPath, path.join(root, 'ext/node/bin/shiny-server'));
-    fs.writeFileSync(path.join(root, 'lib/main.js'), `console.log(JSON.stringify({
+    fs.writeFileSync(path.join(root, 'dist/main.js'), `console.log(JSON.stringify({
       pid: process.pid, node: process.argv0, args: process.argv.slice(1)}));`);
   });
 
@@ -49,11 +49,11 @@ describe('bin/shiny-server', function() {
     return Object.assign(JSON.parse(result.stdout), {startedPid: result.pid});
   }
 
-  it('starts lib/main.js with the bundled Node, in the same process, with all arguments', function() {
+  it('starts dist/main.js with the bundled Node, in the same process, with all arguments', function() {
     const args = ['--pidfile', '/a b', '', '$(id)', '*'];
     const got = launch(path.join(root, 'bin/shiny-server'), args);
     assert.strictEqual(got.node, path.join(root, 'ext/node/bin/shiny-server'));
-    assert.deepStrictEqual(got.args, [path.join(root, 'lib/main.js')].concat(args));
+    assert.deepStrictEqual(got.args, [path.join(root, 'dist/main.js')].concat(args));
     // The init system signals the process it started.
     assert.strictEqual(got.pid, got.startedPid);
   });
@@ -63,7 +63,7 @@ describe('bin/shiny-server', function() {
     fs.symlinkSync(path.join(root, 'bin/shiny-server'), path.join(dir, 'usr-bin/shiny-server'));
     const env = {PATH: path.join(dir, 'usr-bin') + ':/usr/bin:/bin'};
     const got = launch('sh', ['-c', 'exec shiny-server'], {env, cwd: '/'});
-    assert.deepStrictEqual(got.args, [path.join(root, 'lib/main.js')]);
+    assert.deepStrictEqual(got.args, [path.join(root, 'dist/main.js')]);
   });
 });
 
@@ -80,7 +80,7 @@ describe('the process name', function() {
           JSON.stringify({name: read('comm'), commandLine: read('cmdline')}));
       });`);
       // The missing config makes the server stop by itself.
-      const args = ['--require', hook, path.join(project, 'lib/main.js'),
+      const args = ['--require', hook, path.join(project, 'dist/main.js'),
         path.join(dir, 'missing.conf')];
       child_process.spawnSync(process.execPath, args);
       const got = JSON.parse(fs.readFileSync(out, 'utf8'));

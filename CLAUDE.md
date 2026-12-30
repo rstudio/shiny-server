@@ -14,7 +14,7 @@ The `memory-bank/` directory contains architectural documentation, with YAML fro
 
 - `projectbrief.md` — What Shiny Server is, deployment model, subsystem map, maintenance posture. **Read first when orienting.**
 - `requestLifecycle.md` — The spine document: startup order, middleware stack, and the end-to-end dispatch of HTTP / WebSocket / SockJS requests. Read this when you need the whole story rather than one layer.
-- `systemPatterns.md` — Code conventions: the IIFE prototype block, inheritance styles, the global `logger`, Q and the `_p` suffix, the "commit the compiled `.js`" rule. **Read before writing or reviewing code in `lib/`.**
+- `systemPatterns.md` — Code conventions: the IIFE prototype block, inheritance styles, the global `logger`, Q and the `_p` suffix, how `lib/` is compiled to `dist/`. **Read before writing or reviewing code in `lib/`.**
 - `techContext.md` — Dependency set and pinned forks, lockfile policy, license compliance, Node version pinning, `.npmrc` release age, npm traps. The `overrides` in `package.json` are explained in `OVERRIDES.md` at the repo root; update it whenever that block changes. Read before adding, upgrading or auditing a dependency.
 - `configSystem.md` — The bespoke config language: lexer, parser, schema, inheritance, per-app overlays, adding a directive.
 - `routerChain.md` — URL → `AppSpec` resolution, the router wrapper stack, `AppSpec.getKey()` and scheduler pooling.
@@ -41,7 +41,7 @@ npm install
 
 **Build TypeScript:**
 ```bash
-npm run build        # compiles lib/**/*.ts via tsc
+npm run build        # compiles lib/ to dist/, which is what runs; not committed
 ```
 
 **Regenerate the config reference (required after editing `config/shiny-server-rules.config`):**
@@ -54,9 +54,9 @@ node tools/makedocs.js   # regenerates config.html; commit the result (CI enforc
 npm test             # mocha test/
 ```
 
-**Run a single test file:**
+**Run a single test file (`npx mocha` doesn't build):**
 ```bash
-npx mocha test/scheduler.js
+npm run build && npx mocha test/scheduler.js
 ```
 
 **Run the tests that need Linux and root (in Docker, so any machine works):**
@@ -83,7 +83,7 @@ tools/build-native.sh    # writes lib/native/*.node; commit the result (CI enfor
 tools/preflight.sh
 ```
 
-**Start the server (requires config and root/appropriate permissions):**
+**Start the server (`bin/shiny-server` needs `npm run build` first; requires config and root/appropriate permissions):**
 ```bash
 npm start -- --config config/default.config
 ```
@@ -117,7 +117,7 @@ npm run dev          # nodemon against dev/shiny-server.conf, port 3838
 
 ### Request Flow
 
-1. **`lib/main.js`** — Entry point. Parses CLI args, loads config, sets up Express app with middleware, creates the router/proxy hierarchy, and starts HTTP server(s).
+1. **`lib/main.js`** — Entry point (`dist/main.js` once built). Parses CLI args, loads config, sets up Express app with middleware, creates the router/proxy hierarchy, and starts HTTP server(s).
 
 2. **Config system (`lib/config/`)** — Custom config language with its own lexer, parser, and schema validator. Config files use an nginx-like block syntax with `server { listen ...; location / { ... } }` directives. Per-app config overlays are supported via `shiny-server-rules.config`.
 
@@ -143,7 +143,7 @@ npm run dev          # nodemon against dev/shiny-server.conf, port 3838
 
 ### TypeScript
 
-The project is incrementally adopting TypeScript. `.ts` files live alongside `.js` files in `lib/`, and **the compiled `.js` output is committed to git**. TypeScript is configured with strict mode (`tsconfig.json`). Always run `npm run build` after editing `.ts` files and commit the regenerated `.js` — an edit to a `.ts` file alone changes nothing at runtime.
+`npm run build` compiles `lib/` to `dist/`, which is not committed. `dist/` is what runs and what the tests load, so an edit in `lib/` changes nothing until you build. `npm test`, `npm start` and `npm run dev` build first. TypeScript is in strict mode (`tsconfig.json`).
 
 ### Testing
 

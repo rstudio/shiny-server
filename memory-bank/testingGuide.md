@@ -410,8 +410,8 @@ see the `checkPermissions` rewire.
 - **Where**: a `.js` file directly in `test/` (no subdirectories are scanned — mocha is
   invoked as `mocha test`, non-recursive). Name it after the module under test:
   `lib/router/foo-router.js` → `test/foo-router.js`. Plain JS even when testing a `.ts`
-  module — `test/app-worker.js` requires the compiled `lib/worker/app-worker` (run
-  `npm run build` first).
+  module — `test/app-worker.js` requires the compiled `dist/worker/app-worker` (`npm
+  test` builds it; before a bare `npx mocha`, run `npm run build`).
 - **Header**: copy the AGPL comment block from any existing test.
 - **What to mock**: anything that spawns a process, touches a real user account, binds a
   privileged port, or calls into permissions. Use rewire for module-level `require`s;

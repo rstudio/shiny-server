@@ -17,7 +17,7 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 const sinon = require('sinon');
-const DirectoryRouter = require('../lib/router/directory-router');
+const DirectoryRouter = require('../dist/router/directory-router');
 const support = require('./support/read-as-user');
 
 describe('DirectoryRouter, looking for apps', function() {

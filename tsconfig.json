@@ -1,9 +1,14 @@
 {
   "compilerOptions": {
+    // lib/ is compiled to dist/, which isn't committed. `npm run build` does it.
+    "rootDir": "lib",
+    "outDir": "dist",
+    // Files that are not TypeScript yet are copied over by the compiler.
+    "allowJs": true,
+    // Not ES modules: the tests replace what a module requires, with rewire.
     "module": "commonjs",
-    // Pinned rather than left to the compiler default, which moved from ES5 to
-    // a modern target in TypeScript 6 and silently rewrote the committed .js
-    // output. ES2022 is fully supported by every Node in `engines.node`.
+    // Pinned rather than left to the compiler default. Every Node in
+    // `engines.node` fully supports ES2022.
     "target": "es2022",
     "strict": true,
     "noImplicitAny": true,
@@ -11,5 +16,5 @@
     "noImplicitReturns": true,
     "noImplicitThis": true
   },
-  "include": ["lib/**/*.ts"]
+  "include": ["lib/**/*"]
 }

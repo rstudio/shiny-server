@@ -14,6 +14,7 @@ fi
 external/node/install-node.sh
 export PATH="$PWD/ext/node/bin:$PATH"
 bin/npm ci
+bin/npm run build
 
 # The tests are meant to run without root. The app's account can't log in, as
 # is usual for a service.

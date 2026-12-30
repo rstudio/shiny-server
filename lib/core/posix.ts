@@ -58,7 +58,7 @@ const OPERATIONS = {
 const native = process.platform === "linux" ? loadNative() : undefined;
 
 function loadNative(): Native {
-  const folder = path.join(__dirname, "../native");
+  const folder = path.join(__dirname, "../../lib/native");
   const readyBuilt = `posix-linux-${process.arch}.node`;
   const errors: string[] = [];
   // The second one is for machines where no ready-built file works.

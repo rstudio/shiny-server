@@ -18,6 +18,11 @@ shiny-server 1.5.28
   compiles it, which needs a C++ compiler but not Python. Alpine Linux is still
   not supported. The `shiny-server` command is now a shell script.
 
+* To run Shiny Server from source, run `npm run build` after `npm install`. It
+  writes the JavaScript that runs to `dist/`, which is no longer in git. `npm
+  start` and `packaging/make-package.sh` do this for you. The server now starts
+  from `dist/main.js`, not `lib/main.js`.
+
 * There are now installers (.deb and .rpm) for 64-bit ARM (arm64), for the same
   systems as the ones for 64-bit Intel/AMD. (#532)
 

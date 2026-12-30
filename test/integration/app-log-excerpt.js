@@ -10,7 +10,7 @@ var sinon = require('sinon');
 var WebSocket = require('faye-websocket');
 var testServer = require('../support/server');
 var testConfig = require('../support/config');
-var userDb = require('../../lib/core/user-db');
+var userDb = require('../../dist/core/user-db');
 var sockjsClient = require('../support/sockjs-client');
 
 // Owned by root, and not empty.

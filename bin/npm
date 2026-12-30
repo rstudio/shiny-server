@@ -1,5 +1,7 @@
 #!/bin/sh
 
-dir=`dirname "$0"`
+dir=`cd "\`dirname "$0"\`" && pwd`
+# So that scripts in package.json find this Node.js and npm.
+PATH="$dir:$PATH"
+export PATH
 exec "$dir/../ext/node/bin/node" "$dir/../ext/node/lib/node_modules/npm/bin/npm-cli.js" "$@"
-

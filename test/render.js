@@ -16,8 +16,8 @@ var sinon = require('sinon');
 var _ = require('underscore');
 var Q = require('q');
 var should = require('should'); //need static function
-var paths = require('../lib/core/paths');
-var render = rewire('../lib/core/render');
+var paths = require('../dist/core/paths');
+var render = rewire('../dist/core/render');
 
 var PATH = '/some/path/';
 

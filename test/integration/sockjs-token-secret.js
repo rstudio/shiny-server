@@ -22,7 +22,7 @@ var WebSocket = require('faye-websocket');
 var testServer = require('../support/server');
 var testConfig = require('../support/config');
 var sockjsClient = require('../support/sockjs-client');
-var errorcode = require('../../lib/proxy/errorcode');
+var errorcode = require('../../dist/proxy/errorcode');
 
 var SECRET = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
 var OTHER_SECRET = '2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae';

@@ -1,6 +1,6 @@
 var assert = require('assert');
 var util = require('util');
-var config_lexer = require('../lib/config/lexer');
+var config_lexer = require('../dist/config/lexer');
 var TT = config_lexer.TT;
 
 var lex = new config_lexer.Lexer("");

@@ -8,7 +8,7 @@ cd "$(dirname $0)"
 ./make-package.sh "$@"
 
 if [[ $(git diff --stat) != '' ]]; then
-  echo "Repo is dirty, possibly tsc output was not checked in?" >&2
+  echo "Repo is dirty: the build changed a committed file." >&2
 	git status >&2
 	exit 1
 fi

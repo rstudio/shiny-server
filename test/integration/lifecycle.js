@@ -50,7 +50,7 @@ describe('server lifecycle', function() {
     .then(function(s) {
       server = s;
       // Point a fresh startup at a path that isn't there.
-      var server_init = require('../../lib/server-init');
+      var server_init = require('../../dist/server-init');
       return server_init.createServer_p('/nonexistent/shiny-server.conf')
       .then(
         function() { throw new Error('should have rejected'); },

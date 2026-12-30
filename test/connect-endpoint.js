@@ -20,7 +20,7 @@ var assert = require('assert');
 var Q = require('q');
 var rewire = require('rewire');
 
-var Scheduler = rewire('../lib/scheduler/scheduler.js');
+var Scheduler = rewire('../dist/scheduler/scheduler.js');
 var connectEndpoint_p = Scheduler.__get__('connectEndpoint_p');
 
 /**

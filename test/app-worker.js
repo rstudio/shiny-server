@@ -8,14 +8,14 @@ const rewire = require("rewire");
 const bash = require("bash");
 const sinon = require("sinon");
 
-const app_worker = rewire("../lib/worker/app-worker");
-const { AppSpec } = require("../lib/worker/app-spec");
-const map = require('../lib/core/map');
-const paths = require("../lib/core/paths");
-const { Transport } = require("../lib/transport/tcp");
+const app_worker = rewire("../dist/worker/app-worker");
+const { AppSpec } = require("../dist/worker/app-spec");
+const map = require('../dist/core/map');
+const paths = require("../dist/core/paths");
+const { Transport } = require("../dist/transport/tcp");
 const { Stream } = require("stream");
 const EventEmitter = require("events");
-const permissions = require("../lib/core/permissions");
+const permissions = require("../dist/core/permissions");
 
 if (!global["SHINY_SERVER_VERSION"]) {
   global["SHINY_SERVER_VERSION"] = "0.0.0.0";
@@ -84,7 +84,7 @@ async function rmIfExists(path, isDir) {
 // Makes the bookmark folders with `chown` instead of fs.chownSync, and the real
 // filesystem otherwise. Returns a function that undoes it.
 function stubBookmarkChown(chown) {
-  const rootPath = rewire("../lib/core/root-path");
+  const rootPath = rewire("../dist/core/root-path");
   rootPath.__set__("fs",
     Object.assign({}, rootPath.__get__("fs"), { chownSync: chown }));
   return app_worker.__set__("root_path_1", rootPath);
@@ -602,7 +602,7 @@ describe("wrapWithUserSwitch", () => {
 
 describe("app-worker log file created as the user", () => {
   // The real script, run as whoever runs the tests (so no root needed).
-  const createLogFileAsUser = rewire("../lib/worker/app-worker")
+  const createLogFileAsUser = rewire("../dist/worker/app-worker")
     .__get__("createLogFileAsUser");
   const me = os.userInfo();
   const pw = { uid: me.uid, gid: me.gid, home: me.homedir };
@@ -648,7 +648,7 @@ describe("app-worker log file created as the user", () => {
   });
 
   it("rejects, rather than crashing the server, when it can't be started", async () => {
-    const mod = rewire("../lib/worker/app-worker");
+    const mod = rewire("../dist/worker/app-worker");
     const script = path.join(dir, "not-executable.sh");
     await fs.writeFile(script, "", { mode: 0o644 });
     mod.__set__("paths", { projectFile: () => script });
@@ -673,7 +673,7 @@ describe("app-worker log file created as the user", () => {
 describe("app-worker log file created as the server's user", () => {
   // As root, in a folder the app's account can write to, see
   // test/app-log-root.js.
-  const createLogFile = rewire("../lib/worker/app-worker")
+  const createLogFile = rewire("../dist/worker/app-worker")
     .__get__("createLogFile");
   const me = os.userInfo();
   const pw = { uid: me.uid, gid: me.gid, home: me.homedir };

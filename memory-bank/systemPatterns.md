@@ -1,6 +1,6 @@
 ---
 title: System Patterns and Code Conventions
-description: The recurring code idioms in this codebase — the IIFE prototype block, the three coexisting inheritance styles, the global `logger`, the `_p` promise convention and Q usage, the null-prototype `map` object, the license header, and the rules for TypeScript files whose compiled output is committed. Read before writing or reviewing code in `lib/`.
+description: The recurring code idioms in this codebase — the IIFE prototype block, the three coexisting inheritance styles, the global `logger`, the `_p` promise convention and Q usage, the null-prototype `map` object, the license header, and how TypeScript in `lib/` is compiled to `dist/`. Read before writing or reviewing code in `lib/`.
 ---
 
 # System Patterns and Code Conventions
@@ -158,30 +158,21 @@ says `app-worker.js` — the convention is copy-paste, and nobody has been stric
 about it. The copyright year is left at `2009-13`; don't "helpfully" update it,
 since the year range is a legal statement, not a modification timestamp.
 
-## TypeScript: compiled output is committed
+## TypeScript: `lib/` is compiled to `dist/`
 
-This is the trap most likely to bite you.
+`npm run build` compiles `lib/` to `dist/` with the same folders below it.
+`dist/` is what runs, what the tests load, and what the package installs. It is
+not committed. Files in `lib/` that are still `.js` go through the compiler too.
 
-`.ts` files live *alongside* their compiled `.js` in `lib/`, and **both are
-tracked in git**:
+- **After editing `lib/`, run `npm run build`** before `bin/shiny-server` or a
+  bare `npx mocha`. `npm test`, `npm start` and `npm run dev` do it for you.
+- **The output is strict mode** (`"use strict"`), for `.js` files as well: an
+  undeclared variable throws, and `this` is `undefined` in a plain function call.
+- Paths from `__dirname` start in `dist/`. Use `paths.projectFile()`.
+- The ready-built C++ stays in `lib/native`, and is loaded from there.
 
-| Source | Committed output |
-| --- | --- |
-| `lib/worker/app-worker.ts` | `lib/worker/app-worker.js` |
-| `lib/worker/app-spec.ts` | `lib/worker/app-spec.js` |
-| `lib/core/python.ts` | `lib/core/python.js` |
-
-Plus hand-written declaration files for JS modules that TS needs to see:
-`lib/core/fsutil.d.ts`, `lib/transport/tcp.d.ts`, `lib/globals.d.ts`.
-
-There is no build step at runtime — `lib/main.js` requires the `.js`. So:
-
-> **After editing any `.ts` file, run `npm run build` and commit the regenerated
-> `.js` alongside it.** An edit to a `.ts` file alone changes nothing at
-> runtime, and the two files silently diverge.
-
-The compiler config (`tsconfig.json`) is `strict: true` with `module:
-commonjs` — output lands next to the source because no `outDir` is set.
+`lib/globals.d.ts`, `lib/core/fsutil.d.ts` and `lib/transport/tcp.d.ts` are
+written by hand.
 
 ### The TS/JS interop style
 
@@ -205,6 +196,6 @@ Likewise, promises are mixed by design: **native `async`/`await` inside**, but
   config in the repo. Formatting is by hand and by imitation. The TypeScript
   files happen to be Prettier-shaped (double quotes, trailing commas); the JS
   files are not (single quotes, 2-space indent, no trailing commas).
-- **No `use strict` pragma** in the legacy JS files.
+- **No `use strict` pragma** in the legacy JS files; the compiler adds it.
 - **`var`, not `let`/`const`**, in legacy JS. The newer files use `const`. Match
   the file.

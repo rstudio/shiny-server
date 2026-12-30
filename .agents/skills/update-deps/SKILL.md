@@ -102,11 +102,9 @@ packages crossed a major; the PR and NEWS call those out.
 ## 4. Build and test
 
 ```bash
-npm run build   # tsc; a TypeScript bump may change the committed lib/*.js
-npm test
+npm test        # runs `npm run build` (tsc) first
 ```
 
-- If `npm run build` changes any `lib/*.js`, review and commit the result.
 - **If tests fail after a major update, find out whether the server or the
   test harness changed behavior** before touching anything. Capture what is
   actually sent or received rather than guessing from the changelog. For
@@ -156,7 +154,7 @@ All of these must hold:
 - `tools/preflight.sh` passes (license check, then upstream check).
 - A clean `npm ci` works, `npm ls --all` reports no problems, and there is no
   `npm-shrinkwrap.json`.
-- `npm test` passes and `npm run build` leaves no diff.
+- `npm test` passes.
 
 **[human] A license not on the allowlist** fails preflight. Don't change
 `tools/check-licenses.js` on your own: each `OVERRIDE_LICENSES` entry is the
@@ -200,8 +198,8 @@ history in NEWS and git.
 
 - If tests needed fixing, commit the test change first, on its own. It should
   pass both before and after the dependency changes.
-- Then one commit with `package.json`, `package-lock.json`, any regenerated
-  `lib/*.js`, `OVERRIDES.md`, NEWS and the memory bank. Subject like
+- Then one commit with `package.json`, `package-lock.json`,
+  `OVERRIDES.md`, NEWS and the memory bank. Subject like
   `Upgrade npm dependencies and clear all advisories`. The body lists the
   majors that moved, the advisories cleared by severity (runtime vs dev), and
   the overrides added and removed. End with the Co-Authored-By trailer.

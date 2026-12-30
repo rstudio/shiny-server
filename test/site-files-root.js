@@ -25,13 +25,13 @@ const fs = require('fs');
 const path = require('path');
 const rewire = require('rewire');
 const sinon = require('sinon');
-const { AppConfig } = require('../lib/config/app-config');
-const { AppSpec } = require('../lib/worker/app-spec');
-const python = require('../lib/core/python');
-const readAsUser = require('../lib/core/read-as-user');
-const DirectoryRouter = require('../lib/router/directory-router');
-const serverInit = require('../lib/server-init');
-const userDb = require('../lib/core/user-db');
+const { AppConfig } = require('../dist/config/app-config');
+const { AppSpec } = require('../dist/worker/app-spec');
+const python = require('../dist/core/python');
+const readAsUser = require('../dist/core/read-as-user');
+const DirectoryRouter = require('../dist/router/directory-router');
+const serverInit = require('../dist/server-init');
+const userDb = require('../dist/core/user-db');
 const support = require('./support/read-as-user');
 
 // Replaces the command that lists a user's groups, to count or change its
@@ -375,7 +375,7 @@ describe('files served by a server running as root (Linux, as root)', function()
     }
     fs.symlinkSync(path.join(dir, 'public'), path.join(apps, 'linked'));
 
-    const UserDirsRouter = rewire('../lib/router/user-dirs-router');
+    const UserDirsRouter = rewire('../dist/router/user-dirs-router');
     UserDirsRouter.__set__('userDb', Object.assign({}, userDb, {
       lookupUser_p: async () => Object.assign({}, nobody, {home: home})
     }));
@@ -467,7 +467,7 @@ describe('files served by a server running as root (Linux, as root)', function()
   describe('the python setting', function() {
     // The error an app with this `python` setting shows to visitors.
     async function errorFor_p(pythonPath) {
-      const appWorker = rewire('../lib/worker/app-worker');
+      const appWorker = rewire('../dist/worker/app-worker');
       const spec = new AppSpec(app, 'daemon', '/', dir,
         {mode: 'shiny-python', appDefaults: {python: pythonPath}});
       const endpoint = {getAppWorkerPort: () => '1', getSharedSecret: () => ''};

@@ -35,7 +35,8 @@ called from it. The order matters and is non-obvious:
    nothing.
 4. `./external/node/install-node.sh` — downloads and unpacks the runtime into
    `ext/node/`.
-5. `./bin/npm install` (all deps, including dev) → `./bin/npm run build` (tsc)
+5. `./bin/npm install` (all deps, including dev) → `./bin/npm run build`
+   (`tsc`, `lib/` → `dist/`)
    → `./bin/npm install --only=production` to strip dev deps back out before
    the package is assembled.
 6. `cpack -G DEB|RPM` — *this* is what actually copies the tree into the
@@ -55,7 +56,7 @@ the .deb in a container without a compiler, installs it, and gets a page from it
 ### The launcher
 
 `bin/shiny-server` is a committed shell script that starts the vendored node with
-`lib/main.js`; see "The launcher" in `nativePrivileges.md`. It resolves its own
+`dist/main.js`; see "The launcher" in `nativePrivileges.md`. It resolves its own
 real path, so the `/usr/bin/shiny-server` symlink created by postinst works.
 `ext/node/bin/shiny-server` is a **copy of the node binary under a different
 name** (`external/node/install-node.sh:106`), so that the command line in `ps`
@@ -330,8 +331,8 @@ produce a package (no `dpkg`/`rpm`, and the generator autodetect at
 is a *development* platform only; releases are Linux-only.
 
 **FreeBSD**: runs from source, like macOS. Install `bash`, `git`, `node24` and
-`npm-node24`, run `external/node/install-node.sh` and `bin/npm ci`, and start
-`bin/shiny-server`. There is no package, service file or pandoc.
+`npm-node24`, run `external/node/install-node.sh` and `bin/npm ci`, then
+`bin/npm run build`, and start `bin/shiny-server`. There is no package, service file or pandoc.
 
 ## Docker
 
@@ -353,8 +354,8 @@ is a *development* platform only; releases are Linux-only.
   `install-node.sh` first produces a package that is missing `node_modules`
   and `ext/node`, and it will not error — CPack
   installs whatever directories happen to exist.
-- **Checked-in `tsc` output**: edit a `.ts` file, run `npm run build`, and
-  commit *both*. CI enforces this.
+- **`dist/` is not committed.** A fresh clone has none, so run `npm run build`
+  before `bin/shiny-server`. `npm start`, `npm run dev` and `npm test` build it.
 - The **install prefix is only half-parameterized** — the systemd unit hardcodes
   `/opt/shiny-server`.
 - `external/pandoc` runs at *configure* time, so a network outage or a GitHub

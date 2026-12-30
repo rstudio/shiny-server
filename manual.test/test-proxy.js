@@ -1,7 +1,7 @@
-var proxy_http = require('../lib/proxy/http');
-var proxy_sockjs = require('../lib/proxy/sockjs');
-var router = require('../lib/router/router')
-var WorkerRegistry = require('../lib/worker/worker-registry');
+var proxy_http = require('../dist/proxy/http');
+var proxy_sockjs = require('../dist/proxy/sockjs');
+var router = require('../dist/router/router')
+var WorkerRegistry = require('../dist/worker/worker-registry');
 
 var rout = new router.AutouserRouter();
 var workers = new WorkerRegistry();

@@ -332,8 +332,6 @@ values and the env object is built from scratch anyway (nothing to clear).
 Neither appears to break venv support in practice — `exec` and `path_prepend` do
 the real work — but verify before relying on `VIRTUAL_ENV` being set.
 
-`python.js` is the committed `tsc` output; edit the `.ts` and run `npm run build`.
-
 ## `lib/events/simple-event-bus.js`
 
 `SimpleEventBus` (`:17-21`) is an `events.EventEmitter` subclass with an

@@ -27,9 +27,9 @@ describe('user logs, development fallback', function() {
   let userLog, user, dir, logFile;
 
   before(async function() {
-    const posix = Object.assign({}, require('../lib/core/posix'));
+    const posix = Object.assign({}, require('../dist/core/posix'));
     delete posix.createFileAsUser;
-    userLog = rewire('../lib/core/user-log');
+    userLog = rewire('../dist/core/user-log');
     userLog.__set__('posix', posix);
     user = await support.ownerOnlyReadAsUser().lookupFileUser(support.testUserName());
     dir = support.makeFixture(function(d) { support.giveToTestUser(d); });
@@ -66,7 +66,7 @@ describe('Scheduler log deletion', function() {
   let Scheduler, warn;
 
   beforeEach(function() {
-    Scheduler = rewire('../lib/scheduler/scheduler.js');
+    Scheduler = rewire('../dist/scheduler/scheduler.js');
     warn = sinon.spy(logger, 'warn');
   });
 

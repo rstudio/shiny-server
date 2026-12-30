@@ -11,7 +11,7 @@
  *
  */
 const assert = require("assert");
-const iputil = require("../lib/core/iputil");
+const iputil = require("../dist/core/iputil");
 
 describe("iputil", () => {  
 

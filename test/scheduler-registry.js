@@ -12,12 +12,12 @@
  */
 
 var _ = require('underscore');
-var SimpleEventBus = require('../lib/events/simple-event-bus');
+var SimpleEventBus = require('../dist/events/simple-event-bus');
 var rewire = require("rewire");
 var sinon = require('sinon');
 
 // Rewire the module in test so we can stub its modules.
-var SchedulerRegistry = rewire('../lib/scheduler/scheduler-registry');
+var SchedulerRegistry = rewire('../dist/scheduler/scheduler-registry');
 
 // Stub up a SimpleScheduler
 var SimpleScheduler =  function (eventBus, appSpec, timeout) {

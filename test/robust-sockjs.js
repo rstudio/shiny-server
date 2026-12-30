@@ -11,8 +11,8 @@
  *
  */
 
-var RobustSockJS = require('../lib/proxy/robust-sockjs');
-var errorcode = require('../lib/proxy/errorcode');
+var RobustSockJS = require('../dist/proxy/robust-sockjs');
+var errorcode = require('../dist/proxy/errorcode');
 var sinon = require('sinon');
 var should = require('should');
 var _ = require('underscore');

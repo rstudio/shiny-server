@@ -24,10 +24,10 @@ const fs = require('fs');
 const path = require('path');
 const rewire = require('rewire');
 const sinon = require('sinon');
-const { AppSpec } = require('../lib/worker/app-spec');
-const { Transport } = require('../lib/transport/tcp');
-const readAsUser = require('../lib/core/read-as-user');
-const userLog = require('../lib/core/user-log');
+const { AppSpec } = require('../dist/worker/app-spec');
+const { Transport } = require('../dist/transport/tcp');
+const readAsUser = require('../dist/core/read-as-user');
+const userLog = require('../dist/core/user-log');
 const support = require('./support/read-as-user');
 
 const SECONDARY_GID = 4242;  // A group neither account is in.
@@ -151,9 +151,9 @@ describe('user logs (Linux, as root)', function() {
       fs.mkdirSync(logDir);
       fs.chownSync(logDir, owner.uid, owner.gid);
       const script = `
-        require('./lib/core/log');
-        require('./lib/core/read-as-user').lookupFileUser('nobody')
-          .then(user => require('./lib/core/user-log')
+        require('./dist/core/log');
+        require('./dist/core/read-as-user').lookupFileUser('nobody')
+          .then(user => require('./dist/core/user-log')
             .createUserLog(user, ${runAs.uid}, ${JSON.stringify(logFile)}, 0o640))
           .catch(err => { console.error(err); process.exit(1); });`;
       child_process.execFileSync('setpriv', [
@@ -218,7 +218,7 @@ describe('user logs (Linux, as root)', function() {
     let appWorker, fakeR, logError;
 
     beforeEach(function() {
-      appWorker = rewire('../lib/worker/app-worker');
+      appWorker = rewire('../dist/worker/app-worker');
       // Stands in for R: says who it is and whether it can touch the logs.
       fakeR = path.join(home, 'fake-r.sh');
       fs.writeFileSync(fakeR, '#!/bin/bash\n' +
@@ -257,7 +257,7 @@ describe('user logs (Linux, as root)', function() {
         return fs.existsSync(logFile) && fs.statSync(logFile).size > 0;
       }, 2000, 'the log');
       assertOwnedBy(logFile, owner);
-      const tail = await require('../lib/core/fsutil').safeTail_p(logFile, 8192, 'nobody');
+      const tail = await require('../dist/core/fsutil').safeTail_p(logFile, 8192, 'nobody');
       assert.match(tail, /app runs as daemon/);
       assert.doesNotMatch(tail, /app (read|deleted) the log/);
     });

@@ -1,8 +1,8 @@
 var util = require('util');
-require('../lib/core/log')
+require('../dist/core/log')
 var fs = require('fs');
-var { AppSpec } = require('../lib/worker/app-spec');
-var WorkerRegistry = require('../lib/worker/worker-registry');
+var { AppSpec } = require('../dist/worker/app-spec');
+var WorkerRegistry = require('../dist/worker/worker-registry');
 
 SHINY_SERVER_VERSION = "0.3.4";
 

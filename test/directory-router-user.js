@@ -130,7 +130,7 @@ describe('DirectoryRouter in a user\'s directory', function() {
       return failure(listFailures, p) || ownerOnly.listDirectoryAsUser(user, p);
     };
 
-    var DirectoryRouter = rewire('../lib/router/directory-router');
+    var DirectoryRouter = rewire('../dist/router/directory-router');
     DirectoryRouter.__set__('readAsUser', tracking);
     var username = support.testUserName();
     var router = new DirectoryRouter(dir, username, true, '/u', null, {},
@@ -358,7 +358,7 @@ describe('DirectoryRouter without a user to read files as', function() {
     dir = support.makeFixture(function(d) {
       fs.symlinkSync(support.ROOT_OWNED_FILE, path.join(d, 'link-to-root-file'));
     });
-    var DirectoryRouter = require('../lib/router/directory-router');
+    var DirectoryRouter = require('../dist/router/directory-router');
     var router = new DirectoryRouter(dir, 'shiny', true, '/s', null, {});
     return support.startRouterServer_p(router).then(function(s) {
       server = s;

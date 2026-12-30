@@ -19,7 +19,7 @@ const child_process = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const { promisify } = require('util');
-const rootPath = require('../lib/core/root-path');
+const rootPath = require('../dist/core/root-path');
 const support = require('./support/read-as-user');
 
 const execFile = promisify(child_process.execFile);
@@ -97,7 +97,7 @@ describe('root-path', function() {
       require(process.argv[1]).openForAppend(process.argv[2]).then(
         fd => fs.writeSync(fd, 'logged\\n'),
         err => { console.error(err); process.exit(1); });`;
-    const module = require.resolve('../lib/core/root-path');
+    const module = require.resolve('../dist/core/root-path');
 
     it('writes to /dev/stdout when that is a pipe', async function() {
       const result = await execFile('bash',

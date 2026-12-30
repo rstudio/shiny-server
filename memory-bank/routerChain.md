@@ -359,8 +359,7 @@ keys to `appDefaults`, `scheduler`, `frame_options` — a local config explicitl
 
 ## `AppSpec` and why `getKey()` matters
 
-`lib/worker/app-spec.ts` (compiled to `lib/worker/app-spec.js` — run `npm run build`
-after editing the `.ts`):
+`lib/worker/app-spec.ts` (run `npm run build` after editing it):
 
 - `appDir` — absolute filesystem path to the app.
 - `runAs` — `string | string[] | undefined`. It's an array between the leaf router

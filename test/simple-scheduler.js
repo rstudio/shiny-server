@@ -11,16 +11,16 @@
  *
  */
 
-var AppSpec = require('../lib/worker/app-spec');
+var AppSpec = require('../dist/worker/app-spec');
 var Q = require('q');
-var map = require('../lib/core/map');
+var map = require('../dist/core/map');
 var _ = require('underscore');
-var SimpleEventBus = require('../lib/events/simple-event-bus');
+var SimpleEventBus = require('../dist/events/simple-event-bus');
 var rewire = require("rewire");
 var should = require('should');
 var sinon = require('sinon');
-var SimpleScheduler = require('../lib/scheduler/simple-scheduler');
-var WorkerEntry = require('../lib/scheduler/worker-entry');
+var SimpleScheduler = require('../dist/scheduler/simple-scheduler');
+var WorkerEntry = require('../dist/scheduler/worker-entry');
 
 // Setup a simple scheduler with a max of 4 requests.
 var MAX_REQUESTS = 4;

@@ -14,12 +14,12 @@
 // Boots a real Shiny Server in-process on an ephemeral port and hands back
 // something you can make HTTP requests against.
 
-require('../../lib/core/log');
-require('../../lib/core/qutil');
+require('../../dist/core/log');
+require('../../dist/core/qutil');
 
 var http = require('http');
 
-var server_init = require('../../lib/server-init');
+var server_init = require('../../dist/server-init');
 var config = require('./config');
 var fakeWorker = require('./fake-worker');
 

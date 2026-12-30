@@ -133,7 +133,7 @@ running an old and a new server against the same pidfile is unsupported.
 
 ## The launcher — `bin/shiny-server`
 
-A shell script that runs `<root>/ext/node/bin/shiny-server <root>/lib/main.js`
+A shell script that runs `<root>/ext/node/bin/shiny-server <root>/dist/main.js`
 with the arguments it got. It isn't setuid; nothing in `packaging/` sets such a
 bit, and the systemd unit runs as root by omission (no `User=`).
 

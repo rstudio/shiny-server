@@ -20,5 +20,6 @@ COPY src ./src
 RUN npm ci
 
 COPY . .
+RUN npm run build
 
 CMD ["npx", "mocha", "test/read-as-user-root.js", "test/user-log-root.js", "test/app-log-root.js", "test/root-path-root.js", "test/root-path.js", "test/site-files-root.js", "test/native.js"]

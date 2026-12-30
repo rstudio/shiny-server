@@ -20,7 +20,7 @@ var sinon = require('sinon');
 // Each test that touches module state gets a fresh copy, so the caches and
 // the stubbed child_process/platform never leak between tests.
 function freshUserDb() {
-  return rewire('../lib/core/user-db');
+  return rewire('../dist/core/user-db');
 }
 
 // Stubs child_process in a rewired module. `handler` is

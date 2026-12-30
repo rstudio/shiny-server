@@ -11,9 +11,9 @@
  *
  */
 
-var AppConfig = require('../lib/config/app-config').AppConfig;
-var SimpleEventBus = require('../lib/events/simple-event-bus');
-var LocalConfigRouter = require('../lib/router/local-config-router');
+var AppConfig = require('../dist/config/app-config').AppConfig;
+var SimpleEventBus = require('../dist/events/simple-event-bus');
+var LocalConfigRouter = require('../dist/router/local-config-router');
 var fs = require('fs');
 var os = require('os');
 var path = require('path');
@@ -223,7 +223,7 @@ describe('AppConfig', function(){
       fs.writeFileSync(path.join(dir, '.shiny_app.conf'), conf);
       support.giveToTestUser(dir);
       // Reading as another user needs root, so use the fallback that doesn't.
-      var module = rewire('../lib/config/app-config');
+      var module = rewire('../dist/config/app-config');
       module.__set__('readAsUser', support.ownerOnlyReadAsUser());
       var appConfig = new module.AppConfig(new SimpleEventBus());
       var spec = {
