@@ -1,5 +1,5 @@
 /*
- * simple-event-bus.js
+ * connect-util.ts
  *
  * Copyright (C) 2009-13 by RStudio, Inc.
  *
@@ -10,16 +10,16 @@
  * AGPL (http://www.gnu.org/licenses/agpl-3.0.txt) for more details.
  *
  */
+import url_util = require('./url-util');
+import type { Request, Response } from '../types';
 
-var events = require('events');
-var map = require('../core/map');
-
-var SimpleEventBus = function(){
-  events.EventEmitter.call(this);
+export function filterByRegex(pathRegex: RegExp, app: any) {
+  return function(req: Request, res: Response, next: () => void) {
+    var parsedUrl = url_util.parseRequestUrl(req.url);
+    if (pathRegex.test(parsedUrl.path!)) {
+      app(req, res, next);
+    } else {
+      next();
+    }
+  };
 }
-SimpleEventBus.prototype.__proto__ = events.EventEmitter.prototype;
-module.exports = SimpleEventBus;
-
-(function(){
-
-}).call(SimpleEventBus.prototype);

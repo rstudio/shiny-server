@@ -1,5 +1,5 @@
 /*
- * unix-socket.js
+ * unix-socket.ts
  *
  * Copyright (C) 2009-13 by RStudio, Inc.
  *
@@ -11,25 +11,24 @@
  *
  */
 
-var crypto = require('crypto');
-var fs = require('fs');
-var net = require('net');
-var path = require('path');
-var util = require('util');
-var websocket = require('faye-websocket');
-var Q = require('q');
-var _ = require('underscore');
-var fsutil = require('../core/fsutil');
-var BaseEndpoint = require('./shared').BaseEndpoint;
+import crypto = require('crypto');
+import fs = require('fs');
+import net = require('net');
+import path = require('path');
+import websocket = require('faye-websocket');
+import Q = require('q');
+import _ = require('underscore');
+import fsutil = require('../core/fsutil');
+import { BaseEndpoint } from './shared';
 
-exports.Transport = Transport;
-function Transport() {
-  this.$socketDir = null;
-}
+export class Transport {
+  $socketDir: string | null;
 
-(function() {
+  constructor() {
+    this.$socketDir = null;
+  }
 
-  this.setSocketDir = function(socketDir) {
+  setSocketDir(socketDir?: string) {
     if (!socketDir) {
       socketDir = '/var/shiny-server/sockets'
     }
@@ -43,35 +42,35 @@ function Transport() {
       // effect. Do a chmodSync to ensure the perms get set correctly.
       fs.chmodSync(socketDir, 0o733);
     }
-  };
+  }
 
   /**
    * Return a random filename to go in $socketDir.
    */
-  this.alloc_p = function() {
+  alloc_p(): Q.Promise<BaseEndpoint> {
     var self = this;
 
-    return Q.nfcall(crypto.randomBytes, 16)
+    return Q.nfcall<Buffer>(crypto.randomBytes, 16)
     .then(function(buf) {
-      return new Endpoint(self.$socketDir, buf.toString('hex'));
+      return new Endpoint(self.$socketDir!, buf.toString('hex'));
     }); 
-  };
-
-}).call(Transport.prototype);
-
-
-function Endpoint(socketDir, name) {
-  BaseEndpoint.call(this);
-  this.$socketPath = path.join(socketDir, name + '.sock');
-  this.$sockName = name.substring(0, 12);
+  }
 }
-util.inherits(Endpoint, BaseEndpoint);
 
-(function() {
+
+class Endpoint extends BaseEndpoint {
+  $socketPath: string;
+  $sockName: string;
+
+  constructor(socketDir: string, name: string) {
+    super();
+    this.$socketPath = path.join(socketDir, name + '.sock');
+    this.$sockName = name.substring(0, 12);
+  }
 
   // Return true if there is an active listener on the port
-  this.connect_p = function() {
-    var deferred = Q.defer();
+  connect_p() {
+    var deferred = Q.defer<boolean>();
     var client = net.connect({
       path: this.$socketPath
     });
@@ -84,19 +83,19 @@ util.inherits(Endpoint, BaseEndpoint);
       client.destroy();
     });
     return deferred.promise;
-  };
+  }
 
   // Get the object that can be used as the "target" option for an http-proxy
-  this.getHttpProxyTarget = function() {
+  getHttpProxyTarget() {
     return {
       host: '127.0.0.1',
       socketPath: this.$socketPath
     };
-  };
+  }
 
   // Return a new websocket.Client instance that's pointed at the target
-  this.createWebSocketClient = function(path, headers) {
-    return new websocket.Client('ws://127.0.0.1:' + this.$port + path, undefined,
+  createWebSocketClient(path: string, headers: any) {
+    return new websocket.Client('ws://127.0.0.1:' + (this as any).$port + path, undefined,
       {
         socketPath: this.$socketPath,
         headers: _.extend(
@@ -104,26 +103,25 @@ util.inherits(Endpoint, BaseEndpoint);
           headers || {}
         )
       });
-  };
+  }
 
-  this.getAppWorkerPort = function() {
+  getAppWorkerPort() {
     return this.$socketPath;
-  };
+  }
 
-  this.getLogFileSuffix = function() {
+  getLogFileSuffix() {
     return this.$sockName;
-  };
+  }
 
-  this.toString = function() {
+  override toString() {
     return "socket " + this.$sockName;
-  };
+  }
 
   // differs from toString by capitalization ;)
-  this.ToString = function() {
+  ToString() {
     return "Socket " + this.$sockName;
-  };
+  }
 
-  this.free = function() {
-  };
-
-}).call(Endpoint.prototype);
+  free() {
+  }
+}

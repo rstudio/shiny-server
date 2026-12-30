@@ -1,5 +1,5 @@
 /*
- * pidfile.js
+ * pidfile.ts
  *
  * Copyright (C) 2009-13 by RStudio, Inc.
  *
@@ -13,7 +13,7 @@
 
 // Acquiring and releasing the pidfile named by --pidfile.
 //
-// This used to be fsutil.createPidFile plus an unlink in a lib/main.js exit
+// This used to be fsutil.createPidFile plus an unlink in a lib/main.ts exit
 // handler. It lives on its own because it is the one piece of startup that can
 // destroy data, and because welded to optimist.argv and process.on('exit') it
 // was untestable.
@@ -38,9 +38,9 @@
 // one, so the supported upgrade path never overlaps them; manually running
 // old and new servers against the same pidfile is unsupported.
 
-var child_process = require('child_process');
-var fs = require('fs');
-var path = require('path');
+import child_process = require('child_process');
+import fs = require('fs');
+import path = require('path');
 
 // A pidfile holds one decimal process ID and nothing else. We only ever read a
 // prefix, since the whole point is to recognise a file that is *not* a pidfile
@@ -62,12 +62,12 @@ var LOCK_ATTEMPTS = 5;
 // Ownership records: absolute path -> {fd, dev, ino}. Matching file contents
 // alone are no longer proof of ownership; release() requires a successful
 // acquisition by this module.
-var owned = new Map();
+var owned = new Map<string, {fd: number, dev: number, ino: number}>();
 
 /** Another process holds the lock. */
-exports.LOCKED = 'locked';
+export const LOCKED = 'locked';
 /** The path exists but holds something other than a process ID. */
-exports.NOT_A_PIDFILE = 'not-a-pidfile';
+export const NOT_A_PIDFILE = 'not-a-pidfile';
 
 function lockHelperPaths() {
   if (process.platform === 'linux')
@@ -99,7 +99,7 @@ function resolveLockHelper() {
  * descriptor as fd 3 to a short-lived helper. Returns false on contention;
  * throws on any infrastructure failure.
  */
-function acquireLock(fd, filePath) {
+function acquireLock(fd: number, filePath: string) {
   var helper = resolveLockHelper();
   var result = child_process.spawnSync(helper.command, helper.args, {
     // The helper locks its fd 3, which shares our open file description.
@@ -109,7 +109,7 @@ function acquireLock(fd, filePath) {
   });
 
   if (result.error) {
-    var reason = result.error.code === 'ETIMEDOUT' ?
+    var reason = (result.error as NodeJS.ErrnoException).code === 'ETIMEDOUT' ?
       'did not finish within ' + LOCK_HELPER_TIMEOUT_MS + 'ms' :
       'could not be started (' + result.error.message + ')';
     throw new Error('Cannot lock pidfile ' + filePath + ': ' +
@@ -136,7 +136,7 @@ function acquireLock(fd, filePath) {
  * the file, we lock one that no longer has a name, and another server could
  * lock a new one. So check, and start again.
  */
-function openLocked(filePath) {
+function openLocked(filePath: string) {
   for (var i = 0; i < LOCK_ATTEMPTS; i++) {
     var fd = fs.openSync(filePath, 'a+', 0o600);
     var keep = false;
@@ -168,14 +168,13 @@ function openLocked(filePath) {
  * @returns {object} `{ok: true}`, or `{ok: false, reason, message}` where
  *   reason is LOCKED or NOT_A_PIDFILE and message is fit to show a user.
  */
-exports.acquire = acquire;
-function acquire(filePath) {
+export function acquire(filePath: string) {
   filePath = path.resolve(filePath);
   var fd = openLocked(filePath);
   if (fd === null) {
     return {
       ok: false,
-      reason: exports.LOCKED,
+      reason: LOCKED,
       message: 'Could not lock pidfile. Is another instance of ' +
                'Shiny Server running?'
     };
@@ -195,7 +194,7 @@ function acquire(filePath) {
       fs.closeSync(fd);
       return {
         ok: false,
-        reason: exports.NOT_A_PIDFILE,
+        reason: NOT_A_PIDFILE,
         message: filePath + ' does not look like a pidfile (expected a ' +
                  'process ID, found ' + size + ' bytes of other content). ' +
                  'Refusing to overwrite it.'
@@ -230,8 +229,7 @@ function acquire(filePath) {
  *
  * @returns {boolean} true if this call removed the file.
  */
-exports.release = release;
-function release(filePath) {
+export function release(filePath: string) {
   filePath = path.resolve(filePath);
   var record = owned.get(filePath);
   if (!record)

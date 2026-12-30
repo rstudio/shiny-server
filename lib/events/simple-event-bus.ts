@@ -1,5 +1,5 @@
 /*
- * paths.js
+ * simple-event-bus.ts
  *
  * Copyright (C) 2009-13 by RStudio, Inc.
  *
@@ -10,12 +10,10 @@
  * AGPL (http://www.gnu.org/licenses/agpl-3.0.txt) for more details.
  *
  */
-var path = require('path');
 
-var projectRoot = path.normalize(path.join(((__dirname)), '../../'));
-exports.projectRoot = projectRoot;
+import events = require('events');
 
-exports.projectFile = projectFile;
-function projectFile(filename) {
-  return path.normalize(path.join(projectRoot, filename));
+class SimpleEventBus extends events.EventEmitter {
 }
+
+export = SimpleEventBus;

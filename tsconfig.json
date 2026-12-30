@@ -14,7 +14,9 @@
     "noImplicitAny": true,
     "noImplicitOverride": true,
     "noImplicitReturns": true,
-    "noImplicitThis": true
+    "noImplicitThis": true,
+    // A field that is only declared stays off the object until it is assigned.
+    "useDefineForClassFields": false
   },
   "include": ["lib/**/*"]
 }

@@ -1,5 +1,5 @@
 /*
- * user-db.js
+ * user-db.ts
  *
  * Copyright (C) 2026 by Posit Software, PBC
  *
@@ -24,12 +24,16 @@
 // resolved from fixed system locations, never from the PATH of whatever
 // (possibly root) process launched us.
 
-var child_process = require('child_process');
-var fs = require('fs');
-var os = require('os');
+import child_process = require('child_process');
+import fs = require('fs');
+import os = require('os');
+import type { User } from '../types';
+
+type Cache<T> = Map<string, {value: T | null, expires: number}>;
+type Inflight<T> = Map<string, Promise<T | null>>;
 
 // Rewireable for tests.
-var platform = process.platform;
+var platform: string = process.platform;
 
 // Answers are kept for a while, because requests need them: otherwise each file
 // of a page would start one or two commands. So a change to an account or its
@@ -57,30 +61,47 @@ var MAX_RUNNING_COMMANDS = 16;
 // a clean "no such record" for a keyed lookup; only that status is translated
 // to null. `emptyMeansNull` covers dscacheutil, which exits 0 with empty
 // stdout for a missing record.
-var COMMANDS = {
+interface Command {
+  command: string;
+  args(name: string): string[];
+  notFoundStatus: number | null;
+  emptyMeansNull?: boolean;
+  parse(stdout: string): any;
+}
+
+interface PlatformCommands {
+  searchPath: string[];
+  user: Command;
+  /** Only where `user` finds an account by ID before it does by name. */
+  userId?: Command;
+  group: Command;
+  groupIds: Command;
+}
+
+var COMMANDS: Record<string, PlatformCommands> = {
   linux: {
     searchPath: ['/usr/bin', '/bin'],
     user: {
       command: 'getent',
-      args: function(name) { return ['--', 'passwd', name]; },
+      args: function(name: string) { return ['--', 'passwd', name]; },
       notFoundStatus: 2,
       parse: parseLinuxPasswd
     },
     userId: {
       command: 'id',
-      args: function(name) { return ['-u', '--', name]; },
+      args: function(name: string) { return ['-u', '--', name]; },
       notFoundStatus: 1,
-      parse: function(stdout) { return parseId(stdout.trim(), 'uid'); }
+      parse: function(stdout: string) { return parseId(stdout.trim(), 'uid'); }
     },
     group: {
       command: 'getent',
-      args: function(name) { return ['--', 'group', name]; },
+      args: function(name: string) { return ['--', 'group', name]; },
       notFoundStatus: 2,
       parse: parseGroupEntry
     },
     groupIds: {
       command: 'id',
-      args: function(name) { return ['-G', '--', name]; },
+      args: function(name: string) { return ['-G', '--', name]; },
       notFoundStatus: 1,
       parse: parseGroupIds
     }
@@ -89,20 +110,20 @@ var COMMANDS = {
     searchPath: ['/usr/bin'],
     user: {
       command: 'id',
-      args: function(name) { return ['-P', '--', name]; },
+      args: function(name: string) { return ['-P', '--', name]; },
       notFoundStatus: 1,
       parse: parseDarwinPasswd
     },
     group: {
       command: 'dscacheutil',
-      args: function(name) { return ['-q', 'group', '-a', 'name', name]; },
+      args: function(name: string) { return ['-q', 'group', '-a', 'name', name]; },
       notFoundStatus: null,
       emptyMeansNull: true,
       parse: parseDscacheutilGroup
     },
     groupIds: {
       command: 'id',
-      args: function(name) { return ['-G', '--', name]; },
+      args: function(name: string) { return ['-G', '--', name]; },
       notFoundStatus: 1,
       parse: parseGroupIds
     }
@@ -116,26 +137,25 @@ COMMANDS.freebsd = {
   user: COMMANDS.darwin.user,
   group: {
     command: 'getent',
-    args: function(name) { return ['group', name]; },
+    args: function(name: string) { return ['group', name]; },
     notFoundStatus: 2,
     parse: parseGroupEntry
   },
   groupIds: COMMANDS.darwin.groupIds
 };
 
-var userCache = new Map();
-var groupIdsCache = new Map();
-var userInflight = new Map();
-var groupIdsInflight = new Map();
+var userCache: Cache<User> = new Map();
+var groupIdsCache: Cache<number[]> = new Map();
+var userInflight: Inflight<User> = new Map();
+var groupIdsInflight: Inflight<number[]> = new Map();
 
 var runningCommands = 0;
-var waitingCommands = [];
+var waitingCommands: (() => void)[] = [];
 
 /**
  * The current effective user, as {name, uid, gid, home}.
  */
-exports.getCurrentUser = getCurrentUser;
-function getCurrentUser() {
+export function getCurrentUser(): User {
   var info = os.userInfo();
   return {
     name: info.username,
@@ -150,15 +170,14 @@ function getCurrentUser() {
  * user. Operational failures (missing utility, unexpected exit status,
  * malformed output) reject.
  */
-exports.lookupUser_p = lookupUser_p;
-function lookupUser_p(name) {
+export function lookupUser_p(name: string): Promise<User | null> {
   // Fast path: the normal non-root development and test path only ever looks
   // up the current effective user, and that needs no external command.
   try {
     var current = getCurrentUser();
     if (name === current.name)
       return Promise.resolve(current);
-  } catch (err) {
+  } catch (err: any) {
     // os.userInfo() failed; fall through to the account command.
   }
 
@@ -173,11 +192,11 @@ function lookupUser_p(name) {
 // case), and that is fine.
 var LOOKS_LIKE_ID = /^\s*[+-]?(\d+|0x[0-9a-f]+)$/i;
 
-function isRequested(name, record) {
+function isRequested(name: string, record: {name: string}) {
   return !LOOKS_LIKE_ID.test(name) || record.name === name;
 }
 
-async function loadUser_p(name) {
+async function loadUser_p(name: string) {
   var config = platformConfig();
   var operation = 'look up user "' + name + '"';
   var key = name;
@@ -199,16 +218,14 @@ async function loadUser_p(name) {
  * this lookup occurs only for configured `members_of` groups at
  * startup/reload.
  */
-exports.lookupGroup = lookupGroup;
-function lookupGroup(name) {
+export function lookupGroup(name: string): {name: string, gid: number} | null {
   var group = runSync(platformConfig().group, name,
     'look up group "' + name + '"');
   return group && isRequested(name, group) ? group : null;
 }
 
 /** Makes the next lookups ask the system again. */
-exports.forget = forget;
-function forget() {
+export function forget() {
   userCache.clear();
   groupIdsCache.clear();
   // So that a lookup that is still going on doesn't answer later ones.
@@ -220,8 +237,7 @@ function forget() {
  * Resolves an array of the numeric group IDs `name` belongs to (primary
  * first), or null if the user no longer exists.
  */
-exports.getGroupIds_p = getGroupIds_p;
-function getGroupIds_p(name) {
+export function getGroupIds_p(name: string): Promise<number[] | null> {
   return cached_p(groupIdsCache, groupIdsInflight, name, function() {
     return run_p(platformConfig().groupIds, name,
       'list groups for user "' + name + '"');
@@ -246,7 +262,7 @@ function commandEnv() {
   return env;
 }
 
-function resolveCommand(config, spec, operation) {
+function resolveCommand(config: PlatformCommands, spec: Command, operation: string) {
   for (var i = 0; i < config.searchPath.length; i++) {
     var candidate = config.searchPath[i] + '/' + spec.command;
     if (fs.existsSync(candidate))
@@ -263,12 +279,12 @@ function resolveCommand(config, spec, operation) {
 // Resolves when another command may run. Call commandDone() after it ends.
 // Rejects if that takes too long, so that a slow directory service can't keep
 // app launches waiting behind any number of other lookups.
-function commandTurn_p(operation) {
+function commandTurn_p(operation: string) {
   if (runningCommands < MAX_RUNNING_COMMANDS) {
     runningCommands++;
     return Promise.resolve();
   }
-  return new Promise(function(resolve, reject) {
+  return new Promise<void>(function(resolve, reject) {
     var timer = setTimeout(function() {
       waitingCommands.splice(waitingCommands.indexOf(start), 1);
       reject(new Error('Cannot ' + operation + ': it did not start within ' +
@@ -291,7 +307,7 @@ function commandDone() {
     runningCommands--;
 }
 
-async function run_p(spec, name, operation) {
+async function run_p(spec: Command, name: string, operation: string) {
   var config = platformConfig();
   var commandPath = resolveCommand(config, spec, operation);
   await commandTurn_p(operation);
@@ -302,8 +318,8 @@ async function run_p(spec, name, operation) {
   }
 }
 
-function execute_p(commandPath, spec, name, operation) {
-  return new Promise(function(resolve, reject) {
+function execute_p(commandPath: string, spec: Command, name: string, operation: string) {
+  return new Promise<any>(function(resolve, reject) {
     child_process.execFile(commandPath, spec.args(name), {
       env: commandEnv(),
       encoding: 'utf8',
@@ -323,7 +339,7 @@ function execute_p(commandPath, spec, name, operation) {
   });
 }
 
-function runSync(spec, name, operation) {
+function runSync(spec: Command, name: string, operation: string) {
   var config = platformConfig();
   var commandPath = resolveCommand(config, spec, operation);
   var stdout;
@@ -335,16 +351,16 @@ function runSync(spec, name, operation) {
       killSignal: 'SIGKILL',
       stdio: ['ignore', 'pipe', 'pipe']
     });
-  } catch (err) {
+  } catch (err: any) {
     if (typeof err.status === 'number' && err.status === spec.notFoundStatus)
       return null;
     throw commandError(operation, commandPath, err,
       err.stderr && err.stderr.toString());
   }
-  var result = {value: undefined, failed: null};
-  handleOutput(spec, stdout, operation, function(value) {
+  var result: {value: any, failed: any} = {value: undefined, failed: null};
+  handleOutput(spec, stdout, operation, function(value: any) {
     result.value = value;
-  }, function(err) {
+  }, function(err: any) {
     result.failed = err;
   });
   if (result.failed)
@@ -352,7 +368,7 @@ function runSync(spec, name, operation) {
   return result.value;
 }
 
-function handleOutput(spec, stdout, operation, resolve, reject) {
+function handleOutput(spec: Command, stdout: string, operation: string, resolve: any, reject: any) {
   if (spec.emptyMeansNull && stdout.trim() === '') {
     resolve(null);
     return;
@@ -360,7 +376,7 @@ function handleOutput(spec, stdout, operation, resolve, reject) {
   var parsed;
   try {
     parsed = spec.parse(stdout);
-  } catch (err) {
+  } catch (err: any) {
     reject(new Error(
       'Cannot ' + operation + ': malformed output from "' + spec.command +
       '": ' + err.message));
@@ -369,7 +385,7 @@ function handleOutput(spec, stdout, operation, resolve, reject) {
   resolve(parsed);
 }
 
-function commandError(operation, commandPath, err, stderr) {
+function commandError(operation: string, commandPath: string, err: any, stderr: any) {
   var detail;
   if (err.code === 'ENOENT') {
     detail = 'the command could not be started (' + err.message + ')';
@@ -388,7 +404,7 @@ function commandError(operation, commandPath, err, stderr) {
 
 // --- Parsing ------------------------------------------------------------
 
-function parseId(field, what) {
+function parseId(field: string, what: string) {
   if (!/^\d+$/.test(field))
     throw new Error('expected a nonnegative integer for ' + what + ', got ' +
       JSON.stringify(field));
@@ -399,7 +415,7 @@ function parseId(field, what) {
 }
 
 // getent -- passwd: name:passwd:uid:gid:gecos:home:shell
-function parseLinuxPasswd(stdout) {
+function parseLinuxPasswd(stdout: string) {
   var fields = stdout.trimEnd().split(':');
   if (fields.length !== 7)
     throw new Error('expected 7 passwd fields, got ' + fields.length);
@@ -412,7 +428,7 @@ function parseLinuxPasswd(stdout) {
 }
 
 // id -P: name:passwd:uid:gid:class:change:expire:gecos:home:shell
-function parseDarwinPasswd(stdout) {
+function parseDarwinPasswd(stdout: string) {
   var fields = stdout.trimEnd().split(':');
   if (fields.length !== 10)
     throw new Error('expected 10 id -P fields, got ' + fields.length);
@@ -425,7 +441,7 @@ function parseDarwinPasswd(stdout) {
 }
 
 // getent -- group: name:passwd:gid:members
-function parseGroupEntry(stdout) {
+function parseGroupEntry(stdout: string) {
   var fields = stdout.trimEnd().split(':');
   if (fields.length < 3)
     throw new Error('expected at least 3 group fields, got ' + fields.length);
@@ -436,9 +452,9 @@ function parseGroupEntry(stdout) {
 }
 
 // dscacheutil -q group: "key: value" lines, e.g. "name: staff", "gid: 20".
-function parseDscacheutilGroup(stdout) {
-  var record = {};
-  stdout.split('\n').forEach(function(line) {
+function parseDscacheutilGroup(stdout: string) {
+  var record: Record<string, string> = {};
+  stdout.split('\n').forEach(function(line: string) {
     var m = /^([^:]+):\s*(.*)$/.exec(line);
     if (m)
       record[m[1].trim()] = m[2];
@@ -452,15 +468,15 @@ function parseDscacheutilGroup(stdout) {
 }
 
 // id -G: whitespace-separated numeric group IDs, primary first.
-function parseGroupIds(stdout) {
-  var tokens = stdout.trim().split(/\s+/).filter(function(token) {
+function parseGroupIds(stdout: string) {
+  var tokens = stdout.trim().split(/\s+/).filter(function(token: string) {
     return token.length > 0;
   });
   if (tokens.length === 0)
     throw new Error('expected at least one group ID');
-  var seen = {};
-  var gids = [];
-  tokens.forEach(function(token) {
+  var seen: Record<number, boolean> = {};
+  var gids: number[] = [];
+  tokens.forEach(function(token: string) {
     var gid = parseId(token, 'group ID');
     if (!seen[gid]) {
       seen[gid] = true;
@@ -472,23 +488,23 @@ function parseGroupIds(stdout) {
 
 // --- Caching --------------------------------------------------------------
 
-function cacheGet(cache, key) {
+function cacheGet<T>(cache: Cache<T>, key: string) {
   var entry = cache.get(key);
   if (!entry)
-    return {hit: false};
+    return {hit: false as const};
   if (entry.expires <= performance.now()) {
     cache.delete(key);
-    return {hit: false};
+    return {hit: false as const};
   }
-  return {hit: true, value: entry.value};
+  return {hit: true as const, value: entry.value};
 }
 
-function cacheSet(cache, key, value) {
+function cacheSet<T>(cache: Cache<T>, key: string, value: T | null) {
   if (cache.size >= MAX_CACHE_ENTRIES && !cache.has(key)) {
     // Map iterates in insertion order, so the first key is the oldest. Missing
     // users go first: anyone can ask for any number of names that don't exist,
     // and that shouldn't push out the users who do.
-    var oldest = cache.keys().next().value;
+    var oldest = cache.keys().next().value!;
     for (var [name, entry] of cache) {
       if (entry.value === null) {
         oldest = name;
@@ -505,7 +521,8 @@ function cacheSet(cache, key, value) {
 }
 
 // Coalesces concurrent lookups for the same key onto one in-flight promise.
-function cached_p(cache, inflight, key, loader) {
+function cached_p<T>(cache: Cache<T>, inflight: Inflight<T>, key: string,
+    loader: () => Promise<T | null>): Promise<T | null> {
   var hit = cacheGet(cache, key);
   if (hit.hit)
     return Promise.resolve(hit.value);
@@ -514,7 +531,7 @@ function cached_p(cache, inflight, key, loader) {
   if (pending)
     return pending;
 
-  var promise = Promise.resolve().then(loader).then(function(value) {
+  var promise: Promise<T | null> = Promise.resolve().then(loader).then(function(value) {
     // Not if forget() was called since: the answer may be out of date.
     if (inflight.get(key) === promise) {
       cacheSet(cache, key, value);

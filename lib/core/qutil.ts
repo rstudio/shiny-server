@@ -1,5 +1,5 @@
 /*
- * qutil.js
+ * qutil.ts
  *
  * Copyright (C) 2009-13 by RStudio, Inc.
  *
@@ -10,27 +10,24 @@
  * AGPL (http://www.gnu.org/licenses/agpl-3.0.txt) for more details.
  *
  */
-var assert = require('assert');
-var Q = require('q');
-var _ = require('underscore');
+import Q = require('q');
+import _ = require('underscore');
 
 /**
  * Adds an eat() method to promises that swallows exceptions.
  */
-Q.makePromise.prototype.eat = function() {
-  this.fail(function(err) {});
+(Q as any).makePromise.prototype.eat = function() {
+  this.fail(function(err: any) {});
 };
 
-exports.serialized = serialized;
 /**
  * Takes a function that returns a promise, and returns a wrapped version that
  * ensures that multiple invocations are serialized (only one at a time).
  */
-function serialized(func) {
-  var currentPromise = null;
-  var wrapped = function() {
+export function serialized<A extends any[], T>(func: (...args: A) => Q.Promise<T>) {
+  var currentPromise: Q.Promise<T> | null = null;
+  var wrapped = function(this: any, ...args: A): Q.Promise<T> {
     var self = this;
-    var args = arguments;
     if (currentPromise) {
       return currentPromise.fin(function() {
         return wrapped.apply(self, args);
@@ -50,7 +47,6 @@ function serialized(func) {
   return wrapped;
 }
 
-exports.forEachPromise_p = forEachPromise_p;
 /**
  * Starting at the beginning of the array, pass an element to the iterator,
  * which should return a promise. If the promise resolves, test the value
@@ -63,7 +59,9 @@ exports.forEachPromise_p = forEachPromise_p;
  * If the end of the array is reached without any values being accepted,
  * defaultValue is the result.
  */
-function forEachPromise_p(array, iterator, accept, defaultValue) {
+export function forEachPromise_p<T, R>(array: ArrayLike<T>,
+    iterator: (el: T) => PromiseLike<R>, accept: (result: R) => any,
+    defaultValue?: any): Q.Promise<any> {
   var deferred = Q.defer();
   var i = 0;
   function tryNext() {
@@ -76,7 +74,7 @@ function forEachPromise_p(array, iterator, accept, defaultValue) {
         // Try the next item in the list
         iterator(array[i++])
         .then(
-          function(result) {
+          function(result: any) {
             // If the promise returns a result, see if it is acceptable; if
             // so, we're done, otherwise move on to the next item in the list
             if (accept(result)) {
@@ -85,7 +83,7 @@ function forEachPromise_p(array, iterator, accept, defaultValue) {
               tryNext();
             }
           },
-          function(err) {
+          function(err: any) {
             deferred.reject(err);
           }
         );
@@ -101,34 +99,32 @@ function forEachPromise_p(array, iterator, accept, defaultValue) {
 /**
  * Pass in a synchronous function, returns a promise-returning version
  */
-exports.wrap = wrap;
-function wrap(func) {
-  return function() {
+export function wrap<A extends any[], T>(func: (...args: A) => T | PromiseLike<T>) {
+  return function(this: any, ...args: A): Q.Promise<T> {
     try {
-      return Q.resolve(func.apply(this, arguments));
+      return Q.resolve(func.apply(this, args));
     } catch(err) {
       return Q.reject(err);
     }
   }
 }
 
-exports.map_p = map_p;
 /**
  * Pass in a collection and a promise-returning function, and map_p will
  * do a sequential map operation and resolve to the results.
  */
-function map_p(collection, func_p) {
+export function map_p<T, R>(collection: ArrayLike<T>, func_p: (el: T) => PromiseLike<R>): Q.Promise<R[]> {
   if (collection.length === 0)
     return Q.resolve([]);
 
-  var results = [];
+  var results: R[] = [];
 
-  var lastFunc = Q.resolve(true);
+  var lastFunc: Q.Promise<any> = Q.resolve(true);
 
-  _.each(collection, function(el, index) {
+  _.each(collection, function(el: any, index: number) {
     lastFunc = lastFunc.then(function() {
       return func_p(collection[index])
-      .then(function(result) {
+      .then(function(result: any) {
 	results[index] = result;
 	return results;
       });

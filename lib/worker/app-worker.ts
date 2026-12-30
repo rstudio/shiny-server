@@ -32,7 +32,7 @@ var permissions = require("../core/permissions");
 import { lookupFileUser } from "../core/read-as-user";
 import { createUserLog } from "../core/user-log";
 import { openOrCreateFolder } from "../core/root-path";
-import { Endpoint } from "../transport/tcp";
+import type { BaseEndpoint as Endpoint } from "../transport/shared";
 import { AppSpec } from "./app-spec";
 import * as python from "../core/python";
 
