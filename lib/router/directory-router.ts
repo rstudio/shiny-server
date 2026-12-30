@@ -178,6 +178,8 @@ class DirectoryRouter {
           .catch(function(err) {
             // A mistake in a custom template, for example.
             logger.error('Error serving ' + indexPath + ': ' + err.message);
+            if (!res.headersSent)
+              res.statusCode = 500;
             res.end();
           }));
           return true;
