@@ -11,10 +11,8 @@
  *
  */
 
-// Ported from manual.test/test-config-lexer.js, which was a standalone script
-// nothing ever ran. The config language is hand-written and entirely
-// self-contained, which makes it both the cheapest thing to cover and the
-// scariest thing to port to TypeScript uncovered.
+// The config language is hand-written and entirely
+// self-contained, which makes it cheap to cover.
 
 var assert = require('assert');
 var lexer = require('../dist/config/lexer');

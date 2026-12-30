@@ -4,6 +4,7 @@ For each test: an app in R and in Python, with WebSockets and without.
 """
 
 import os
+import random
 import re
 
 import pytest
@@ -94,4 +95,30 @@ def test_a_dropped_connection_continues_the_same_session(
     app.session_id.expect_value(session_id)
     assert len(connections) == 2
     expect(page.locator("#shiny-disconnected-overlay")).to_have_count(0)
+    assert app.problems == []
+
+
+def test_visitors_who_leave_at_any_moment_do_not_stop_the_server(
+    page: Page, server: str, language: str, connection: str
+):
+    # The same moments each time, so that a failure can be repeated.
+    moments = random.Random(1)
+    base = f"{server}/{connection}"
+    # Already running, so that visits get past the start of the app.
+    App(page, f"{base}/{language}/")
+
+    for i in range(30):
+        # Every third visit is to an app that can't start.
+        app = "broken" if i % 3 == 0 else language
+        visitor = page.context.new_page()
+        # As soon as there is an answer, or while waiting for one.
+        visitor.evaluate("url => { location.href = url }", f"{base}/{app}/")
+        visitor.wait_for_timeout(moments.uniform(0, 500))
+        visitor.close()
+
+    page.goto(f"{base}/broken/", timeout=START)
+    expect(page.locator("body")).to_contain_text("The application failed to start")
+    app = App(page, f"{base}/{language}/")
+    app.n.set("21")
+    app.doubled.expect_value("42")
     assert app.problems == []

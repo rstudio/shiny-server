@@ -14,8 +14,7 @@
 // The parser turns the lexer's token stream into a tree of directives, and
 // config.js then wraps that in ConfigNode, whose lookup methods (getOne,
 // getValue, search) implement the inheritance rules the whole config system
-// rests on. manual.test/test-config-parser.js printed a tree for a human to
-// eyeball; these are actual assertions.
+// rests on.
 
 var assert = require('assert');
 var config = require('../dist/config/config');
