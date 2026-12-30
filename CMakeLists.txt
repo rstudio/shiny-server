@@ -147,6 +147,10 @@ set(CPACK_RPM_SPEC_INSTALL_POST "/bin/true")
 
 set(CPACK_RPM_PACKAGE_AUTOREQPROV " no")
 
+# Otherwise it depends on the system that builds the package. Ubuntu's rpmbuild
+# uses gzip, which makes the .rpm about 40% bigger.
+set(CPACK_RPM_COMPRESSION_TYPE "xz")
+
 # Work-around bug in CMake 2.8.10.2		
 set(CPACK_RPM_SPEC_MORE_DEFINE "%define ignore \#")		
 set(CPACK_RPM_USER_FILELIST    "%ignore /opt")
