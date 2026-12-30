@@ -79,8 +79,8 @@ shiny-server 1.5.28
 
 * A Quarto document with Python code (`server: shiny`) now works when its `.qmd`
   is in the app's folder with the rendered files. Previously, Shiny Server took
-  the folder for an R document, and the app didn't start. If `app.py` is missing,
-  the app's log now says how to make it. (#574)
+  the folder for an R document, and the app didn't start. If `app.py` is missing
+  and R has the `shiny` package, the app's log now says how to make it. (#574)
 
 * The new `reconnect_timeout` directive sets how long, in seconds, a user whose
   connection was interrupted can get back into the same session. It is for the

@@ -47,7 +47,7 @@ A Quarto document with Python code (`server: shiny`) becomes an `app.py` when it
 - the folder whose name ends in `_files`
 - any other files that the document uses, such as images, styles and data
 
-The `.qmd` can be there, too, but it isn't used: Shiny Server doesn't render it again. If `app.py` is missing, the app doesn't start, and its log says to run `quarto render`.
+The `.qmd` can be there, too, but it isn't used: Shiny Server doesn't render it again. If `app.py` is missing, the app doesn't start. If the server has R with the `shiny` package, the app's log then says to run `quarto render`.
 
 ## Documents
 
