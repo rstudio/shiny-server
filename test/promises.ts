@@ -123,9 +123,6 @@ describe('promises.forEachPromise_p', function() {
   });
 
   it('rejects if the iterator throws synchronously', function() {
-    // The try/catch around the iterator call matters: without it the throw
-    // would escape tryNext() and become an unhandled exception rather than a
-    // rejection, because tryNext is called from a promise callback.
     return promises.forEachPromise_p(
       ['a'],
       function() { throw new Error('sync boom'); },

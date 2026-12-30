@@ -100,8 +100,8 @@ result — including `true`. A rejection from any router rejects the whole chain
 Both callers must handle that rejection: `UserDirsRouter` rejects on an
 operational account-lookup failure (e.g. a `getent` timeout). `lib/proxy/http.ts`
 turns it into an error response, and `lib/proxy/sockjs.ts:97` logs it and closes
-just that channel. Without the latter, `.done()` would rethrow and `lib/main.ts`
-would shut the whole server down (`test/integration/sockjs.ts`, "when a router
+just that channel. Without the latter, `crashOnFailure` would shut the
+whole server down (`test/integration/sockjs.ts`, "when a router
 rejects").
 
 ## ConfigRouter: servers → locations

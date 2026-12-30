@@ -29,9 +29,8 @@ Four files, all in `lib/scheduler/`:
   so that a worker still initializing isn't reaped out from under the request.
 - The capacity decision (503 or not) must be synchronous so the proxy can reply
   immediately. `SimpleScheduler.acquireWorker` **throws** `OutOfCapacityError`
-  rather than rejecting a promise — hence the `try`/`catch` (not `.fail()`) at
-  `lib/proxy/http.ts:141-153` and `lib/proxy/sockjs.ts:127-136`, both with a
-  `//TODO: clean this up` admitting the awkwardness.
+  rather than rejecting a promise — hence the `try`/`catch` around
+  `getWorker` alone in `lib/proxy/http.ts` and `lib/proxy/sockjs.ts`.
 
 The actual process handle comes later via `workerEntry.getAppWorkerHandle_p()`
 (`lib/scheduler/worker-entry.ts:114`), which just returns the stored promise.
@@ -307,8 +306,8 @@ flag. A worker is in `$workers` and therefore usable, or it is gone. Exactly two
 things remove it:
 
 1. `doReject` — failed to start (`lib/scheduler/scheduler.ts:146-149`).
-2. `exitPromise.fin` — the process exited, for any reason
-   (`lib/scheduler/scheduler.ts:180-192`). This calls `workerEntry.close()`,
+2. `exitPromise.finally` — the process exited, for any reason
+   (`launch_p` in `lib/scheduler/scheduler.ts`). This calls `workerEntry.close()`,
    deletes the entry, frees the endpoint, and emits `vacantSched` if the table is
    now empty.
 

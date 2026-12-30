@@ -417,12 +417,8 @@ What else used to be here is covered elsewhere: the config and promise scripts b
   silently passes. `test/render.ts:71,75-76` and `test/robust-sockjs.ts:39` have this
   bug; `test/robust-sockjs.ts:26,44` do it correctly with `()`. Verified empirically.
   Prefer Node's `assert` in new tests.
-- **A `done` parameter on `describe`, not `it`.** `test/simple-scheduler.ts:90` declares
-  `describe('#acquireWorker()', function(done){` and the first test at `:91-98` takes no
-  `done` but calls `.then(done, done)` — resolving `done` from the enclosing describe
-  (which is `undefined`). The test finishes synchronously; its assertion is never
-  awaited. If it ever *did* fail, `.done()` would rethrow asynchronously and get blamed
-  on some later test.
+- **A `done` parameter on `describe`, not `it`,** is `undefined`: `.then(done, done)`
+  then ignores a failure, and the test can't fail.
 - **Empty test bodies pass.** `test/simple-scheduler.ts:195-197` is an unimplemented
   placeholder that reports green.
 - **`beforeEach` ordering.** `test/simple-scheduler.ts:60-86` constructs the scheduler at

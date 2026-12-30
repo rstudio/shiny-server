@@ -302,7 +302,7 @@ the real work — but verify before relying on `VIRTUAL_ENV` being set.
 
 Exactly one event flows over it: **`vacantSched`**, carrying an `appSpec.getKey()`.
 
-- **Publisher:** `lib/scheduler/scheduler.ts:188` — inside the `.fin` on a
+- **Publisher:** `lib/scheduler/scheduler.ts` — inside the `.finally` on a
   worker's exit promise, when the last worker for an app has gone away.
 - **Subscribers:**
   - `lib/scheduler/scheduler-registry.ts:38` — deletes the scheduler from

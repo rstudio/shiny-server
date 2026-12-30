@@ -139,10 +139,8 @@ signalled by convention, not by class:
 So: when adding a new failure mode, follow the existing grain (a `code` property
 or a duck-typed field) rather than expecting a rich hierarchy.
 
-`OutOfCapacity` is caught synchronously and specially, outside the promise
-chain, in `lib/proxy/http.ts:141-153` — with an explicit comment explaining why:
-throwing it from inside the chain crashed as an unhandled exception rather than
-reaching `.fail()`.
+`OutOfCapacity` is thrown by `getWorker` itself, not by a promise, and has its own
+`catch` in `handleRequest_p` (`lib/proxy/http.ts`), which answers with a 503.
 
 ---
 
@@ -174,7 +172,7 @@ the others don't: it tails the worker's log file. Call sites in
   application exited unexpectedly."
 
 `error500` is careful about ordering: it tails, renders, and then `res.end()`s
-in a `.fin()` guarded by try/catch (`lib/proxy/http.ts:49-55`), because by the
+in a `finally` guarded by try/catch (`sendError500_p` in `lib/proxy/http.ts`), because by the
 time these fire the response may already be half-written or the socket gone.
 
 ### Sanitization
@@ -291,11 +289,9 @@ app detection all meet.
   `~/ShinyApps/log` (`lib/router/user-dirs-router.ts:77-81`), which is the
   mechanism preventing users' app logs from being served over HTTP. Hidden path
   elements and `..` are separately rejected with a 403 (`:70-77`).
-- Two `.fail` handlers here **swallow errors into "not found"**: `:85-88` logs
-  at `error` and returns `null`, and `:394-397` logs at `debug` and returns
-  `{res: null}`. A permissions problem on an app directory therefore surfaces to
-  the user as a plain 404 with the real cause visible only in the server log —
-  and at DEBUG level for the second one.
+- **A failure to look for an app becomes "not found"**: `getAppSpec_p` logs it
+  (`Error finding Shiny dir: ...`) and resolves to `null`. The user gets a plain
+  404, and the cause is only in the server log.
 
 ---
 
@@ -341,10 +337,7 @@ depend on:
 - **`Unhandled rejection: ...` in the log is a bug in the server**: some promise
   failed and no code handled it. The server keeps running (`lib/main.ts`).
 - **`safeTail_p` never rejects** — it resolves `''` on any error and logs
-  non-ENOENT failures itself (`lib/core/fsutil.ts:110-121`). The
-  `.fail(function(consoleLog) { return; })` at `lib/proxy/http.ts:32-34` (and
-  its twin at `lib/proxy/sockjs.ts:200-202`) is therefore dead code, and
-  misleadingly named — its parameter is an error, not a log.
+  non-ENOENT failures itself (`lib/core/fsutil.ts:110-121`).
 - **`uncaughtException` is re-thrown** after logging (`lib/main.ts`), via
   a synthetic `uncaughtException2` event used to run cleanup first. The process
   really does die.
