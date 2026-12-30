@@ -64,8 +64,8 @@ Lexical facts worth internalizing (`lib/config/lexer.ts`):
 | Lift | `lib/config/config.ts:58` `directiveToConfig()` | `ConfigNode` (adds `parent`, `depth`) |
 | Validate | `lib/config/schema.ts:20` `applySchema()` | same tree, `node.values` populated |
 
-`lib/config/config.ts:29` `read_p(path, schemaPath)` is the whole thing wrapped in
-Q; `readSync` (`lib/config/config.ts:46`) is the sync twin, used only by tooling.
+`lib/config/config.ts:29` `read_p(path, schemaPath)` is the whole thing as an
+async function; `readSync` (`lib/config/config.ts:46`) is the sync twin, used only by tooling.
 
 **Key design point:** the lexer/parser are entirely schema-agnostic. They know
 nothing about `server` or `location`. All semantics come from

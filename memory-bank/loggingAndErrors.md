@@ -128,7 +128,7 @@ signalled by convention, not by class:
 
 - `err.code === 'ENOENT'` — treated as "app not found" → 404
   (`lib/proxy/http.ts:212-213`).
-- `err.code === 'ETIMEOUT'` — was produced by `qutil.withTimeout_p`, which has
+- `err.code === 'ETIMEOUT'` — was produced by `withTimeout_p`, a helper that has
   been removed. Nothing produces or checks it any more; an app that fails to
   come up within `app_init_timeout` rejects from `connectEndpoint_p`
   (`lib/scheduler/scheduler.ts`) with the plain message "The application took
@@ -336,10 +336,10 @@ depend on:
 
 ## Gotchas summary
 
-- **`.eat()` swallows rejections.** `Q.makePromise.prototype.eat`
-  (`lib/core/qutil.ts:20-22`) discards the error entirely with an empty handler.
-  It appears throughout `main.ts`, `scheduler.ts`, and `http.ts`. When a failure
-  seems to vanish without a log line, look for `.eat()`.
+- **`ignoreFailure()` hides failures** (`lib/core/promises.ts`). When something
+  seems to fail without a log line, look for it.
+- **`Unhandled rejection: ...` in the log is a bug in the server**: some promise
+  failed and no code handled it. The server keeps running (`lib/main.ts`).
 - **`safeTail_p` never rejects** — it resolves `''` on any error and logs
   non-ENOENT failures itself (`lib/core/fsutil.ts:110-121`). The
   `.fail(function(consoleLog) { return; })` at `lib/proxy/http.ts:32-34` (and

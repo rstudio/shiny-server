@@ -24,7 +24,7 @@ import * as fs from "fs";
 import * as fs_promises from "fs/promises";
 import path = require("path");
 import bash = require("bash");
-import { ignoreFailure } from "../core/qutil";
+import { ignoreFailure } from "../core/promises";
 import split = require("split");
 import map = require("../core/map");
 import paths = require("../core/paths");

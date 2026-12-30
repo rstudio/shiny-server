@@ -1,6 +1,6 @@
 {
   "extension": ["ts"],
-  "require": ["should", "./dist/core/log", "./dist/core/qutil"],
+  "require": ["should", "./dist/core/log"],
   "reporter": "./test/support/quiet-reporter.ts",
   "timeout": 20000
 }

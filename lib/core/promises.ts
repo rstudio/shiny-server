@@ -1,5 +1,5 @@
 /*
- * qutil.ts
+ * promises.ts
  *
  * Copyright (C) 2009-13 by RStudio, Inc.
  *
@@ -10,14 +10,6 @@
  * AGPL (http://www.gnu.org/licenses/agpl-3.0.txt) for more details.
  *
  */
-import Q = require('q');
-
-/**
- * Adds an eat() method to promises that swallows exceptions.
- */
-(Q as any).makePromise.prototype.eat = function() {
-  this.fail(function(err: any) {});
-};
 
 /**
  * For work whose failure doesn't matter, or was already reported. A rejection

@@ -14,7 +14,7 @@ The `memory-bank/` directory contains architectural documentation, with YAML fro
 
 - `projectbrief.md` — What Shiny Server is, deployment model, subsystem map, maintenance posture. **Read first when orienting.**
 - `requestLifecycle.md` — The spine document: startup order, middleware stack, and the end-to-end dispatch of HTTP / WebSocket / SockJS requests. Read this when you need the whole story rather than one layer.
-- `systemPatterns.md` — Code conventions: classes, imports and exports, the global `logger`, Q and the `_p` suffix, how `lib/` is compiled to `dist/`. **Read before writing or reviewing code in `lib/`.**
+- `systemPatterns.md` — Code conventions: classes, imports and exports, the global `logger`, promises and the `_p` suffix, how `lib/` is compiled to `dist/`. **Read before writing or reviewing code in `lib/`.**
 - `techContext.md` — Dependency set and pinned forks, lockfile policy, license compliance, Node version pinning, `.npmrc` release age, npm traps. The `overrides` in `package.json` are explained in `OVERRIDES.md` at the repo root; update it whenever that block changes. Read before adding, upgrading or auditing a dependency.
 - `configSystem.md` — The bespoke config language: lexer, parser, schema, inheritance, per-app overlays, adding a directive.
 - `routerChain.md` — URL → `AppSpec` resolution, the router wrapper stack, `AppSpec.getKey()` and scheduler pooling.
@@ -23,7 +23,7 @@ The `memory-bank/` directory contains architectural documentation, with YAML fro
 - `appWorkers.md` — How an R/Python app process is actually launched, the stdin handshake, per-worker logging, teardown.
 - `transportLayer.md` — TCP vs. Unix socket endpoints, the per-worker shared secret.
 - `nativePrivileges.md` — The root/`run_as` privilege model, the C++ thread that opens files as another user, command-backed account lookups, the pidfile lock, and the launcher script.
-- `coreUtilities.md` — The `lib/core/` helper inventory and the Q promise idioms.
+- `coreUtilities.md` — The `lib/core/` helper inventory, and the promise helpers.
 - `loggingAndErrors.md` — The three log streams, error-to-HTTP-response path, `sanitize_errors`, template cascade.
 - `testingGuide.md` — Test runner setup, Rewire/Sinon patterns, the honest coverage map, traps.
 - `buildAndPackaging.md` — CMake, vendored Node and pandoc, deb/rpm, service registration, CI.
@@ -154,7 +154,7 @@ Scripts outside `lib/` aren't compiled: Node.js runs `tools/*.mts` as they are, 
 
 ### Testing
 
-Tests use Mocha with Should.js assertions, Sinon for mocking, and Rewire for module-level dependency injection. Mocha auto-requires `should`, `./dist/core/log`, and `./dist/core/qutil` (see `.mocharc.json`) — the latter two install the global `logger` and the `.eat()` promise extension that modules under test assume are already present. Tests are `.ts` files in `test/` that Node.js runs directly; `npm run typecheck` checks their types, less strictly than `lib/` (`tsconfig.test.json`).
+Tests use Mocha with Should.js assertions, Sinon for mocking, and Rewire for module-level dependency injection. Mocha auto-requires `should` and `./dist/core/log` (see `.mocharc.json`); the latter installs the global `logger` that modules under test assume is already present. Tests are `.ts` files in `test/` that Node.js runs directly; `npm run typecheck` checks their types, less strictly than `lib/` (`tsconfig.test.json`).
 
 ### Node.js Version
 
@@ -162,4 +162,4 @@ Specified in `.nvmrc`. The build system installs its own Node via `external/node
 
 ### Promises
 
-Legacy code uses the Q promise library (`lib/core/qutil.ts` provides helpers). The `_p` suffix convention on method names indicates a function returns a promise (e.g., `getAppSpec_p`). Newer code uses native `async`/`await` internally but still returns `Q.Promise` at seams that older callers touch.
+Use native promises and `async`/`await`. The `_p` suffix on a name means that the function returns a promise (e.g., `getAppSpec_p`). A promise that nobody waits for must go through `ignoreFailure` or `crashOnFailure` (`lib/core/promises.ts`), which say what should happen if it fails.

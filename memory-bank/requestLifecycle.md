@@ -105,7 +105,7 @@ because its cache is keyed on an `AppSpec` whose settings already include the
 
 ### `loadConfig_p` — the reloadable half
 
-`lib/server-init.ts`, wrapped in `qutil.serialized` (`lib/core/qutil.ts:29-51`)
+`lib/server-init.ts`, wrapped in `serialized` (`lib/core/promises.ts`)
 so overlapping SIGHUPs queue rather than interleave. It:
 
 - parses the config against `config/shiny-server-rules.config` and builds a new
@@ -384,13 +384,8 @@ the `128+signal` convention.
 - **No error-handling middleware, and `NODE_ENV` is never set**, so Express
   defaults to `development` and an unhandled synchronous throw returns a stack
   trace to the browser.
-- **`_p` / Q conventions.** `_p` means "returns a Q promise". `.eat()`
-  (`lib/core/qutil.ts:20-22`) swallows rejections; `.done()` re-throws them as
-  uncaught exceptions. Both `lib/proxy/http.ts:141-153` and
-  `lib/proxy/sockjs.ts:125-137` deliberately call `schedulerRegistry.getWorker`
-  *outside* the promise chain with a `try/catch`, because a synchronous
-  `OutOfCapacityError` thrown inside the chain would escape as an unhandled
-  exception rather than reaching `.fail()`.
+- **`_p` means "returns a promise".** `ignoreFailure` and `crashOnFailure`
+  (`lib/core/promises.ts`) say what happens if one that nobody waits for fails.
 - **Ephemeral ports can be handed out twice, across address families.**
   `TcpTransport.alloc_p` picks a worker port by binding `127.0.0.1:0`, reading
   the port, and closing again. Anything that binds the wildcard `::` in that
@@ -399,12 +394,11 @@ the `128+signal` convention.
   traffic. Production rarely hits this (the listen port is configured, not
   ephemeral), but it made the integration suite flaky until the harness pinned
   its listener to `127.0.0.1`. See `testingGuide.md`.
-- **`qutil.serialized` hands a queued caller the *previous* call's outcome**,
-  because Q's `.fin()` settles with the original promise's value even when its
-  callback returns a promise. Harmless today — the only production user is
-  `loadConfig_p`, whose queued caller is the SIGHUP handler, which `.eat()`s the
-  result — but a live trap for the Q removal. Pinned in `test/qutil.ts`.
+- **`serialized` hands a queued caller the *previous* call's outcome**, because
+  `.finally()` keeps the outcome of the promise it is called on. Harmless today:
+  the only production user is `loadConfig_p`, whose queued caller is the SIGHUP
+  handler, which ignores the result. Pinned in `test/promises.ts`.
 - **Dead imports have been removed** from what is now `lib/server-init.ts`
-  (`UnixSocketTransport`, `SimpleScheduler`), along with `qutil.withTimeout_p`,
-  `qutil.fapply`, the unused `posix` require in `lib/router/router.ts`, and the
+  (`UnixSocketTransport`, `SimpleScheduler`), along with `withTimeout_p`,
+  `fapply`, the unused `posix` require in `lib/router/router.ts`, and the
   never-called `isKeepalive`/`stripConnectionHeaders` in `lib/proxy/http.ts`.

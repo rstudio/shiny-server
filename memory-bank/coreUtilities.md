@@ -1,6 +1,6 @@
 ---
 title: Core Utilities
-description: Inventory and rationale for the shared helper modules under lib/core/ and lib/events/ — Q promise idioms in qutil.ts (serialized, forEachPromise_p, map_p, wrap, the .eat() monkeypatch), null-prototype maps, fsutil, paths, permissions, iputil (wraps ip-address), url-util, re-quote, shutdown, connect-util, python venv resolution, SimpleEventBus, and lib/globals.d.ts. Read this before writing a new helper, when tracing a Q promise chain, or when touching the graceful-shutdown or vacantSched event protocols.
+description: Inventory and rationale for the shared helper modules under lib/core/ and lib/events/ — promise helpers in promises.ts (ignoreFailure, crashOnFailure, serialized, forEachPromise_p, map_p), null-prototype maps, fsutil, paths, permissions, iputil (wraps ip-address), url-util, re-quote, shutdown, connect-util, python venv resolution, SimpleEventBus, and lib/globals.d.ts. Read this before writing a new helper, when starting work that nobody waits for, or when touching the graceful-shutdown or vacantSched event protocols.
 ---
 
 # Core Utilities
@@ -12,94 +12,56 @@ description: Inventory and rationale for the shared helper modules under lib/cor
 Out of scope here: `lib/core/log.ts`, `lib/core/render.ts`, and
 `lib/core/errors.ts` — see `memory-bank/loggingAndErrors.md`.
 
-## `lib/core/qutil.ts` — the Q promise layer
+## `lib/core/promises.ts` — promise helpers
 
-This codebase predates native promises and still runs on Q (`q@^1.5.1`).
-Roughly 98 `_p`-suffixed functions exist across `lib/`; the suffix is the
-convention meaning "returns a promise" (`getAppSpec_p`, `launchWorker_p`,
-`readConfig_p`, `resolvePython_p`, …). Async-ness is not otherwise visible in
-the type system for the `.js` files, so the suffix is load-bearing.
+The server uses native promises and `async`/`await`. Until 2026-12 it used the Q
+library, which this file (then `qutil.ts`) extended. The suffix `_p` still means
+"returns a promise"; see `systemPatterns.md`.
 
-### The `.eat()` monkeypatch (the single most important thing here)
+### Work that nobody waits for
 
-`lib/core/qutil.ts:20-22` installs `eat()` onto `Q.makePromise.prototype`:
+Say what should happen if it fails:
 
-```js
-Q.makePromise.prototype.eat = function() {
-  this.fail(function(err) {});
-};
-```
+- **`ignoreFailure(promise)`** — nothing. For a failure that doesn't matter, or
+  that another handler of the same promise reports. It was `.eat()`.
+- **`crashOnFailure(promise)`** — the error is thrown where nothing can catch it,
+  which stops the server. For code that has already handled every failure it
+  could have, so that another one is a bug. It was Q's `.done()`.
 
-`.eat()` terminates a promise chain and swallows any rejection. It is the
-counterpart to Q's `.done()` (which terminates and *rethrows* unhandled
-rejections as a global exception). Use `.eat()` when you have already
-`.fail`-logged the error and just want to suppress Q's unhandled-rejection
-noise; use `.done()` when an error genuinely should crash.
+Without either, a rejection is logged as `Unhandled rejection: ...` and the
+server keeps running (`lib/main.ts`). Q said nothing at all in that case, and
+Node.js by itself would exit. So the log line is a safety net: when it appears,
+some code forgot to choose.
 
-**Trap:** `eat()` returns `undefined`, so you cannot chain after it, and the
-patch is installed as a *side effect of requiring qutil*. Several modules call
-`.eat()` without requiring qutil at all — `lib/proxy/http.ts:192`,
-`lib/scheduler/scheduler.ts` (102, 162, 225, 270), `lib/worker/app-worker.ts:553`.
-They work only because `lib/server-init.ts` requires qutil early, and
-`lib/main.ts` requires `lib/server-init.ts` before it calls `.eat()` itself. Tests are made to
-work the same way by `.mocharc.json`, which force-requires
-`./lib/core/log` and `./lib/core/qutil` before any test file. If you write a new
-entry point or a standalone script that uses `.eat()`, require qutil explicitly.
+`promise.finally(...)` and `promise.then(...)` return a *new* promise, which fails
+too if `promise` does. That one needs a handler of its own, even if `promise`
+has one.
 
-`lib/globals.d.ts:8-13` declares `eat()` and `done()` onto `Q.Promise` via
-declaration merging so the `.ts` files can call them.
+### The others
 
-### Exported helpers
+- **`serialized(func)`** — wraps a promise-returning function so that concurrent
+  invocations queue rather than overlap. Its only user is `loadConfig_p` in
+  `lib/server-init.ts`, so a burst of `SIGHUP`s never interleaves two reloads.
+  **A queued caller gets the outcome of the call before it, not its own**: it
+  waits with `.finally()`, which keeps the first outcome. Harmless only because
+  that caller ignores it.
+- **`forEachPromise_p(array, iterator, accept, defaultValue)`** — sequential
+  first-match search. The first result that `accept` takes wins; a rejection ends
+  the search. It is how routers are tried in order (`getFirstAppSpec_p` in
+  `lib/router/router.ts`), and how `lib/router/directory-router.ts` looks for the
+  app folder in a URL.
+- **`map_p(collection, func_p)`** — a **sequential** map, not a parallel one. Used
+  for the entries of a folder, so that a big one doesn't open everything at once.
 
-- **`serialized(func)`** (`qutil.ts:29`) — wraps a promise-returning function so
-  that concurrent invocations queue rather than overlap. If a call is in flight,
-  the new call chains off `currentPromise.fin(...)` and re-enters `wrapped`;
-  `currentPromise` is nulled in a `.fin` registered immediately after the call,
-  so the ordering guarantee holds even for a burst of queued callers.
-  **But the value does not.** Q's `.fin()` settles with the *original* promise's
-  outcome even when its callback returns a promise, so a queued caller receives
-  the outcome of whatever ran ahead of it, not its own. Benign only because the
-  sole production caller discards the result. Pinned in `test/qutil.ts`; see
-  `requestLifecycle.md` §7.
-  Sole consumer: `lib/server-init.ts`, wrapping `loadConfig_p`. That is what makes
-  a burst of `SIGHUP`s safe — config reloads never interleave.
-- **`forEachPromise_p(array, iterator, accept, defaultValue)`** (`qutil.ts:91`) —
-  sequential first-match search. Calls `iterator(el)` (promise-returning) one
-  element at a time; the first result for which `accept(result)` is truthy wins;
-  falls through to `defaultValue` at the end; any rejection aborts the whole
-  thing. This is *the* router-chain primitive:
-  `lib/router/router.ts:119` (`getFirstAppSpec_p` — walk routers until one
-  claims the request) and `lib/router/directory-router.ts:355` (walk candidate
-  subpaths until one is a real app dir).
-- **`wrap(func)`** — calls a synchronous function and returns a promise of its
-  result, converting a throw into a rejection. Used to adapt a synchronous router to the
-  promise-returning `getAppSpec_p` interface: `lib/router/router.ts:320`
-  (`RedirectRouter`).
-- **`map_p(collection, func_p)`** (`qutil.ts:158`) — **sequential** map, not
-  parallel. Chains each call off the previous one. Sole consumer:
-  `lib/router/directory-router.ts:227` (stat every file in a directory listing).
-  Two gotchas: it indexes with `collection[index]`, so it is array-only despite
-  taking a "collection"; and it resolves to the accumulating `results` array
-  (the last `.then` returns `results`), which happens to be correct but is easy
-  to break when editing.
+All are pinned in `test/promises.ts`, apart from the log line, which is in
+`test/integration/main.ts`.
 
-### Q idioms you will meet elsewhere in the codebase
+### Asking for a result without waiting
 
-- **Deferreds.** `var d = Q.defer(); … return d.promise;` — 13 sites. Used
-  wherever a node-style callback or an event has to be bridged into a promise.
-- **`Q.nfcall(fn, args…)`** — 13 sites. Promisifies a single node-style
-  callback call, e.g. `Q.nfcall(fs.open, path, 'r')` in `fsutil.ts:77`.
-- **`.fail(fn)`** (Q's `.catch`) and **`.fin(fn)`** (Q's `.finally`) — 17 and 10
-  sites. `.fin` is heavily used for cleanup that must run on both paths (closing
-  fds, freeing endpoints, deleting worker entries).
-- **`.invoke('method')`** — Q sugar that calls a method on the resolved value and
-  returns a promise. `lib/scheduler/scheduler.ts:179`:
-  `workerPromise.invoke('getExit_p')`.
-- **Bridging native promises into Q.** The `.ts` files use real `async`/`await`.
-  `Q.resolve(nativePromise)` converts back (`lib/worker/app-worker.ts:134`), and
-  `launchWorker_p` is typed as returning `Q.Promise<AppWorker>` so the
-  scheduler can keep using `.invoke`/`.fin` on it. The types tell the two kinds
-  apart.
+A native promise can't be asked whether it is settled. Where the server needs to
+know right away, the fact is kept next to the promise: `WorkerEntry.handle` (the
+launch has succeeded), `AppWorker.exited`, and the `exited` and `connected`
+variables in `lib/scheduler/scheduler.ts`.
 
 ## `lib/core/map.ts`
 
@@ -363,33 +325,27 @@ synchronously would break the eviction.
 Declares the two ambient globals the `.ts` files rely on:
 `SHINY_SERVER_VERSION` (a `var`, assigned in `lib/core/version.ts`, read in
 `lib/worker/app-worker.ts:571`) and `logger` (the log4js logger installed as a
-global by `lib/core/log.ts:23`). It also declaration-merges `eat()` and `done()`
-onto Q's `Promise` class (see qutil above). `tsconfig.json` includes
+global by `lib/core/log.ts:23`). `tsconfig.json` includes
 `lib/**/*.ts`, so this file applies to all TypeScript in the project.
 
 ## Summary: dead or vestigial
 
-- `qutil.withTimeout_p` and `qutil.fapply` — **removed**; they had no consumers.
 - `paths.projectRoot` — exported; used only by `paths.ts` itself and the test
   harness (`test/support/config.ts`).
 - `SimpleEventBus` — a bare `EventEmitter` subclass with an empty prototype
   block; only meaningful as a named type for one event.
-- `lib/proxy/http.ts` — requires `shutdown`, `AppSpec`, `Q`, `util` and `http`
-  but reads none of them.
 
 ## Cross-cutting traps
 
 1. **Implicit global installation.** Requiring `lib/core/log.ts` installs
-   `global.logger`; requiring `lib/core/qutil.ts` installs `Promise.prototype.eat`.
-   Modules use both without requiring either. `.mocharc.json` compensates for
-   tests. Any new entry point must require both explicitly.
-2. **Q is not a native promise.** `.fail` / `.fin` / `.eat` / `.invoke` /
-   `.done` do not exist on native promises. Wrap with `Q.resolve()` at
-   `.ts`↔`.js` boundaries.
-3. **`_p` is the only signal.** Nothing else marks a `.js` function as async;
-   preserve the suffix on new promise-returning functions.
-4. **Sequential, not parallel.** `qutil.map_p` and `qutil.forEachPromise_p` both
+   `global.logger`.
+   Modules use it without requiring it. `.mocharc.json` does so for the tests, and
+   any new entry point must, too.
+2. **`.finally()` and `.then()` return a new promise**, which needs a failure
+   handler of its own (see `promises.ts` above).
+3. **`_p` is the signal at the call site.** Preserve the suffix on new promise-returning functions.
+4. **Sequential, not parallel.** `map_p` and `forEachPromise_p` both
    run one at a time by design (ordering matters for router precedence and for
-   not fd-storming a directory). Don't "optimize" them into `Q.all`.
+   not fd-storming a directory). Don't "optimize" them into `Promise.all`.
 5. **Sync-in-name functions really are sync.** `directoryExistsSync` and
    `pidfile.acquire`/`release` block the event loop; all are startup-only.

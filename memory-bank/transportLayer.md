@@ -204,23 +204,6 @@ Both adapters print `==END==` to stdout once they're configured
 readiness, though, is determined by polling `endpoint.connect_p()`
 (`lib/scheduler/scheduler.ts:89-100`), not by `==END==`.
 
-## TypeScript coupling to watch
-
-`lib/worker/app-worker.ts:33` does `import { Endpoint } from "../transport/tcp"`.
-Two things follow:
-
-1. `tcp.ts` exports only `Transport`, not `Endpoint`. This is a **type-only**
-   import that survives only because TS erases it. Using `Endpoint` as a runtime
-   value there would be `undefined`.
-2. The TypeScript-visible `Endpoint` type is the *TCP* shape — e.g.
-   `getHttpProxyTarget(): {host: string, port: number}`
-   (`lib/transport/tcp.d.ts:8`), which does not describe the Unix endpoint's
-   `{host, socketPath}`. There is no shared `Endpoint` interface.
-
-Also note `lib/transport/tcp.d.ts:7` declares `connect_p` as a *property* of type
-`Q.IPromise<boolean>` rather than a method returning one — a typing bug, harmless
-today only because no `.ts` file calls it.
-
 ## Test seams
 
 `test/scheduler.ts:53-60` fakes the whole Transport with an object literal

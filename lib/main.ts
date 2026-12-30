@@ -22,7 +22,7 @@ import fs = require('fs');
 import path = require('path');
 import optimist = require('optimist');
 import pidfileutil = require('./core/pidfile');
-import { ignoreFailure } from './core/qutil';
+import { ignoreFailure } from './core/promises';
 import render = require('./core/render');
 import shutdown = require('./core/shutdown');
 import version = require('./core/version');

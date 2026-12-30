@@ -1,6 +1,6 @@
 ---
 title: Testing Guide
-description: How Shiny Server is tested — the three tiers (unit tests in test/, the in-process integration harness in test/integration/ built on test/support/, and the real-R tier in test/integration-r/), the checks of an installed package with real apps (test/package/), the Mocha/Should.js/Sinon/Rewire conventions, what each file covers and the gaps that remain, the manual.test/ load generators, fixtures and tools/test-config.sh, Q-promise async conventions, and the traps (wrong Node ABI, ephemeral-port shadowing, socket pooling across recycled ports, no-op `.should.be.true`, root-only paths, fake timers vs. nextTick) to avoid when adding tests.
+description: How Shiny Server is tested — the three tiers (unit tests in test/, the in-process integration harness in test/integration/ built on test/support/, and the real-R tier in test/integration-r/), the checks of an installed package with real apps (test/package/), the Mocha/Should.js/Sinon/Rewire conventions, what each file covers and the gaps that remain, the manual.test/ load generators, fixtures and tools/test-config.sh, async conventions, and the traps (wrong Node ABI, ephemeral-port shadowing, socket pooling across recycled ports, no-op `.should.be.true`, root-only paths, fake timers vs. nextTick) to avoid when adding tests.
 ---
 
 # Testing Guide
@@ -117,7 +117,7 @@ that a server boot can survive (mocha's 2s default cannot):
 
 ```json
 { "extension": ["ts"],
-  "require": ["should", "./dist/core/log", "./dist/core/qutil"],
+  "require": ["should", "./dist/core/log"],
   "reporter": "./test/support/quiet-reporter.ts", "timeout": 20000 }
 ```
 
@@ -131,9 +131,6 @@ Why each one is there:
 - **`lib/core/log`** — production code calls a bare global `logger`, which this module
   installs (`lib/core/log.ts:23`). Without the auto-require, essentially every module
   under `lib/` would throw `ReferenceError: logger is not defined` on first log call.
-- **`lib/core/qutil`** — monkey-patches Q: it adds `.eat()` to `Q.makePromise.prototype`
-  (`lib/core/qutil.ts:20-22`). Production code calls `.eat()` on promises, so the patch
-  must be installed globally, not per-test.
 
 The reporter is mocha's `spec`, except that it holds back the server's log and prints it
 only for a test or hook that fails, or if the run is cut short. Many tests make the server
@@ -252,10 +249,9 @@ Newer files skip Should.js entirely and use Node's `assert` — `test/iputil.ts`
 - **Stubs with per-call behavior**: `test/app-worker.ts:144-172` — `mock_spawn.callsFake(...)`
   for the general case plus `mock_spawn.onCall(0).callsFake(...)` for the first
   (log-creating) spawn when `logAsUser` is on.
-- **Fake timers**: always pass `toNotFake`. Q resolves promises via `process.nextTick`,
-  and since Sinon 19 / fake-timers 13 `useFakeTimers()` fakes `nextTick` and
-  `queueMicrotask` by default — which would stall every Q promise until you call
-  `clock.tick()`. The correct incantation, documented in a comment at
+- **Fake timers**: always pass `toNotFake`. Since Sinon 19 / fake-timers 13,
+  `useFakeTimers()` also fakes `nextTick` and `queueMicrotask` by default, which
+  Node.js itself needs while the clock stands still. The correct incantation, documented in a comment at
   `test/scheduler.ts:44-49` and repeated at `test/robust-sockjs.ts:59`:
 
   ```js
@@ -298,18 +294,13 @@ Known rewire limitation, documented in-place at `test/simple-scheduler.ts:62-72`
 rewiring a prototype method doesn't take effect through `util.inherits()`, so
 `SimpleScheduler` tests monkey-patch `scheduler.spawnWorker` on the instance instead.
 
-### Async Q-promise conventions
+### Async conventions
 
-Two idioms coexist.
+Write new tests with `async`/`await`. Older ones return a promise, or end with
+`.then(done, done)`, which passes success and failure on to mocha.
 
-1. **Legacy `done` callback + `.then(done, done)`** — the terminal `.then(done, done)`
-   forwards success as `done()` and failure as `done(err)`. Often followed by `.done()`
-   to make Q surface otherwise-swallowed rejections. `test/squash-run-as-router.ts:30-36`
-   is the compact example; `test/scheduler.ts:69-85` the fuller one.
-2. **`async`/`await`** — newer tests just `await` the Q promise (Q promises are
-   thenable, so `await` works) or use `Q.nfcall` to promisify node-style callbacks.
-   `test/config-router-util.ts:169-184` and all of `test/app-worker.ts` do this. Prefer
-   this for new tests.
+A rejection that nobody handles fails the test run, so mocha also notices a
+forgotten `ignoreFailure`.
 
 For rejection tests, the older style asserts inside the failure handler and matches the
 message with a regex (`test/nested-locations.ts:27-43`); the newer style uses
@@ -338,7 +329,7 @@ message with a regex (`test/nested-locations.ts:27-43`); the newer style uses
 | `lib/proxy/http.ts` | **Moderate.** `test/proxy-http.ts` pins `httpListener`'s dispatch contract against a doubled router/registry: the strict `appSpec === true` check, the 404/500/503 paths, and the acquire/release accounting. `test/integration/proxy.ts` covers the same ground against a live server. `test/proxy-events.ts` separately greps `node_modules/http-proxy` for `.emit(` calls and diffs them against `knownEvents` (`lib/proxy/http.ts:61`) — a canary for upstream event churn, not a behavior test. |
 | `lib/config/lexer.ts`, `parser.ts`, `config.ts`, `schema.ts` | **Good.** `test/config-lexer.ts` (33), `test/config-parser.ts` (32, incl. `ConfigNode` inheritance and `search` ordering), `test/config-schema.ts` (46, incl. the real `shiny-server-rules.config`). |
 | `lib/core/python.ts` | **Narrow.** `test/python.ts`, 5 tests on `resolvePython_p` only: the venv-directory contract, the two rejection messages, and a bare name deferred to `PATH`. `test/site-files-root.ts` checks the path as the `run_as` account, through `createPyShinySpawnSpec` (**Linux and root only**). `test/integration-r/app-folders.ts` and `reconnect-timeout.ts` launch real `shiny-python` apps (`npm run test:r` only). |
-| `lib/core/qutil.ts` | **Good.** `test/qutil.ts` — `forEachPromise_p`, `map_p` sequencing, `serialized`, `wrap`, `.eat()`. |
+| `lib/core/promises.ts` | **Good.** `test/promises.ts` — all of it. |
 | `lib/server-init.ts`, the Express stack | **Moderate.** `test/integration/` — `__assets__` rewriting, static/`send` behavior, the proxy path, the access log, `X-Powered-By`. |
 | `lib/server/server.ts` | **Narrow.** Exercised by every integration test's startup and teardown; the `$close` leak has a direct regression test in `test/integration/harness.ts`. |
 | Third-party behavior guards | `test/http-proxy.ts` (http-proxy must send `Connection: close` upstream), `test/config-router-util.ts:166-184` (`fs.fchmod` must accept a string mode). Both exist because a silent upstream change would break production. |
@@ -395,8 +386,8 @@ Python is needed too). Nothing runs them in CI.
 | `loadtest.mts` | Load generator: N sessions at once, each fetching what the app's page links to, plus a WebSocket session that waits for output. Usage: `node manual.test/loadtest.mts <app-url> [session-count]` (default 200). The `init` message is written for `01_hello`, but any app with an output works. `SHINY_SERVER=false` at the top switches it to a bare Shiny process. | Works (checked 2026-12). Needs a live server. |
 | `loadtest-xhr.mts` | The same through SockJS `xhr_streaming`/`xhr_send` instead of WebSockets, 50 at once, until you stop it. Takes the app's URL, or else uses `http://localhost:3838/01_hello/`. | Works (checked 2026-12). Needs a live server. |
 
-What else used to be here is covered elsewhere: the config and `qutil` scripts by
-`test/config-*.ts` and `test/qutil.ts`, and the PhantomJS visitors by
+What else used to be here is covered elsewhere: the config and promise scripts by
+`test/config-*.ts` and `test/promises.ts`, and the PhantomJS visitors by
 `test_visitors_who_leave_at_any_moment_do_not_stop_the_server` in
 `test/browser/test_apps.py`.
 
@@ -438,7 +429,7 @@ What else used to be here is covered elsewhere: the config and `qutil` scripts b
   `:61` but doesn't assign `appSpec` until `:78`, so each scheduler is built with the
   *previous* test's appSpec. Harmless today because the constructor ignores it; don't
   copy the pattern.
-- **Fake timers stall Q.** Always `toNotFake: ['nextTick', 'queueMicrotask']` (above).
+- **Fake timers stall Node.js.** Always `toNotFake: ['nextTick', 'queueMicrotask']` (above).
 - **Cross-test timer bleed.** `test/scheduler.ts:119-125` has to `clock.tick(5500)` and
   `killSpy.resetHistory()` just to flush kill timers left pending by earlier tests,
   because the module-level `killSpy` is shared. Prefer per-test fakes.

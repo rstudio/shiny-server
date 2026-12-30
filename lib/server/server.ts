@@ -15,7 +15,7 @@ import events = require('events');
 import http = require('http');
 import url = require('url');
 import _ = require('underscore');
-import { ignoreFailure } from '../core/qutil';
+import { ignoreFailure } from '../core/promises';
 import iputil = require('../core/iputil');
 import map = require('../core/map');
 

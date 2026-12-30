@@ -16,7 +16,7 @@ import send = require('send');
 import url_util = require('../core/url-util');
 import regexp_quote = require('../core/re-quote');
 import _ = require('underscore');
-import { crashOnFailure, ignoreFailure, forEachPromise_p, map_p } from '../core/qutil';
+import { crashOnFailure, ignoreFailure, forEachPromise_p, map_p } from '../core/promises';
 import render = require('../core/render');
 import { AppSpec } from '../worker/app-spec';
 import readAsUser = require('../core/read-as-user');

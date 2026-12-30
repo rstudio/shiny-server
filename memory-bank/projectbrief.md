@@ -93,7 +93,7 @@ The end-to-end walk-through of a single request lives in
 rather than one layer of it.
 
 Cross-cutting concerns: `coreUtilities.md` (the `lib/core/` helper layer and
-the Q promise idioms), `loggingAndErrors.md`, `systemPatterns.md` (the coding
+the promise helpers), `loggingAndErrors.md`, `systemPatterns.md` (the coding
 conventions), `techContext.md` (dependencies, licenses, Node pinning, npm policy),
 `buildAndPackaging.md` (CMake, vendored Node, deb/rpm), and `testingGuide.md`.
 
@@ -126,7 +126,7 @@ Practical consequences for anyone working in here:
 - **Backward compatibility is close to sacred.** Existing config files, log
   paths, and URL shapes are load-bearing for installations that nobody in this
   repo can see. Changing a default is a bigger deal than it looks.
-- **The code is old-style Node** — Q promises, `util.inherits`, EventEmitter,
+- **The code is old-style Node** — `var`, EventEmitter,
   callbacks — and it is *deliberately* not being modernized wholesale.
   New code should match the surrounding style rather than import a new
   paradigm. See `systemPatterns.md`.

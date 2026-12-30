@@ -1,6 +1,6 @@
 ---
 title: System Patterns and Code Conventions
-description: The recurring code idioms in this codebase — classes and their `$private` members, how modules import and export, the global `logger`, the `_p` promise convention and Q usage, the null-prototype `map` object, the license header, and how TypeScript in `lib/` is compiled to `dist/`. Read before writing or reviewing code in `lib/`.
+description: The recurring code idioms in this codebase — classes and their `$private` members, how modules import and export, the global `logger`, promises and the `_p` suffix, the null-prototype `map` object, the license header, and how TypeScript in `lib/` is compiled to `dist/`. Read before writing or reviewing code in `lib/`.
 ---
 
 # System Patterns and Code Conventions
@@ -18,8 +18,8 @@ Everything with methods is an ES `class`, and inherits with `extends`:
 
 ```ts
 export class NullRouter implements Router {
-  getAppSpec_p(req: Request, res?: Response) {
-    return Q.resolve(null);
+  async getAppSpec_p(req: Request, res?: Response) {
+    return null;
   }
 }
 ```
@@ -44,32 +44,23 @@ happen by event rather than by callback or promise, which is why tracing a
 value through the system often means grepping for an event *name* string rather
 than a function.
 
-## Promises: Q, and the `_p` suffix
+## Promises, and the `_p` suffix
 
-The codebase uses **Q**, not native promises, for anything that predates the
-TypeScript files. It is the one dependency deliberately excluded from the
-"upgrade everything" commits (see `git log`), because Q's API surface —
-`.fail`, `.fin`, `.done`, deferreds — is used pervasively and a migration would
-touch every file.
+New code uses `async`/`await`. A few places build a promise by hand, with
+`Promise.withResolvers()`, because an event or a timer settles it.
 
 **The `_p` suffix on a name means "returns a promise."** This is the single most
 important naming convention in the codebase: `getAppSpec_p`, `connectEndpoint_p`,
-`forEachPromise_p`. A function without `_p` is synchronous or callback-based.
-Preserve the convention on any new function.
+`forEachPromise_p`. A function without `_p` is usually synchronous or
+callback-based. Preserve the convention on any new function.
 
-`lib/core/qutil.ts` holds the shared promise helpers, and also monkey-patches
-Q's prototype:
+**Don't leave a promise that nobody waits for on its own.** Wrap it in
+`ignoreFailure` or `crashOnFailure` from `lib/core/promises.ts`; see
+`coreUtilities.md`.
 
-- **`promise.eat()`** (`lib/core/qutil.ts:20`) — swallow a rejection. Attached
-  to `Q.makePromise.prototype`, so it is available on *every* Q promise in the
-  process, in any file, with no import. Seeing a bare `.eat()` on a promise is
-  not a typo.
-- **`qutil.serialized(func)`** (`lib/core/qutil.ts:25`) — wraps a
-  promise-returning function so that concurrent invocations queue rather than
-  overlap. Used where reentrancy would corrupt state.
-
-`lib/globals.d.ts` re-declares `eat()` and `done()` on Q's `Promise` so the
-TypeScript files can see the monkey-patched methods.
+Until 2026-12 the server used the Q library. In `git log` and older pull
+requests, `.fail` is `.catch`, `.fin` is `.finally`, `.done()` is
+`crashOnFailure`, and `.eat()` is `ignoreFailure`.
 
 ### Error codes over error classes
 
@@ -154,14 +145,6 @@ globals are in `lib/globals.d.ts`.
   so it can't cause a circular require.
 - **`any` is where the outside world is untyped**: parsed configs, SockJS
   connections, http-proxy events, caught errors.
-
-### Promises at the seams
-
-Promises are mixed by design: **native `async`/`await` inside**, but
-**`Q.Promise` at the public seam** that callers touch. `launchWorker_p` at
-`lib/worker/app-worker.ts:123` returns `Q.Promise<AppWorker>` while its body is
-`await`-based. Keep that boundary — callers expect to call `.fin()` and
-`.eat()` on what they get back.
 
 ## Things that are *not* conventions here
 
