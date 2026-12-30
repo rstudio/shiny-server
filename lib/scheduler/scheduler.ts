@@ -255,7 +255,7 @@ class Scheduler extends events.EventEmitter {
               !appSpec.settings.appDefaults.preserveLogs){
             logger.trace('Normal exit, deleting log file ' + logFilePath);
 
-            deleteLogFile_p(appSpec, pw, logFilePath);
+            crashOnFailure(deleteLogFile_p(appSpec, pw, logFilePath));
 
           } else {
             logger.trace('Declining to delete log file of successful execution: ' + logFilePath);
