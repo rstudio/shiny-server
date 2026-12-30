@@ -12,10 +12,75 @@
 
 # The name of the document that server.R has as its UI, if any.
 shinyDocument <- NULL
+# Set below. Logs a hint after rmarkdown::run() failed, if there is one.
+hintMissingAppPy <- NULL
 
 local({
   dir_exists <- function(path) {
     utils::file_test('-d', path)
+  }
+
+  # The YAML header of a document; NULL if it's broken.
+  read_header <- function(dir, doc) {
+    tryCatch(rmarkdown::yaml_front_matter(file.path(dir, doc)),
+      error = function(e) {
+        message("Can't read the header of ", doc, ": ", conditionMessage(e))
+        NULL
+      })
+  }
+
+  # The same test as rmarkdown:::is_shiny_prerendered()
+  is_shiny_prerendered <- function(header) {
+    server <- header[["server"]]
+    if (is.list(server)) {
+      server <- server[["type"]]
+    }
+    identical(header[["runtime"]], "shinyrmd") ||
+      identical(header[["runtime"]], "shiny_prerendered") ||
+      identical(server, "shiny")
+  }
+
+  # Quarto turns a Shiny document with Python code into an app.py, which the
+  # routers prefer to documents. If such a document gets here, its app.py is
+  # missing, and the error of rmarkdown::run() doesn't say so.
+  #
+  # Only for after a failure: we can't be sure which language Quarto used (the
+  # code may be in an included file), so this must not stop an app that works.
+  hintMissingAppPy <<- function(dir) {
+    docs <- sort(list.files(dir, "^[^_].*\\.[rq]md$", ignore.case = TRUE),
+      method = "radix")
+    # Like rmarkdown::run(): the main document, else the first one for Shiny.
+    main <- grep("^(index|ui)\\.", docs, ignore.case = TRUE, value = TRUE)
+    if (length(main) > 0) {
+      docs <- main[[1]]
+    }
+    for (doc in docs) {
+      header <- read_header(dir, doc)
+      if (identical(header[["runtime"]], "shiny")) {
+        break
+      }
+      if (!is_shiny_prerendered(header)) {
+        next
+      }
+      code <- readLines(file.path(dir, doc), warn = FALSE)
+      has_chunk <- function(language) {
+        any(grepl(paste0("^\\s*```+\\s*\\{", language, "[ ,}]"), code,
+          ignore.case = TRUE, useBytes = TRUE))
+      }
+      execute <- header[["execute"]]
+      engine <- c(header[["engine"]], if (is.list(execute)) execute[["engine"]])
+      # With R code, or if the header says so, Quarto uses knitr and R. It
+      # always does for an .Rmd.
+      if (grepl("\\.qmd$", doc, ignore.case = TRUE) && has_chunk("python") &&
+          !has_chunk("r") && !("knitr" %in% engine) &&
+          is.null(header[["knitr"]])) {
+        message(doc, " looks like a Shiny document with Python code, but there ",
+          "is no app.py. Run `quarto render ", doc, "`, and copy all the files ",
+          "that it makes, including app.py, to the folder of this app.")
+      }
+      break
+    }
+    invisible()
   }
 
   # Shiny apps can have an R Markdown or Quarto document as their UI, beside
@@ -54,21 +119,8 @@ local({
       return(NULL)
     }
 
-    # The same test as rmarkdown:::is_shiny_prerendered()
     is_prerendered <- function(doc) {
-      tryCatch({
-        header <- rmarkdown::yaml_front_matter(file.path(dir, doc))
-        server <- header[["server"]]
-        if (is.list(server)) {
-          server <- server[["type"]]
-        }
-        identical(header[["runtime"]], "shinyrmd") ||
-          identical(header[["runtime"]], "shiny_prerendered") ||
-          identical(server, "shiny")
-      }, error = function(e) {
-        message("Can't read the header of ", doc, ": ", conditionMessage(e))
-        FALSE
-      })
+      is_shiny_prerendered(read_header(dir, doc))
     }
     # Sorted the same way in every locale: index.Rmd before index.qmd.
     docs <- Filter(is_prerendered, sort(docs, method = "radix"))
@@ -230,7 +282,15 @@ local({
   if (identical(mode, "rmd")){
     if (compareVersion(MIN_RMARKDOWN_VERSION,markdownVer)>0){
       if (markdownVer == "0.0.0"){
-        # rmarkdown not found
+        # rmarkdown not found. It isn't needed for a Quarto document with Python
+        # code; we can't read the header to tell, as that takes rmarkdown.
+        if (length(list.files(Sys.getenv('SHINY_APP'), "\\.qmd$",
+            ignore.case = TRUE)) > 0) {
+          message("If this app is a Quarto document with Python code, it ",
+            "doesn't need rmarkdown, but an app.py. Run `quarto render`, and ",
+            "copy all the files that it makes, including app.py, to the ",
+            "folder of this app.")
+        }
         stop(paste("You are attempting to load an rmarkdown file, but the ",
           "rmarkdown package was not found in the library. Ensure that ",
           "rmarkdown is installed and is available in the Library of the ",
@@ -361,8 +421,13 @@ if (identical(Sys.getenv('SHINY_MODE'), "shiny")){
   }
   library(rmarkdown)
   if (is.null(shinyDocument)) {
-    rmarkdown::run(file=NULL, dir=Sys.getenv('SHINY_APP'),
-      shiny_args=list(port=port,launch.browser=FALSE), auto_reload=FALSE)
+    # Not tryCatch(), which would remove the failed calls from the log.
+    withCallingHandlers(
+      rmarkdown::run(file=NULL, dir=Sys.getenv('SHINY_APP'),
+        shiny_args=list(port=port,launch.browser=FALSE), auto_reload=FALSE),
+      # try(), so that the hint can't hide the error itself.
+      error = function(e) try(hintMissingAppPy(Sys.getenv('SHINY_APP')))
+    )
   } else {
     # Without default_file, run() reads the headers of the other documents, too,
     # and stops if one is broken.

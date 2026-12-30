@@ -227,8 +227,10 @@ Two things worth knowing:
 Matches `^prefix(?:(/)|$)`. If the trailing slash is missing and `res` exists,
 301-redirects to add it, preserving the query string; the app's `prefix` always
 ends in `/` (`lib/router/router.js:206`). Then it reads the app directory to decide
-`settings.mode`: `server.R`/`app.R` → `shiny`, any `*.Rmd`/`*.qmd` → `rmd`,
-`app.py` → `shiny-python`, in that order (the same order `DirectoryRouter` uses).
+`settings.mode`: `server.R`/`app.R` → `shiny`, `app.py` → `shiny-python`, any
+`*.Rmd`/`*.qmd` → `rmd`, in that order (the same order `DirectoryRouter` uses).
+`app.py` beats documents because its name is specific, and because `quarto render`
+turns a `server: shiny` document with Python code into an `app.py` beside it (#574).
 A `server.R` with a document as its UI is `shiny` here; `R/SockJSAdapter.R` sorts
 that out (see `appWorkers.md`). `docs/app-folders.md` lists all of this for users.
 
@@ -258,8 +260,8 @@ a 403 (`lib/router/directory-router.js:80-85`). The blacklist is tested against
 `/%6Cog/` and `//log/` can't spell their way past it (GHSA-jqhf-mcc4-g636).
 
 `$findShinyDir_p` walks the candidates shallowest-first and stops at the first
-directory that looks like an app: `server.R`/`app.R` → `shiny`, `*.Rmd`/`*.qmd` →
-`rmd`, `app.py` → `shiny-python` (`lib/router/directory-router.js:291-324`). It also
+directory that looks like an app: `server.R`/`app.R` → `shiny`, `app.py` →
+`shiny-python`, `*.Rmd`/`*.qmd` → `rmd`. It also
 terminates early if a candidate doesn't exist. So `/foo/bar/baz` where `/foo` is an
 app resolves to `/foo` with `/bar/baz` handed to the app.
 

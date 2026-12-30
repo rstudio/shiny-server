@@ -58,8 +58,22 @@ describe('SingleAppRouter', function() {
     });
   });
 
-  it('prefers a .qmd file over app.py', function() {
-    return modeFor_p(['index.qmd', 'app.py']).then(function(mode) {
+  // Rendering a Quarto document with Python code writes an app.py beside it.
+  it('prefers app.py over .qmd files', function() {
+    return modeFor_p(['app.py', 'index.qmd', 'index.html', 'penguins.qmd'])
+    .then(function(mode) {
+      assert.strictEqual(mode, 'shiny-python');
+    });
+  });
+
+  it('prefers app.py over .Rmd files', function() {
+    return modeFor_p(['app.py', 'index.Rmd', 'report.Rmd']).then(function(mode) {
+      assert.strictEqual(mode, 'shiny-python');
+    });
+  });
+
+  it('runs a .qmd file without app.py as a document', function() {
+    return modeFor_p(['penguins.qmd']).then(function(mode) {
       assert.strictEqual(mode, 'rmd');
     });
   });

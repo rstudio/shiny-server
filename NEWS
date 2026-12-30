@@ -1,6 +1,10 @@
 shiny-server 1.5.28
 --------------------------------------------------------------------------------
 
+* BREAKING CHANGE: A folder with an `app.py` and an `.Rmd` or `.qmd`, but no
+  `app.R` or `server.R`, now runs `app.py`. Previously it ran the document. If you
+  want the document after upgrading, move `app.py` to another folder. (#574)
+
 * The directory listing and error pages no longer load fonts from Google, so they
   need no internet access. The fonts now come with Shiny Server. They have the
   characters of Western European languages; others, such as Cyrillic, now use a
@@ -72,6 +76,11 @@ shiny-server 1.5.28
   said "No UI defined". For all the kinds of apps that Shiny Server can run, see
   https://github.com/rstudio/shiny-server/blob/master/docs/app-folders.md.
   (#466, #564)
+
+* A Quarto document with Python code (`server: shiny`) now works when its `.qmd`
+  is in the app's folder with the rendered files. Previously, Shiny Server took
+  the folder for an R document, and the app didn't start. If `app.py` is missing
+  and R has the `shiny` package, the app's log now says how to make it. (#574)
 
 * The new `reconnect_timeout` directive sets how long, in seconds, a user whose
   connection was interrupted can get back into the same session. It is for the
