@@ -16,6 +16,7 @@ be named explicitly wherever tests are invoked:
 | `npm run test:unit` | `mocha test` only | nothing |
 | `npm run test:integration` | `mocha test/integration` only | nothing |
 | `npm run test:r` | `mocha test/integration-r` — real R processes, and a Python one | R with the `shiny` package. Tests that need more skip themselves: `rmarkdown`, or the virtual environment of `dev/apps/py-hello` (`uv sync --project dev/apps/py-hello`). CI installs all of it, and fails if any test is skipped |
+| `npm run test:browser` | `pytest` in `test/browser` — apps in a real browser | R with the `shiny` package, `uv`, and `uv run playwright install chromium` in that folder |
 
 `test/support/` holds the harness and is deliberately *not* a test directory, so mocha
 never loads it directly.
@@ -40,6 +41,17 @@ re-run `pr-done` too.
 list of which files make a folder an app: each row of its tables has a test (the
 Python rows in `test/router.js`). Change both together. FreeBSD CI has no
 `rmarkdown`, so that file skips itself there.
+
+## In a real browser (`test/browser/`)
+
+Python, with pytest and `shiny.playwright`, whose controls also work for apps in R:
+both have the same browser code. The same app exists in R and in Python, and most
+tests run for both, each with WebSockets and with `disable_protocols websocket`.
+They cover what needs a real browser or its files: file upload and download, and
+continuing a session after its connection drops.
+
+`conftest.py` starts the server as the current user, from this checkout or with the
+command in `SHINY_SERVER`. CI sets that to test the installed .deb.
 
 ## The installed package (`test/package/`)
 

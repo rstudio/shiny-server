@@ -310,8 +310,39 @@ jobs:
             test/package/install-r.sh &&
             test/package/check.sh --no-systemd package/*.deb'
 
-  # The same for the .rpm, on virtual machines: that way there is systemd, and
-  # SELinux is on, as it is by default on these systems.
+  # Uses R and Python apps from the installed .deb in a real browser.
+  test-browser:
+    name: browser tests
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: deb-x64
+          path: package
+      - name: Prefer Ubuntu archive mirrors
+        run: tools/prefer-ubuntu-archive.sh
+      - run: sudo test/package/install-r.sh
+      - run: sudo apt-get install -y --no-install-recommends ./package/*.deb
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv run playwright install --with-deps chromium
+        working-directory: test/browser
+      - run: uv run pytest --tracing retain-on-failure
+        working-directory: test/browser
+        env:
+          SHINY_SERVER: /usr/bin/shiny-server
+      # Open a trace with `playwright show-trace <file>`.
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: browser-traces
+          path: test/browser/test-results
+          if-no-files-found: ignore
+
+  # The same as test-package for the .rpm, on virtual machines: that way there is
+  # systemd, and SELinux is on, as it is by default on these systems.
   test-package-rpm:
     name: installed .rpm (rocky-${{ matrix.version }}, x64)
     needs: package
