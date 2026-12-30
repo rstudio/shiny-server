@@ -1,4 +1,4 @@
-# App order
+# Supported apps
 
 Shiny Server looks at the names of the files in a folder to decide how to run it. This page lists what it runs, and what it doesn't. It applies to `site_dir`, `app_dir`, `user_dirs` and `user_apps`.
 
