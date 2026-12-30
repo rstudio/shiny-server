@@ -163,7 +163,7 @@ describe('ShinyProxy.httpListener', function() {
     return res.done_p.then(function() {
       // 1 has no .prefix, so the prefix check fails and the code reaches for
       // `appSpec.settings.templateDir` to render the 404 -- which throws, and
-      // the outer .fail() turns that into a 500. An ugly answer, but an
+      // the outer catch turns that into a 500. An ugly answer, but an
       // unmistakable one: a truthy non-true value is emphatically not treated
       // as "the router already handled it".
       assert.strictEqual(res.statusCode, 500);

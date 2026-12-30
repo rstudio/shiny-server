@@ -53,7 +53,7 @@ describe('proxy', function() {
       // req._parsedUrl only exists as a side effect of parseurl caching inside
       // Express's router, so it is a private-API dependency that an Express
       // upgrade could remove. If it disappeared, that line would throw a
-      // TypeError, which the surrounding .fail() turns into a 500 "Invalid
+      // TypeError, which the surrounding catch turns into a 500 "Invalid
       // application configuration" -- so a 200 here is the real assertion.
       return server.get_p('/myapp/?foo=bar&baz=1').then(function(r) {
         assert.strictEqual(r.status, 200);
