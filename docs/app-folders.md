@@ -19,7 +19,9 @@ These need the `shiny` package. A document as the UI also needs `rmarkdown` 2.10
 
 Shiny ignores `app.R` if there is a `server.R`, even one without a UI. Keep only one of them.
 
-For a document as the UI, the name must be exactly `server.R`, with an upper-case `R`. Documents in the folder of an app that has its own UI don't change the app.
+The names `app.r`, `server.r` and `ui.r`, with a lower-case `r`, work as well. The one exception is row 3: it needs `server.R`, because the `rmarkdown` package doesn't look for `server.r`.
+
+Documents in the folder of an app that has its own UI don't change the app.
 
 ## Documents
 

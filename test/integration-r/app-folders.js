@@ -84,6 +84,20 @@ var APPS = [
     page: /from app\.R/, files: {'app.R': APP_R}
   },
   {
+    // These two only show something where file names are case-sensitive, as on
+    // Linux.
+    name: 'runs app.r', dir: 'only-app-r-lower', noServer: true,
+    page: /from app\.R/, files: {'app.r': APP_R}
+  },
+  {
+    name: 'runs server.r with ui.r', dir: 'server-ui-lower', noServer: true,
+    page: /from ui\.R/, live: FROM_SERVER_R,
+    files: {
+      'server.r': SERVER_R,
+      'ui.r': 'fluidPage(h1("from ui.R"), textOutput("t"))\n'
+    }
+  },
+  {
     name: 'prefers server.R to app.R', dir: 'server-ui-app',
     page: /from ui\.R/, live: FROM_SERVER_R,
     files: {
