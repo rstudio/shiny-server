@@ -364,8 +364,9 @@ worth:
   `RedirectRouter`) — covered end-to-end by `test/integration/`, but not unit-tested;
   they are pure-ish functions that would be easy to test directly.
 - `lib/transport/tcp.ts`, `unix-socket.ts`; `lib/worker/app-worker-handle.ts`.
-- `lib/main.ts` (the CLI wrapper), `lib/core/permissions.ts`, `fsutil.ts`,
-  `connect-util.ts`, `url-util.ts`, `shutdown.ts`.
+- `lib/core/permissions.ts`, `connect-util.ts`, `url-util.ts`, `shutdown.ts`.
+- `lib/main.ts`: `test/integration/main.ts` starts it as a process and checks its exit
+  status and reloading, but not the pidfile, SIGUSR1 or `--memlog`.
 
 ## Fixtures
 

@@ -572,6 +572,56 @@ describe("app-worker", () => {
   });
 });
 
+describe("kill", () => {
+  let worker, clock, signals, restoreTimers;
+
+  beforeEach(async () => {
+    const { appSpec, pw, endpoint, logFilePath, workerId } =
+      await createBaselineInput();
+    worker = await testLaunchWorker_p(
+      appSpec, logFilePath, pw, endpoint, workerId, false);
+    clock = sinon.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    // rewire gave the module its own copies.
+    restoreTimers = app_worker.__set__({ setTimeout, clearTimeout });
+    signals = sinon.stub(process, "kill");
+  });
+
+  afterEach(() => {
+    signals.restore();
+    restoreTimers();
+    clock.restore();
+    worker.$proc.removeAllListeners("exit");
+    worker.$proc.die(0);
+  });
+
+  it("asks nicely first, and insists after 20 seconds", () => {
+    worker.kill();
+    clock.tick(19999);
+    assert.deepStrictEqual(signals.args, [[9999, "SIGINT"]]);
+    clock.tick(1);
+    assert.deepStrictEqual(signals.args, [
+      [9999, "SIGINT"],
+      [9999, "SIGTERM"],
+    ]);
+  });
+
+  it("does not insist once the process is gone, since its ID may be reused", async () => {
+    worker.kill();
+    worker.$proc.emit("exit", 0, null);
+    await worker.getExit_p();
+    await new Promise((resolve) => setImmediate(resolve));
+    clock.tick(30000);
+    assert.deepStrictEqual(signals.args, [[9999, "SIGINT"]]);
+  });
+
+  it("does nothing after the process has exited", () => {
+    worker.$proc.emit("exit", 0, null);
+    worker.kill();
+    worker.kill(true);
+    assert.deepStrictEqual(signals.args, []);
+  });
+});
+
 describe("wrapWithUserSwitch", () => {
   const wrapWithUserSwitch = app_worker.__get__("wrapWithUserSwitch");
 

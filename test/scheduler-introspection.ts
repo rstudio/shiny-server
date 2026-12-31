@@ -141,6 +141,71 @@ describe('Scheduler introspection', function() {
     });
   });
 
+  describe('when the app exits', function() {
+    var connects;
+    var free;
+    var vacant;
+
+    beforeEach(function() {
+      connects = true;
+      free = sinon.spy();
+      vacant = sinon.spy();
+      var eventBus = new SimpleEventBus();
+      eventBus.on('vacantSched', vacant);
+      scheduler = new Scheduler(eventBus, appSpec);
+      scheduler.setTransport({
+        alloc_p: function() {
+          return Q({
+            getLogFileSuffix: function() { return '1234'; },
+            ToString: function() { return 'Port 1234'; },
+            toString: function() { return 'port 1234'; },
+            connect_p: function() { return Q(connects); },
+            free: free
+          });
+        }
+      });
+    });
+
+    function assertCleanedUp() {
+      assert.deepStrictEqual(Object.keys(scheduler.$workers), []);
+      sinon.assert.calledOnceWithExactly(vacant, appSpec.getKey());
+      sinon.assert.calledOnce(free);
+    }
+
+    it('before it listens, fails the launch, with the path of its log', async function() {
+      connects = false;
+      var launched = scheduler.spawnWorker(appSpec).getAppWorkerHandle_p();
+      await completeLaunch();
+      exitDeferred.resolve({code: 1});
+      await assert.rejects(Promise.resolve(launched), function(err: any) {
+        assert.strictEqual(err.message, 'The application exited during initialization.');
+        assert.match(err.consoleLogFile, /^\/tmp\/01_hello-jeff-.*-1234\.log$/);
+        return true;
+      });
+      assertCleanedUp();
+    });
+
+    it('later, forgets the worker and tells the handle', async function() {
+      var launched = scheduler.spawnWorker(appSpec).getAppWorkerHandle_p();
+      await completeLaunch();
+      var handle = await launched;
+      exitDeferred.resolve({code: 1});
+      assert.deepStrictEqual(await handle.exitPromise, {code: 1});
+      assertCleanedUp();
+    });
+
+    it('fails the launch, with the path of its log, if it never started', async function() {
+      var launched = scheduler.spawnWorker(appSpec).getAppWorkerHandle_p();
+      launchDeferred.reject(new Error('no such app'));
+      await assert.rejects(Promise.resolve(launched), function(err: any) {
+        assert.strictEqual(err.message, 'no such app');
+        assert.match(err.consoleLogFile, /-1234\.log$/);
+        return true;
+      });
+      assertCleanedUp();
+    });
+  });
+
   describe('dump()', function() {
     var logged;
     var origLog;
