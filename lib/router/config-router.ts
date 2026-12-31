@@ -19,7 +19,6 @@ import iputil = require('../core/iputil');
 import map = require('../core/map');
 import paths = require('../core/paths');
 import permissions = require('../core/permissions');
-import Q = require('q');
 import router = require('./router');
 import url_util = require('../core/url-util');
 import UserDirsRouter = require('./user-dirs-router');
@@ -44,16 +43,14 @@ function resolveRunAsUsers(users: string[] | undefined) {
   });
 }
 
-export function createRouter_p(configPath: string, schedulerRegistry: SchedulerRegistry) {
-  return config.read_p(
+export async function createRouter_p(configPath: string, schedulerRegistry: SchedulerRegistry) {
+  var conf = await config.read_p(
     configPath, 
-    paths.projectFile('config/shiny-server-rules.config'))
-  .then(function(conf) {
-    checkPermissions(conf);
-    // So that a reload also applies changes to accounts and their groups.
-    userDb.forget();
-    return new ConfigRouter(conf, schedulerRegistry);
-  });
+    paths.projectFile('config/shiny-server-rules.config'));
+  checkPermissions(conf);
+  // So that a reload also applies changes to accounts and their groups.
+  userDb.forget();
+  return new ConfigRouter(conf, schedulerRegistry);
 }
 
 function checkPermissions(conf: config.ConfigNode) {
@@ -179,14 +176,14 @@ class ConfigRouter {
 
   // Only the server that matches the request best is asked, even if it has no
   // answer: that can mean "not allowed", and another server has other settings.
-  getAppSpec_p(req: Request, res?: Response): Q.Promise<any> {
+  async getAppSpec_p(req: Request, res?: Response): Promise<any> {
     var scored = _.map(this.servers, function(server) {
       return {server: server, score: server.getScore(req)};
     });
     // The first of those with the highest score.
     var best: any = scored.length && _.max(scored, 'score');
     if (!best || best.score <= 0)
-      return Q.resolve(null);
+      return null;
     return best.server.getAppSpec_p(req, res);
   }
 
@@ -390,7 +387,7 @@ class ServerRouter {
     return score;
   }
 
-  getAppSpec_p(req: Request, res?: Response): Q.Promise<any> {
+  async getAppSpec_p(req: Request, res?: Response): Promise<any> {
     assert(this.getScore(req) > 0);
 
     // Attach the templateDir directly to the request so that we can properly
@@ -414,7 +411,7 @@ class ServerRouter {
       });
     });
     if (!matches.length)
-      return Q.resolve(null);
+      return null;
 
     // Only the innermost location is asked, even if it has no answer: that can
     // mean "not allowed", and an outer one has other settings, such as run_as.
@@ -432,10 +429,10 @@ class ServerRouter {
     // SockJS has no `res` to redirect. The target can be this same URL, because
     // the parser escapes some characters itself.
     if (!res || target === req.url)
-      return Q.resolve(null);
+      return null;
     res.writeHead(301, {'Location': target});
     res.end();
-    return Q.resolve(true);
+    return true;
   }
 }
 

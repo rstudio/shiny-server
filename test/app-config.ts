@@ -14,10 +14,10 @@
 var AppConfig = require('../dist/config/app-config').AppConfig;
 var SimpleEventBus = require('../dist/events/simple-event-bus');
 var LocalConfigRouter = require('../dist/router/local-config-router');
+var assert = require('assert');
 var fs = require('fs');
 var os = require('os');
 var path = require('path');
-var Q = require('q');
 var rewire = require('rewire');
 var sinon = require('sinon');
 var support = require('./support/read-as-user.ts');
@@ -185,13 +185,13 @@ describe('AppConfig', function(){
     fs.writeFileSync(path.join(dir, '.shiny_app.conf'),
       'bookmark_state_dir /home/attacker/evil;\napp_idle_timeout 10;\n');
     var router = new LocalConfigRouter({
-      getAppSpec_p: function() {
-        return Q({
+      getAppSpec_p: async function() {
+        return {
           appDir: dir,
           runAs: os.userInfo().username,
           getKey: function() { return 'key'; },
           settings: {appDefaults: {idleTimeout: 5, bookmarkStateDir: '/server/bookmarks'}}
-        });
+        };
       }
     }, new SimpleEventBus());
     router.setAppOverride(true);
@@ -199,9 +199,33 @@ describe('AppConfig', function(){
       // The file was read, and only this directive was ignored.
       appSpec.settings.appDefaults.idleTimeout.should.equal(10);
       appSpec.settings.appDefaults.bookmarkStateDir.should.equal('/server/bookmarks');
-    }).fin(function() {
+    }).finally(function() {
       fs.rmSync(dir, {recursive: true, force: true});
     });
+  });
+
+  it('refuses an app with an invalid .shiny_app.conf every time', async function(){
+    var dir = fs.mkdtempSync(path.join(os.tmpdir(), 'app-config-'));
+    fs.writeFileSync(path.join(dir, '.shiny_app.conf'), 'no_such_directive 1;\n');
+    var router = new LocalConfigRouter({
+      getAppSpec_p: async function() {
+        return {
+          appDir: dir,
+          runAs: os.userInfo().username,
+          getKey: function() { return 'key'; },
+          settings: {}
+        };
+      }
+    }, new SimpleEventBus());
+    router.setAppOverride(true);
+    try {
+      // The second time, the answer comes from the cache.
+      for (var i = 0; i < 2; i++)
+        await assert.rejects(router.getAppSpec_p({}, {}),
+          /Invalid local app configuration file: .*no_such_directive/);
+    } finally {
+      fs.rmSync(dir, {recursive: true, force: true});
+    }
   });
 
   describe('warning about an ignored bookmark_state_dir', function(){

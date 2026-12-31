@@ -17,7 +17,6 @@ var util = require('util');
 var _ = require('underscore');
 var fs = require('fs');
 var rewire = require("rewire");
-var Q = require('q');
 var sinon = require('sinon');
 var paths = require('../dist/core/paths');
 var userDb = require('../dist/core/user-db');
@@ -67,8 +66,7 @@ describe('Nested locations', function() {
       locA.$dirIndex.should.equal(true);
       locA.$root.should.equal('/srv/shiny-server');
     })
-    .then(done, done)
-    .done();
+    .then(done, done);
   });
 
   testBadConfig(

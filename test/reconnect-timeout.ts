@@ -22,7 +22,6 @@ var fs = require('fs');
 var os = require('os');
 var path = require('path');
 var sinon = require('sinon');
-var Q = require('q');
 var config = require('../dist/config/config');
 var paths = require('../dist/core/paths');
 var configRouterUtil = require('../dist/router/config-router-util');
@@ -113,13 +112,13 @@ describe('reconnect_timeout', function() {
       'reconnect_timeout 999;\napp_idle_timeout 10;\n');
     var warn = sinon.stub(logger, 'warn');
     var router = new LocalConfigRouter({
-      getAppSpec_p: function() {
-        return Q({
+      getAppSpec_p: async function() {
+        return {
           appDir: dir,
           runAs: os.userInfo().username,
           getKey: function() { return 'key'; },
           settings: {appDefaults: {idleTimeout: 5, reconnectTimeout: 60}}
-        });
+        };
       }
     }, new SimpleEventBus());
     router.setAppOverride(true);
@@ -128,7 +127,7 @@ describe('reconnect_timeout', function() {
       assert.strictEqual(appSpec.settings.appDefaults.reconnectTimeout, 60);
       assert.strictEqual(warn.callCount, 1);
       assert.match(warn.firstCall.args[0], /Ignoring reconnect_timeout/);
-    }).fin(function() {
+    }).finally(function() {
       warn.restore();
       fs.rmSync(dir, {recursive: true, force: true});
     });
@@ -142,7 +141,7 @@ describe('reconnect_timeout', function() {
     var clock;
 
     beforeEach(function() {
-      // See the comment in test/scheduler.ts: faking nextTick wedges Q.
+      // See the comment in test/scheduler.ts.
       clock = sinon.useFakeTimers({toNotFake: ['nextTick', 'queueMicrotask']});
     });
 

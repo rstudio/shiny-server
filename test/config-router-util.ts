@@ -19,7 +19,7 @@ const sinon = require('sinon');
 const config = require('../dist/config/config');
 const ConfigNode = config.ConfigNode;
 const _ = require('underscore');
-const Q = require('q');
+const { promisify } = require('util');
 
 const should = require('should'); // need the static functions.
 
@@ -168,14 +168,14 @@ describe("fs.fchown", () => {
   // allowing a string.
   it("accepts file permission mode as string", async () => {
     const tmpfile = path.join(os.tmpdir(), "shiny_server_fs_chown_test.txt");
-    const fd = await Q.nfcall(fs.open, tmpfile, "a");
+    const fd = await promisify(fs.open)(tmpfile, "a");
     try {
 
-      await Q.nfcall(fs.fchmod, fd, "651");
-      assert.equal((await Q.nfcall(fs.fstat, fd)).mode & 0o777, 0o651);
+      await promisify(fs.fchmod)(fd, "651");
+      assert.equal((await promisify(fs.fstat)(fd)).mode & 0o777, 0o651);
 
-      await Q.nfcall(fs.fchmod, fd, "723");
-      assert.equal((await Q.nfcall(fs.fstat, fd)).mode & 0o777, 0o723);
+      await promisify(fs.fchmod)(fd, "723");
+      assert.equal((await promisify(fs.fstat)(fd)).mode & 0o777, 0o723);
 
     } finally {
       fs.closeSync(fd);

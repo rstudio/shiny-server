@@ -15,6 +15,7 @@ var assert = require('assert');
 var fs = require('fs');
 var os = require('os');
 var path = require('path');
+var sinon = require('sinon');
 var SingleAppRouter = require('../dist/router/router').SingleAppRouter;
 
 describe('SingleAppRouter', function() {
@@ -38,6 +39,25 @@ describe('SingleAppRouter', function() {
       return appSpec.settings.mode;
     });
   }
+
+  it('answers 500 if it can show neither the index.html nor an error page', async function() {
+    ['report.Rmd', 'index.html'].forEach(name => fs.writeFileSync(path.join(dir, name), ''));
+    fs.mkdirSync(path.join(dir, 'error-500.html'));  // Not a template.
+    var router = new SingleAppRouter(dir, 'shiny', '/app', dir, {templateDir: dir});
+    var readFile = sinon.stub(fs.promises, 'readFile').rejects(new Error('unreadable'));
+    var logError = sinon.stub(logger, 'error');
+    try {
+      var res: any = {headersSent: false, statusCode: 200};
+      var ended = new Promise<void>(resolve => { res.end = resolve; });
+      assert.strictEqual(await router.getAppSpec_p({url: '/app/'}, res), true);
+      await ended;
+      assert.strictEqual(res.statusCode, 500);
+      assert.match(logError.firstCall.args[0], /Error serving .*index\.html/);
+    } finally {
+      readFile.restore();
+      logError.restore();
+    }
+  });
 
   it('runs app.py as a Python app', function() {
     return modeFor_p(['app.py']).then(function(mode) {

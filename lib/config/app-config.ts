@@ -18,7 +18,6 @@ import readAsUser = require('../core/read-as-user');
 import paths = require('../core/paths');
 import path = require('path');
 import _ = require('underscore');
-import Q = require('q');
 import type { AppSpec } from '../worker/app-spec';
 import type { EventEmitter } from 'events';
 
@@ -34,7 +33,7 @@ export class AppConfig {
     });
   }
 
-  readConfig_p(appSpec: AppSpec) {
+  async readConfig_p(appSpec: AppSpec) {
     var key = appSpec.getKey();
     if (_.has(this.$cache, key)){
       // We already have this appSpec cached, just return it.
@@ -42,8 +41,6 @@ export class AppConfig {
     }
 
     var appDir = appSpec.appDir;
-
-    var self = this;
 
     // In a home directory, that user. Elsewhere, the account apps run as.
     var readFilesAs = appSpec.settings.readFilesAs ||
@@ -54,23 +51,20 @@ export class AppConfig {
       return conf;
     }
 
-    return findConfig_p(appDir)
-    .then(function(confPath){
-      var schemaPath = paths.projectFile('config/shiny-server-rules.config');
-
-      var conf = config.read_p(
-        confPath, 
-        schemaPath)
-      .then(function(conf) { return warnIfIgnored(conf, confPath); });
-
-      // Cache the response for later use.
-      self.$cache[key] = Q.fcall(function(){ return conf;});
-      return conf;
-    }, function(err){
-      // No app configuration file found. Return null.
-      self.$cache[key] = Q.fcall(function(){ return null;});
+    var confPath: string;
+    try {
+      confPath = await findConfig_p(appDir);
+    } catch(err) {
+      // No app configuration file found. Cache that, too.
+      this.$cache[key] = null;
       return null;
-    });
+    }
+
+    // Cache the response for later use. If the file is invalid, every request
+    // is told so.
+    var local_p = readLocalConfig_p(confPath);
+    this.$cache[key] = local_p;
+    return local_p;
   }
   
   /**
@@ -113,15 +107,19 @@ export class AppConfig {
  * @return A promise resolving to the path of the application-specific
  *   configuration file
  */
-function findConfig_p(appDir: string){
+async function findConfig_p(appDir: string){
   var filePath = path.join(appDir, ".shiny_app.conf");
-  return fsutil.safeStat_p(filePath)
-  .then(function(stat: any){
-    if (stat && stat.isFile()){
-      return (filePath);
-    }
-    throw new Error('Invalid app configuration file.');
-  });
+  var stat = await fsutil.safeStat_p(filePath);
+  if (stat && stat.isFile()){
+    return filePath;
+  }
+  throw new Error('Invalid app configuration file.');
+}
+
+/** Reads and parses the app-specific config at `confPath`. */
+async function readLocalConfig_p(confPath: string) {
+  var schemaPath = paths.projectFile('config/shiny-server-rules.config');
+  return warnIfIgnored(await config.read_p(confPath, schemaPath), confPath);
 }
 
 /**
@@ -131,26 +129,26 @@ function findConfig_p(appDir: string){
  * The two cases are deliberately indistinguishable: otherwise a symlink here
  * would reveal whether a file the user can't see exists.
  */
-function readUserConfig_p(username: string, appDir: string) {
+async function readUserConfig_p(username: string, appDir: string) {
   var filePath = path.join(appDir, ".shiny_app.conf");
   // If the lookup itself fails, so does this: the file may have settings that
   // matter.
-  return Q(readAsUser.lookupFileUser(username))
-  .then(function(user) {
-    if (!user)
-      return null;
+  var user = await readAsUser.lookupFileUser(username);
+  if (!user)
+    return null;
 
-    return Q(readAsUser.readFileAsUser(user, filePath))
-    .then(function(data) {
-      var schemaPath = paths.projectFile('config/shiny-server-rules.config');
-      return config.readData_p(data.toString('utf8'), filePath, schemaPath)
-      .then(function(conf) { return warnIfIgnored(conf, filePath); });
-    }, function(err) {
-      if (err.code !== 'ENOENT')
-        logger.warn('Ignoring ' + filePath + ': ' + err.message);
-      return null;
-    });
-  });
+  var data: Buffer;
+  try {
+    data = await readAsUser.readFileAsUser(user, filePath);
+  } catch(err: any) {
+    if (err.code !== 'ENOENT')
+      logger.warn('Ignoring ' + filePath + ': ' + err.message);
+    return null;
+  }
+
+  var schemaPath = paths.projectFile('config/shiny-server-rules.config');
+  return warnIfIgnored(
+    await config.readData_p(data.toString('utf8'), filePath, schemaPath), filePath);
 }
 
 /**

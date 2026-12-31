@@ -11,7 +11,6 @@
  *
  */
 import fs = require('fs');
-import Q = require('q');
 import _ = require('underscore');
 import parser = require('./parser');
 import schema = require('./schema');
@@ -23,11 +22,9 @@ import schema = require('./schema');
  * @param {String} path File path for the config file.
  * @returns {Promise} Promise that resolves to ConfigNode.
  */
-export function read_p(path: string, schemaPath: string) {
-  return Q.nfcall(fs.readFile, path, 'utf8')
-  .then(function(cdata: any) {
-    return readData_p(cdata, path, schemaPath);
-  });
+export async function read_p(path: string, schemaPath: string) {
+  var cdata = await fs.promises.readFile(path, 'utf8');
+  return readData_p(cdata, path, schemaPath);
 }
 
 /**
@@ -38,11 +35,9 @@ export function read_p(path: string, schemaPath: string) {
  * @param {String} schemaPath File path for the schema.
  * @returns {Promise} Promise that resolves to ConfigNode.
  */
-export function readData_p(cdata: string, pathHint: string, schemaPath: string) {
-  return Q.nfcall(fs.readFile, schemaPath, 'utf8')
-  .then(function(sdata: any) {
-    return schema.applySchema(parse(cdata, pathHint), parse(sdata, schemaPath));
-  });
+export async function readData_p(cdata: string, pathHint: string, schemaPath: string) {
+  var sdata = await fs.promises.readFile(schemaPath, 'utf8');
+  return schema.applySchema(parse(cdata, pathHint), parse(sdata, schemaPath));
 }
 
 /**

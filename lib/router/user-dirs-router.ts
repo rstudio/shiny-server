@@ -11,8 +11,6 @@
  *
  */
 
-import Q = require('q');
-import '../core/qutil';
 import userDb = require('../core/user-db');
 import regexp_quote = require('../core/re-quote');
 import path = require('path');
@@ -46,12 +44,12 @@ class UserDirsRouter {
         '^' + regexp_quote(prefix) + '/([^/]+)(?=/|$)');
   }
 
-  getAppSpec_p(req: Request, res?: Response): Q.Promise<any> {
+  async getAppSpec_p(req: Request, res?: Response): Promise<any> {
     var self = this;
     var reqUrl = url_util.parseRequestUrl(req.url);
     var m = this.$rePath.exec(reqUrl.pathname!);
     if (!m)
-      return Q(null);
+      return null;
 
     var prefix = m[0];
 
@@ -71,47 +69,36 @@ class UserDirsRouter {
 
     // A missing user or nonmember falls through (null -> 404), exactly as
     // before; operational lookup errors reject.
-    return Q(userDb.lookupUser_p(username))
-    .then(function(pw) {
-      if (!pw)
+    var pw = await userDb.lookupUser_p(username);
+    if (!pw)
+      return null;
+
+    if (self.$groups.length) {
+      // Check if user is a member of one of the required groups
+      var gids = await userDb.getGroupIds_p(username);
+      if (!gids || !_.intersection(gids, self.$groups).length)
         return null;
+    }
 
-      var membership_p;
-      if (self.$groups.length) {
-        // Check if user is a member of one of the required groups
-        membership_p = Q(userDb.getGroupIds_p(username))
-        .then(function(gids) {
-          return !!gids && _.intersection(gids, self.$groups).length > 0;
-        });
-      } else {
-        membership_p = Q(true);
-      }
+    var dir = path.join(pw.home, 'ShinyApps');
+    var logDir = path.join(pw.home, 'ShinyApps', 'log');
+    var settings = JSON.parse(JSON.stringify(self.$settings));
 
-      return membership_p.then(function(isMember) {
-        if (!isMember)
-          return null;
+    // Tells the code that handles this app later whose permissions apply:
+    // the local .shiny_app.conf reader, the error pages' log tail, and the
+    // code that creates and deletes the app's logs (see
+    // lib/core/user-log.ts).
+    settings.readFilesAs = username;
 
-        var dir = path.join(pw.home, 'ShinyApps');
-        var logDir = path.join(pw.home, 'ShinyApps', 'log');
-        var settings = JSON.parse(JSON.stringify(self.$settings));
+    var dirRouter = new DirectoryRouter(dir, runas, self.$dirIndex, prefix,
+      logDir, settings, /^(\/)?log(\/)?/, // Exclude log dir.
+      // Everything under ~/ShinyApps is controlled by this user, including
+      // symlinks and hard links that can lead anywhere on the system. Root
+      // may only read from it what this user could read; see
+      // lib/core/read-as-user.ts.
+      username);
 
-        // Tells the code that handles this app later whose permissions apply:
-        // the local .shiny_app.conf reader, the error pages' log tail, and the
-        // code that creates and deletes the app's logs (see
-        // lib/core/user-log.ts).
-        settings.readFilesAs = username;
-
-        var dirRouter = new DirectoryRouter(dir, runas, self.$dirIndex, prefix,
-          logDir, settings, /^(\/)?log(\/)?/, // Exclude log dir.
-          // Everything under ~/ShinyApps is controlled by this user, including
-          // symlinks and hard links that can lead anywhere on the system. Root
-          // may only read from it what this user could read; see
-          // lib/core/read-as-user.ts.
-          username);
-
-        return dirRouter.getAppSpec_p(req, res);
-      });
-    });
+    return dirRouter.getAppSpec_p(req, res);
   }
 }
 
