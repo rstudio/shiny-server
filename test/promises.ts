@@ -1,5 +1,5 @@
 /*
- * test/qutil.ts
+ * test/promises.ts
  *
  * Copyright (C) 2026 by Posit Software, PBC
  *
@@ -11,30 +11,27 @@
  *
  */
 
-// These helpers had no coverage at all, which is uncomfortable given that
-// forEachPromise_p *is* the router chain's control flow and map_p's sequencing
-// is load-bearing. They are also the code most likely to be rewritten when Q is
-// replaced with native promises, so pin the semantics -- including the ones a
-// naive port would get wrong.
+// forEachPromise_p is the router chain's control flow, and map_p works through
+// a folder one entry at a time. Both were written for the Q library; these
+// tests, too, so they also pin what the server relied on then.
 
 var assert = require('assert');
-var Q = require('q');
-var qutil = require('../dist/core/qutil');
+var promises = require('../dist/core/promises');
 
 function delay(ms) {
   return new Promise(function(resolve) { setTimeout(resolve, ms); });
 }
 
-describe('qutil.forEachPromise_p', function() {
+describe('promises.forEachPromise_p', function() {
   // Accepts anything that isn't null/undefined, which is how the router chain
   // uses it: an AppSpec (or `true`) is a hit, a falsy value means "not mine".
   function acceptTruthy(x) { return !!x; }
 
   it('resolves with the first accepted value', function() {
     var seen = [];
-    return qutil.forEachPromise_p(
+    return promises.forEachPromise_p(
       ['a', 'b', 'c'],
-      function(item) { seen.push(item); return Q.resolve(item === 'a' ? 'hit' : null); },
+      function(item) { seen.push(item); return Promise.resolve(item === 'a' ? 'hit' : null); },
       acceptTruthy,
       'fallback'
     )
@@ -47,9 +44,9 @@ describe('qutil.forEachPromise_p', function() {
 
   it('skips rejected candidates and keeps going', function() {
     var seen = [];
-    return qutil.forEachPromise_p(
+    return promises.forEachPromise_p(
       ['a', 'b', 'c'],
-      function(item) { seen.push(item); return Q.resolve(item === 'c' ? 'hit' : null); },
+      function(item) { seen.push(item); return Promise.resolve(item === 'c' ? 'hit' : null); },
       acceptTruthy,
       'fallback'
     )
@@ -61,13 +58,13 @@ describe('qutil.forEachPromise_p', function() {
 
   it('visits the array strictly in order', function() {
     var seen = [];
-    return qutil.forEachPromise_p(
+    return promises.forEachPromise_p(
       [1, 2, 3, 4],
       function(item) {
         seen.push(item);
         // Resolve on a delay that is *longer* for earlier items, so a
         // concurrent implementation would produce a different order.
-        return Q.delay(null, (5 - item) * 5);
+        return delay((5 - item) * 5);
       },
       acceptTruthy,
       'fallback'
@@ -78,9 +75,9 @@ describe('qutil.forEachPromise_p', function() {
   });
 
   it('resolves with defaultValue when nothing is accepted', function() {
-    return qutil.forEachPromise_p(
+    return promises.forEachPromise_p(
       ['a', 'b'],
-      function() { return Q.resolve(null); },
+      function() { return Promise.resolve(null); },
       acceptTruthy,
       'fallback'
     )
@@ -91,9 +88,9 @@ describe('qutil.forEachPromise_p', function() {
 
   it('resolves with defaultValue for an empty array without calling the iterator', function() {
     var called = false;
-    return qutil.forEachPromise_p(
+    return promises.forEachPromise_p(
       [],
-      function() { called = true; return Q.resolve('x'); },
+      function() { called = true; return Promise.resolve('x'); },
       acceptTruthy,
       'fallback'
     )
@@ -105,12 +102,12 @@ describe('qutil.forEachPromise_p', function() {
 
   it('rejects the whole operation if any iterator promise rejects', function() {
     var seen = [];
-    return qutil.forEachPromise_p(
+    return promises.forEachPromise_p(
       ['a', 'b', 'c'],
       function(item) {
         seen.push(item);
-        if (item === 'b') return Q.reject(new Error('boom'));
-        return Q.resolve(null);
+        if (item === 'b') return Promise.reject(new Error('boom'));
+        return Promise.resolve(null);
       },
       acceptTruthy,
       'fallback'
@@ -126,10 +123,7 @@ describe('qutil.forEachPromise_p', function() {
   });
 
   it('rejects if the iterator throws synchronously', function() {
-    // The try/catch around the iterator call matters: without it the throw
-    // would escape tryNext() and become an unhandled exception rather than a
-    // rejection, because tryNext is called from a promise callback.
-    return qutil.forEachPromise_p(
+    return promises.forEachPromise_p(
       ['a'],
       function() { throw new Error('sync boom'); },
       acceptTruthy,
@@ -144,9 +138,9 @@ describe('qutil.forEachPromise_p', function() {
   it('treats an accepted falsy value as a hit if accept says so', function() {
     // accept() is what decides, not truthiness. The router chain relies on
     // this to let `true` and an AppSpec both count as hits.
-    return qutil.forEachPromise_p(
+    return promises.forEachPromise_p(
       ['a', 'b'],
-      function(item) { return Q.resolve(item === 'b' ? 0 : null); },
+      function(item) { return Promise.resolve(item === 'b' ? 0 : null); },
       function(x) { return x !== null; },
       'fallback'
     )
@@ -156,10 +150,10 @@ describe('qutil.forEachPromise_p', function() {
   });
 });
 
-describe('qutil.map_p', function() {
+describe('promises.map_p', function() {
   it('resolves to the results in input order', function() {
-    return qutil.map_p([1, 2, 3], function(n) {
-      return Q.resolve(n * 10);
+    return promises.map_p([1, 2, 3], function(n) {
+      return Promise.resolve(n * 10);
     })
     .then(function(results) {
       assert.deepStrictEqual(results, [10, 20, 30]);
@@ -173,11 +167,11 @@ describe('qutil.map_p', function() {
     var maxInFlight = 0;
     var order = [];
 
-    return qutil.map_p([1, 2, 3, 4], function(n) {
+    return promises.map_p([1, 2, 3, 4], function(n) {
       inFlight++;
       maxInFlight = Math.max(maxInFlight, inFlight);
       order.push('start ' + n);
-      return Q.delay(null, (5 - n) * 5).then(function() {
+      return delay((5 - n) * 5).then(function() {
         order.push('end ' + n);
         inFlight--;
         return n;
@@ -196,7 +190,7 @@ describe('qutil.map_p', function() {
   });
 
   it('resolves to an empty array for an empty collection', function() {
-    return qutil.map_p([], function() {
+    return promises.map_p([], function() {
       throw new Error('should not be called');
     })
     .then(function(results) {
@@ -206,9 +200,9 @@ describe('qutil.map_p', function() {
 
   it('rejects and stops on the first failure', function() {
     var seen = [];
-    return qutil.map_p([1, 2, 3], function(n) {
+    return promises.map_p([1, 2, 3], function(n) {
       seen.push(n);
-      return n === 2 ? Q.reject(new Error('boom')) : Q.resolve(n);
+      return n === 2 ? Promise.reject(new Error('boom')) : Promise.resolve(n);
     })
     .then(
       function() { throw new Error('should have rejected'); },
@@ -221,7 +215,7 @@ describe('qutil.map_p', function() {
   });
 });
 
-describe('qutil.serialized', function() {
+describe('promises.serialized', function() {
   // This is what guards config reload on SIGHUP: two signals in quick
   // succession must not run two reloads over the same mutable object graph.
 
@@ -230,7 +224,7 @@ describe('qutil.serialized', function() {
     var maxInFlight = 0;
     var completions = [];
 
-    var work = qutil.serialized(function(label, delayMs) {
+    var work = promises.serialized(function(label, delayMs) {
       inFlight++;
       maxInFlight = Math.max(maxInFlight, inFlight);
       return delay(delayMs).then(function() {
@@ -252,7 +246,7 @@ describe('qutil.serialized', function() {
 
   it('runs a queued invocation even if the one ahead of it fails', function() {
     var completions = [];
-    var work = qutil.serialized(function(label, shouldFail) {
+    var work = promises.serialized(function(label, shouldFail) {
       return delay(5).then(function() {
         completions.push(label);
         if (shouldFail) throw new Error('boom-' + label);
@@ -287,7 +281,7 @@ describe('qutil.serialized', function() {
   // user is loadConfig_p in lib/server-init.ts, whose queued caller is the SIGHUP
   // handler, and that ignores failures.
   it('reports the *previous* invocation\'s outcome to a queued caller', function() {
-    var work = qutil.serialized(function(label) {
+    var work = promises.serialized(function(label) {
       return delay(5).then(function() { return label; });
     });
 
@@ -303,7 +297,7 @@ describe('qutil.serialized', function() {
 
   it('starts fresh for a call made from the previous call\'s own .then handler', function() {
     var calls = [];
-    var work = qutil.serialized(async function(label) {
+    var work = promises.serialized(async function(label) {
       calls.push(label);
       return label;
     });
@@ -319,7 +313,7 @@ describe('qutil.serialized', function() {
   });
 
   it('starts genuinely fresh once the queue has fully drained', function() {
-    var work = qutil.serialized(function(label) {
+    var work = promises.serialized(function(label) {
       return delay(1).then(function() { return label; });
     });
 
@@ -335,7 +329,7 @@ describe('qutil.serialized', function() {
   it('preserves `this`', function() {
     var obj = {
       name: 'obj',
-      go: qutil.serialized(function() {
+      go: promises.serialized(function() {
         return Promise.resolve(this.name);
       })
     };
@@ -345,24 +339,26 @@ describe('qutil.serialized', function() {
   });
 });
 
-describe('promise.eat()', function() {
-  it('swallows a rejection so it never becomes an unhandled error', function() {
-    // Installed on Q.makePromise.prototype by requiring qutil. Modules under
-    // test assume it is already there; .mocharc.json requires qutil for that
-    // reason.
-    var rejected = Q.reject(new Error('ignored'));
-    assert.strictEqual(typeof rejected.eat, 'function');
-    assert.strictEqual(rejected.eat(), undefined);
-    // Give Q a chance to report an unhandled rejection if eat() failed to
-    // attach a handler.
-    return Q.delay(null, 10);
+describe('ignoreFailure', function() {
+  it('handles a rejection, so that mocha does not report one', function() {
+    promises.ignoreFailure(Promise.reject(new Error('nobody cares')));
+    promises.ignoreFailure(Promise.resolve());
+    return delay(5);
   });
 });
 
-describe('ignoreFailure', function() {
-  it('handles a rejection, so that mocha does not report one', function() {
-    qutil.ignoreFailure(Promise.reject(new Error('nobody cares')));
-    qutil.ignoreFailure(Promise.resolve());
-    return delay(5);
+describe('crashOnFailure', function() {
+  it('throws the error where nothing can catch it', async function() {
+    var listeners = process.listeners('uncaughtException');
+    process.removeAllListeners('uncaughtException');
+    try {
+      var caught = new Promise(resolve => process.once('uncaughtException', resolve));
+      var bug = new Error('a bug');
+      promises.crashOnFailure(Promise.reject(bug));
+      assert.strictEqual(await caught, bug);
+    } finally {
+      process.removeAllListeners('uncaughtException');
+      listeners.forEach(l => process.on('uncaughtException', l));
+    }
   });
 });

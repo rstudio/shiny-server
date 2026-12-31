@@ -16,7 +16,7 @@ import _ = require('underscore');
 import { OutOfCapacity as OutOfCapacityError } from '../core/errors';
 import fsutil = require('../core/fsutil');
 import render = require('../core/render');
-import { crashOnFailure, ignoreFailure } from '../core/qutil';
+import { crashOnFailure, ignoreFailure } from '../core/promises';
 import url_util = require('../core/url-util');
 import type { AppSpec } from '../worker/app-spec';
 import type AppWorkerHandle = require('../worker/app-worker-handle');

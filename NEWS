@@ -25,6 +25,10 @@ shiny-server 1.5.28
   clone of the repository: `npm install` can't install Shiny Server from its git
   URL any more.
 
+* A mistake in a custom error page (`template_dir`) no longer stops the server when
+  an app's folder is missing or a document's `index.html` can't be read. The
+  mistake is now in the server log.
+
 * There are now installers (.deb and .rpm) for 64-bit ARM (arm64), for the same
   systems as the ones for 64-bit Intel/AMD. (#532)
 

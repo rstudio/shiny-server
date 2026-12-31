@@ -33,7 +33,7 @@ import morgan = require('morgan');
 import _ = require('underscore');
 import connect_util = require('./core/connect-util');
 import paths = require('./core/paths');
-import qutil = require('./core/qutil');
+import promises = require('./core/promises');
 import render = require('./core/render');
 import rootPath = require('./core/root-path');
 import version = require('./core/version');
@@ -211,7 +211,7 @@ export function createServer_p(configFilePath: string, options?: {transport?: Tr
   // configured address came up.
   var bindErrors: any[] = [];
 
-  var loadConfig_p = qutil.serialized(async function() {
+  var loadConfig_p = promises.serialized(async function() {
     try {
       const configRouter =
         await config_router.createRouter_p(configFilePath, schedulerRegistry);

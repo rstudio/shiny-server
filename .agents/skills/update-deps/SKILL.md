@@ -62,9 +62,8 @@ changing anything:
   in range, needs a major, or needs an override.
 - **npm's suggested fixes are often bogus downgrades** (of mocha, nodemon,
   sockjs, and so on). Ignore anything `npm audit fix --force` proposes.
-- **Outdated rows.** Two are always there and not actionable: `q` (a 2015
-  release under a `future` tag) and `@types/node` at a newer major than
-  `.nvmrc`'s Node.
+- **Outdated rows.** One is always there and not actionable: `@types/node` at a
+  newer major than `.nvmrc`'s Node.
 - Mention the three GitHub forks only if the user asks; neither command can
   see them.
 
@@ -214,7 +213,7 @@ history in NEWS and git.
 - **Node.js:** the `upgrade-node` skill.
 - **The GitHub forks** (`optimist`, `shiny-server-client`, `sockjs-client`):
   upgrading them is a separate, human-judgment change. See `techContext.md`.
-- **Replacing a dependency** (sockjs, q, optimist): if the only fix is a
+- **Replacing a dependency** (sockjs, optimist): if the only fix is a
   replacement, report it and stop.
 
 ## Keeping this skill current

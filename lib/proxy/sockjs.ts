@@ -16,7 +16,7 @@ import { OutOfCapacity as OutOfCapacityError } from '../core/errors';
 import _ = require('underscore');
 import fsutil = require('../core/fsutil');
 import shutdown = require('../core/shutdown');
-import { crashOnFailure } from '../core/qutil';
+import { crashOnFailure } from '../core/promises';
 import render = require('../core/render');
 import MultiplexSocket = require('./multiplex');
 import RobustSockJS = require('./robust-sockjs');

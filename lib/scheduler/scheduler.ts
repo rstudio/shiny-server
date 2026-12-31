@@ -19,7 +19,7 @@ import moment = require('moment');
 import util = require('util');
 import _ = require('underscore');
 import '../core/log';
-import { crashOnFailure, ignoreFailure } from '../core/qutil';
+import { crashOnFailure, ignoreFailure } from '../core/promises';
 import readAsUser = require('../core/read-as-user');
 import userLog = require('../core/user-log');
 import AppWorkerHandle = require('../worker/app-worker-handle');

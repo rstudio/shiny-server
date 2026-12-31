@@ -29,9 +29,8 @@ Four files, all in `lib/scheduler/`:
   so that a worker still initializing isn't reaped out from under the request.
 - The capacity decision (503 or not) must be synchronous so the proxy can reply
   immediately. `SimpleScheduler.acquireWorker` **throws** `OutOfCapacityError`
-  rather than rejecting a promise — hence the `try`/`catch` (not `.fail()`) at
-  `lib/proxy/http.ts:141-153` and `lib/proxy/sockjs.ts:127-136`, both with a
-  `//TODO: clean this up` admitting the awkwardness.
+  rather than rejecting a promise — hence the `try`/`catch` around
+  `getWorker` alone in `lib/proxy/http.ts` and `lib/proxy/sockjs.ts`.
 
 The actual process handle comes later via `workerEntry.getAppWorkerHandle_p()`
 (`lib/scheduler/worker-entry.ts:114`), which just returns the stored promise.
@@ -175,8 +174,8 @@ The ordering here is the subtle part:
    `connectEndpoint_p` (lines 56-109, called at 252) polls the endpoint on a
    fixed retry ladder `[50, 50, 100, 100, 100, 100, 100, 200, 200, 300, 300,
    300]` ms, then every 500 ms, up to `initTimeout` (default 60 s, from
-   `app_init_timeout`). Its `shouldContinue` callback is `exitPromise.isPending`,
-   so if the process dies mid-startup, polling aborts immediately rather than
+   `app_init_timeout`). Its `shouldContinue` callback says whether the process
+   still runs, so if the process dies mid-startup, polling aborts immediately rather than
    burning the full timeout.
 6. On connect, `workerEntry.startIdleTimer()` fires (line 259) *before* the
    deferred resolves. This is intentional: a worker that spins up and is never
@@ -307,8 +306,8 @@ flag. A worker is in `$workers` and therefore usable, or it is gone. Exactly two
 things remove it:
 
 1. `doReject` — failed to start (`lib/scheduler/scheduler.ts:146-149`).
-2. `exitPromise.fin` — the process exited, for any reason
-   (`lib/scheduler/scheduler.ts:180-192`). This calls `workerEntry.close()`,
+2. `exitPromise.finally` — the process exited, for any reason
+   (`launch_p` in `lib/scheduler/scheduler.ts`). This calls `workerEntry.close()`,
    deletes the entry, frees the endpoint, and emits `vacantSched` if the table is
    now empty.
 
@@ -345,8 +344,8 @@ user sees a session that dies immediately.
 ## Shutdown and diagnostics
 
 - `Scheduler.shutdown` (`lib/scheduler/scheduler.ts:292-302`) iterates workers
-  and calls `kill(true)` (SIGTERM) — but **only for workers whose promise
-  `isFulfilled()`**. A worker still in its startup/connect phase is skipped and
+  and calls `kill(true)` (SIGTERM) — but **only for workers with a
+  `handle`**, which is there once the launch has succeeded. A worker still in its startup/connect phase is skipped and
   is orphaned when the server exits. Same blind spot in `dump()`, which prints
   `[unresolved promise]` (line 320).
 - `lib/main.ts` calls `schedulerRegistry.shutdown()` on SIGINT/SIGTERM/
@@ -385,8 +384,8 @@ configurable?`).
   `scheduler.ts:28` declares it with `let` rather than `const`, with a comment
   saying exactly that. Don't "modernize" that line.
 - `test/scheduler.ts` uses `sinon.useFakeTimers({toNotFake: ['nextTick',
-  'queueMicrotask']})` because Q resolves via `process.nextTick`; faking it
-  deadlocks every promise in the suite.
+  'queueMicrotask']})` because Node.js needs those to run while the
+  clock stands still.
 - `test/simple-scheduler.ts` monkey-patches `scheduler.spawnWorker` on the
   instance rather than via rewire, with a comment explaining that rewire doesn't
   reach through `util.inherits`. Its `addWorker` helper builds a duck-typed

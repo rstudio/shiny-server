@@ -99,8 +99,7 @@ Two handlers are attached:
   its own header munging.
 - `isKeepalive` and `stripConnectionHeaders` used to sit at the bottom of
   `lib/proxy/http.ts`, called by nothing and exported by nothing; they have been
-  **removed**. The `shutdown`, `AppSpec`, `Q`, `util` and `http` requires at the
-  top of the file are still unused.
+  **removed**.
 
 #### `http-proxy` → `http-proxy-3`
 

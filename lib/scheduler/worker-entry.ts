@@ -13,7 +13,7 @@
 import crypto = require("crypto");
 import EventEmitter = require('events');
 import '../core/log';
-import { ignoreFailure } from '../core/qutil';
+import { ignoreFailure } from '../core/promises';
 import type AppWorkerHandle = require('../worker/app-worker-handle');
 
 /**

@@ -1,12 +1,12 @@
 ---
 title: Tech Context
-description: The npm dependency set and the non-obvious rules around it — why three dependencies are pinned GitHub forks (optimist, shiny-server-client, sockjs-client), the lockfile policy (package-lock.json, and getting ready for npm 12), the license-compliance gate (tools/check-licenses.mts, tools/preflight.sh, the hand-maintained NOTICE.md), Node version pinning via .nvmrc and the vendored ext/node (and why `nan` moves with it), the `.npmrc` min-release-age, the `allowScripts` install-script policy (and why fsevents is denied), the zero-advisory policy (the `overrides` themselves are documented in OVERRIDES.md at the repo root), the npm traps hit while updating (`@latest` vs `@*`, stale lock entries, bogus `audit fix --force` downgrades), dependencies deliberately not upgraded (q, sockjs, @types/node), the two permanent `npm outdated` rows, and upstream tracking. Read before adding, upgrading or auditing a dependency.
+description: The npm dependency set and the non-obvious rules around it — why three dependencies are pinned GitHub forks (optimist, shiny-server-client, sockjs-client), the lockfile policy (package-lock.json, and getting ready for npm 12), the license-compliance gate (tools/check-licenses.mts, tools/preflight.sh, the hand-maintained NOTICE.md), Node version pinning via .nvmrc and the vendored ext/node (and why `nan` moves with it), the `.npmrc` min-release-age, the `allowScripts` install-script policy (and why fsevents is denied), the zero-advisory policy (the `overrides` themselves are documented in OVERRIDES.md at the repo root), the npm traps hit while updating (`@latest` vs `@*`, stale lock entries, bogus `audit fix --force` downgrades), dependencies deliberately not upgraded (sockjs, @types/node), the permanent `npm outdated` row, and upstream tracking. Read before adding, upgrading or auditing a dependency.
 ---
 
 # Tech Context
 
 This doc covers the dependency set and the rules around it. Code conventions
-(Q and the `_p` suffix, TypeScript and the committed `.js`) are in
+(promises and the `_p` suffix, how TypeScript is compiled) are in
 `systemPatterns.md`; commands are in `CLAUDE.md`; packaging is in
 `buildAndPackaging.md`.
 
@@ -25,7 +25,6 @@ skill (`.agents/skills/update-deps/SKILL.md`).
 | WebSocket / SockJS | `faye-websocket`, `sockjs` (server), `sockjs-client` (served to browsers), `shiny-server-client` |
 | CLI / config | `optimist` (argv parsing), `ip-address` (config validation) |
 | Templating | `handlebars` |
-| Promises | `q` |
 | Logging | `log4js`, `split` |
 | Utility | `underscore`, `moment`, `graceful-fs`, `bash` |
 
@@ -216,21 +215,15 @@ tagging a release.
 
 ### Deliberately not upgraded
 
-- **`q`** stays on 1.x. Q 2.x is an abandoned rewrite with a different API; the
-  plan is to remove Q from the codebase instead.
 - **`@types/node`** tracks the `.nvmrc` Node major, not npm's `latest`, which
   would type against APIs the runtime doesn't have.
 - **`sockjs`**: see above.
 
-So `npm outdated` is never empty. Two rows are expected and not actionable:
+So `npm outdated` is never empty. One row is expected and not actionable:
+**`@types/node`**, until `.nvmrc` moves to that Node major.
 
-- **`q`**, whose "Latest" is a 2.x release from 2015 under a `future`
-  dist-tag. npm's `outdated` reports the highest published version, not the
-  `latest` tag, so this is a false positive.
-- **`@types/node`**, until `.nvmrc` moves to that Node major.
-
-`npm ci` also prints deprecation warnings for `q` and for an old `eslint`
-pulled in by `rewire`. These are deprecation notices, not advisories. The
+`npm ci` also prints deprecation warnings for an old `eslint` pulled in by
+`rewire`. These are deprecation notices, not advisories. The
 `fsevents` install-scripts warning is a false positive.
 
 ## Upstream tracking

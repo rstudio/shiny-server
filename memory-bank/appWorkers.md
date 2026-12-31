@@ -379,8 +379,7 @@ nothing at runtime**; `npm test` builds first, a bare `npx mocha` does not.
 Typing escape hatches to be aware of:
 
 - `lib/globals.d.ts` declares the ambient `logger` and `SHINY_SERVER_VERSION`
-  globals and augments `q`'s `Promise` with the project's `.eat()` / `.done()`
-  helpers from `lib/core/qutil.ts`.
+  globals.
 - The `logStream: fs.WriteStream | string` union is load-bearing — the `string`
   arm means "the worker writes its own log", and every write site guards with
   `typeof logStream !== "string"`.

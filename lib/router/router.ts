@@ -17,7 +17,7 @@ import url_util = require('../core/url-util');
 import _ = require('underscore');
 import fsutil = require('../core/fsutil');
 import readAsUser = require('../core/read-as-user');
-import qutil = require('../core/qutil');
+import promises = require('../core/promises');
 import { AppSpec } from '../worker/app-spec';
 import regexp_quote = require('../core/re-quote');
 import render = require('../core/render');
@@ -105,7 +105,7 @@ export class RestartRouter {
 
 
 export function getFirstAppSpec_p(routers: Router[], req: Request, res?: Response) {
-  return qutil.forEachPromise_p(
+  return promises.forEachPromise_p(
     routers,
     function(router: Router) {
       return router.getAppSpec_p(req, res);

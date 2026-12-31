@@ -15,7 +15,6 @@
 // something you can make HTTP requests against.
 
 require('../../dist/core/log');
-require('../../dist/core/qutil');
 
 var http = require('http');
 

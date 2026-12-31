@@ -12,7 +12,7 @@ aren't obvious from any single file.
 
 ## The contract
 
-`router.getAppSpec_p(req, res)` returns a Q promise resolving to one of three
+`router.getAppSpec_p(req, res)` returns a promise resolving to one of three
 things (documented at `lib/router/router.ts:44`):
 
 | Value | Meaning to the caller |
@@ -94,14 +94,14 @@ as a `NullRouter`.
 
 `CompositeRouter` (`lib/router/router.ts:167`) accepts bare functions as well as
 routers and `_.compact`s falsy entries, so conditional routers can be passed
-inline. It delegates to `getFirstAppSpec_p` → `qutil.forEachPromise_p`
-(`lib/core/qutil.ts:91`), which walks serially and stops at the first truthy
+inline. It delegates to `getFirstAppSpec_p` → `forEachPromise_p`
+(`lib/core/promises.ts`), which walks serially and stops at the first truthy
 result — including `true`. A rejection from any router rejects the whole chain.
 Both callers must handle that rejection: `UserDirsRouter` rejects on an
 operational account-lookup failure (e.g. a `getent` timeout). `lib/proxy/http.ts`
 turns it into an error response, and `lib/proxy/sockjs.ts:97` logs it and closes
-just that channel. Without the latter, `.done()` would rethrow and `lib/main.ts`
-would shut the whole server down (`test/integration/sockjs.ts`, "when a router
+just that channel. Without the latter, `crashOnFailure` would shut the
+whole server down (`test/integration/sockjs.ts`, "when a router
 rejects").
 
 ## ConfigRouter: servers → locations

@@ -97,7 +97,7 @@ describe('the server process', function() {
     });
 
     it('stops for one that must not happen', async function() {
-      const promises = path.join(__dirname, '../../dist/core/qutil');
+      const promises = path.join(__dirname, '../../dist/core/promises');
       await startWith(`require(${JSON.stringify(promises)})` +
         '.crashOnFailure(Promise.reject(new Error("a bug")))');
       // Node.js's status for an uncaughtException handler that throws.
