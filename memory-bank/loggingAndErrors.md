@@ -237,7 +237,7 @@ shipped `templates/` directory (`paths.projectFile`, `lib/core/paths.ts:19`).
 Candidates are ordered so that **any** custom template beats **every** built-in
 one — `providedTemplates.concat(customTemplates)` then popping from the end
 (`lib/core/render.ts:67-75`). So a site-wide custom `error.html` overrides the
-built-in `error-404.html`. `test/render.js:95-112` pins exactly this precedence;
+built-in `error-404.html`. `test/render.ts:95-112` pins exactly this precedence;
 change it and that test fails.
 
 Other invariants worth knowing:
@@ -274,7 +274,7 @@ Other invariants worth knowing:
   they work without internet access and behind a proxy with a sub-path. The
   files in `assets/fonts` are cut-down copies of Adobe's Source Sans Pro and
   Source Code Pro, made by `tools/build-fonts.py`. **They must not be named
-  "Source"**: the font license reserves that name (`test/fonts.js` checks this).
+  "Source"**: the font license reserves that name (`test/fonts.ts` checks this).
 - `templates/config.html` — **not a runtime template.** It is consumed at build
   time by `tools/makedocs.mts:129-131` to generate the admin-guide directive
   reference from `config/shiny-server-rules.config`. It never passes through

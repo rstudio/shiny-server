@@ -67,7 +67,7 @@
 // changed credentials die with the thread. No other thread ever runs with
 // them, and nothing ever has to switch back to root.
 //
-// Two rules keep this safe; both are checked by test/read-as-user-root.js:
+// Two rules keep this safe; both are checked by test/read-as-user-root.ts:
 //
 // 1. Use raw syscall(), never the glibc wrappers. POSIX says credentials
 //    belong to the whole process, so glibc's setgroups() quietly applies the

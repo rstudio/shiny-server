@@ -49,7 +49,7 @@ npm run build        # compiles lib/ to dist/, which is what runs; not committed
 node tools/makedocs.mts   # regenerates config.html; commit the result (CI enforces freshness)
 ```
 
-**Check the types of the scripts that Node.js runs directly (`tools/`, `manual.test/`):**
+**Check the types of the scripts that Node.js runs directly (`test/`, `tools/`, `manual.test/`):**
 ```bash
 npm run typecheck
 ```
@@ -61,7 +61,7 @@ npm test             # mocha test/
 
 **Run a single test file (`npx mocha` doesn't build):**
 ```bash
-npm run build && npx mocha test/scheduler.js
+npm run build && npx mocha test/scheduler.ts
 ```
 
 **Run the tests that need Linux and root (in Docker, so any machine works):**
@@ -154,7 +154,7 @@ Scripts outside `lib/` aren't compiled: Node.js runs `tools/*.mts` as they are, 
 
 ### Testing
 
-Tests use Mocha with Should.js assertions, Sinon for mocking, and Rewire for module-level dependency injection. Mocha auto-requires `should`, `./lib/core/log`, and `./lib/core/qutil` (see `.mocharc.json`) — the latter two install the global `logger` and the `.eat()` promise extension that modules under test assume are already present. Tests are plain `.js` files in `test/`.
+Tests use Mocha with Should.js assertions, Sinon for mocking, and Rewire for module-level dependency injection. Mocha auto-requires `should`, `./dist/core/log`, and `./dist/core/qutil` (see `.mocharc.json`) — the latter two install the global `logger` and the `.eat()` promise extension that modules under test assume are already present. Tests are `.ts` files in `test/` that Node.js runs directly; `npm run typecheck` checks their types, less strictly than `lib/` (`tsconfig.test.json`).
 
 ### Node.js Version
 

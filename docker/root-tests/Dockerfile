@@ -22,4 +22,4 @@ RUN npm ci
 COPY . .
 RUN npm run build
 
-CMD ["npx", "mocha", "test/read-as-user-root.js", "test/user-log-root.js", "test/app-log-root.js", "test/root-path-root.js", "test/root-path.js", "test/site-files-root.js", "test/native.js"]
+CMD ["npx", "mocha", "test/read-as-user-root.ts", "test/user-log-root.ts", "test/app-log-root.ts", "test/root-path-root.ts", "test/root-path.ts", "test/site-files-root.ts", "test/native.ts"]
