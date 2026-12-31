@@ -49,15 +49,19 @@ jobs:
         run: npm ci
 
       # config.html is generated from config/shiny-server-rules.config by
-      # tools/makedocs.js and committed, so editing the rules config without
+      # tools/makedocs.mts and committed, so editing the rules config without
       # regenerating would silently leave the docs stale. This makes that a
       # failure.
       - name: Check the generated config reference is current
         run: |
           npm run build
-          node tools/makedocs.js
+          node tools/makedocs.mts
           git diff --exit-code -- config.html \
-            || (echo "::error::config.html is stale. Run 'node tools/makedocs.js' and commit the result." && exit 1)
+            || (echo "::error::config.html is stale. Run 'node tools/makedocs.mts' and commit the result." && exit 1)
+
+      # The build checks lib/. This checks the scripts that Node.js runs directly.
+      - name: Check the types of the scripts
+        run: npm run typecheck
 
       # Unit tests plus the fast integration tier (test/integration), which
       # boots a real server on an ephemeral port against a stand-in worker.
@@ -450,7 +454,7 @@ jobs:
       # tools/preflight.sh invokes ./bin/node, which only exists after the full
       # CMake build vendors a Node runtime. Run its two steps directly instead.
       - name: Check dependency licenses
-        run: node tools/check-licenses.js
+        run: node tools/check-licenses.mts
 
       - name: Check for unmerged upstream changes
         run: tools/check-upstream.sh

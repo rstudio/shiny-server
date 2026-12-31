@@ -1,17 +1,17 @@
 {
   "name": "shiny-server",
-  "preferGlobal": "true",
   "version": "1.5.28",
   "author": "RStudio <node@rstudio.com>",
   "description": "Application server for the Shiny web framework for R",
-  "bin": "./dist/main.js",
   "scripts": {
     "prestart": "npm run build",
     "start": "node ./dist/main.js",
     "dev": "SHINY_LOG_STDERR=1 nodemon --ignore dev/bookmarks --ignore dev/log --ignore dev/sockets --ignore node_modules --ignore .git --ignore dist -e js,ts,json,conf,R,py --exec 'npm run build && node ./dist/main.js dev/shiny-server.conf'",
     "test": "npm run build && mocha test test/integration",
     "build": "rm -rf dist && tsc",
-    "install": "node tools/compile-native.js",
+    "typecheck": "npm run build && tsc -p tsconfig.scripts.json",
+    "preinstall": "node tools/refuse-npm-install.mjs",
+    "install": "node tools/compile-native.mts",
     "test:unit": "npm run build && mocha test",
     "test:integration": "npm run build && mocha test/integration",
     "test:r": "npm run build && mocha test/integration-r",
@@ -63,7 +63,7 @@
   },
   "license": "AGPL-3.0",
   "engines": {
-    "node": ">=22.0.0",
+    "node": ">=22.18.0",
     "npm": ">=7.0.0"
   },
   "devDependencies": {

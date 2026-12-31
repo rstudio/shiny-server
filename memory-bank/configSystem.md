@@ -132,8 +132,8 @@ Declaration fields, read by `ConfigSchemaRule` (`lib/config/schema.ts:36`):
 - **`maxcount <n>`** — how many times this directive may appear *in one scope*
   (siblings only, not descendants). Default is `Infinity`.
 - **`precludes <name>...`** — mutually-exclusive siblings.
-- **`desc "..."`** — documentation only, consumed by `tools/makedocs.js`.
-- **`undocumented`** — omit from generated docs (`tools/makedocs.js:88`).
+- **`desc "..."`** — documentation only, consumed by `tools/makedocs.mts`.
+- **`undocumented`** — omit from generated docs (`tools/makedocs.mts:88`).
 - **`internal true`** — present on `google_analytics_id`
   (`config/shiny-server-rules.config:134`) but **read by nothing**. It is a no-op;
   `google_analytics_id` is in fact documented.
@@ -156,7 +156,7 @@ maxcount → precludes.
 3. If it becomes part of `AppSpec.settings`, add the field to `AppSettings` /
    `AppDefaults` in `lib/worker/app-spec.ts` and run `npm run build`. Anything
    landing in `settings.appDefaults` is automatically per-app overridable (§5).
-4. Regenerate the reference doc: `node tools/makedocs.js` → `config.html`
+4. Regenerate the reference doc: `node tools/makedocs.mts` → `config.html`
    (see §6 — currently broken).
 5. If nesting/inheritance behavior is interesting, add a fixture under
    `test/configs/` and a case in `test/nested-locations.js`.
@@ -188,7 +188,7 @@ Consequences:
   `listen` is fine; two `listen` in one `server` is not.
 - The rendered doc's "Inheritable: yes/no" row is a *heuristic*:
   `templates/config.html:41` prints yes whenever `at` has more than one entry
-  (`tools/makedocs.js:91`). It is not derived from actual call sites.
+  (`tools/makedocs.mts:91`). It is not derived from actual call sites.
 
 Some rules that inheritance alone can't express are hand-coded in the router:
 
@@ -252,14 +252,14 @@ result too, so a missing file costs one stat per app lifetime.
 
 ## 6. Generated documentation
 
-`tools/makedocs.js` reads `config/shiny-server-rules.config` with
+`tools/makedocs.mts` reads `config/shiny-server-rules.config` with
 `config.parse` (no schema application — it works off `.args`, since `.values` is
 null), reuses `schema.ConfigSchemaParam` to decode param arity, and renders
 `templates/config.html` (Handlebars) to `config.html` at the repo root.
 `desc` strings support a mini-markdown: `` `name` `` auto-links to another
-directive's anchor, and `[text](url)` becomes a link (`tools/makedocs.js:33`).
+directive's anchor, and `[text](url)` becomes a link (`tools/makedocs.mts:33`).
 
-Freshness of the generated file is enforced: CI runs `node tools/makedocs.js`
+Freshness of the generated file is enforced: CI runs `node tools/makedocs.mts`
 and fails if the committed `config.html` differs from the output (the "Check
 the generated config reference is current" step in `.github/workflows/ci.yml`,
 modeled on the adjacent compiled-output check). The tool is not wired into an

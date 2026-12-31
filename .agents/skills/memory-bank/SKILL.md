@@ -29,7 +29,7 @@ The `memory-bank/` directory contains architectural documentation for Shiny Serv
 Run the listing script to see all documents with their titles and descriptions:
 
 ```bash
-node ${SKILL_DIR}/scripts/list_memory_bank.mjs
+node ${SKILL_DIR}/scripts/list_memory_bank.mts
 ```
 
 Replace `${SKILL_DIR}` with the path to this skill's directory.

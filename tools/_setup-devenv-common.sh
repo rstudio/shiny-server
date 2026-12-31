@@ -27,4 +27,4 @@ sudo chown shiny:shiny /var/log/shiny-server
 mkdir -p build
 (cd build && "$CMAKE" ../.. && make)
 
-(cd .. && bin/npm install)
+(cd .. && external/node/install-node.sh && bin/npm install && bin/npm run build)

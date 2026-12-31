@@ -157,7 +157,7 @@ All of these must hold:
 - `npm test` passes.
 
 **[human] A license not on the allowlist** fails preflight. Don't change
-`tools/check-licenses.js` on your own: each `OVERRIDE_LICENSES` entry is the
+`tools/check-licenses.mts` on your own: each `OVERRIDE_LICENSES` entry is the
 maintainer's legal determination. Show the user the package and version, its
 declared license, the path that pulls it in (`npm ls <pkg>`), whether it ships
 (runtime) or is dev-only, and any existing entry for the same case. If they

@@ -1,6 +1,6 @@
 ---
 title: Native Component And The Privilege Model
-description: How a server that stays root acts as other accounts — the one piece of C++ (src/posix.cc, wrapped by lib/core/posix.ts and committed ready-built in lib/native by tools/build-native.sh), which does one file operation with a user's permissions on a private thread, for home directories, site_dir and app_dir, and reads open symlinks; tools/compile-native.js, which compiles it where no ready-built file works; root-path.ts, which opens the access log, log_dir and bookmark_state_dir and refuses symlinks an app could have made; command-backed account lookups (lib/core/user-db.ts: getent/id/dscacheutil); BSD descriptor locking for the pidfile via a short-lived flock/lockf helper (lib/core/pidfile.ts); the bin/shiny-server launcher script; and the privilege model: server stays root, workers drop to `run_as` by shelling out to `su`, supplementary groups, root-vs-non-root config validation, macOS/dev vs Linux. Read before touching user switching, `run_as`, log-file ownership, `members_of`, the pidfile lock, reading files in users' home directories, site_dir or app_dir, or anything under src/.
+description: How a server that stays root acts as other accounts — the one piece of C++ (src/posix.cc, wrapped by lib/core/posix.ts and committed ready-built in lib/native by tools/build-native.sh), which does one file operation with a user's permissions on a private thread, for home directories, site_dir and app_dir, and reads open symlinks; tools/compile-native.mts, which compiles it where no ready-built file works; root-path.ts, which opens the access log, log_dir and bookmark_state_dir and refuses symlinks an app could have made; command-backed account lookups (lib/core/user-db.ts: getent/id/dscacheutil); BSD descriptor locking for the pidfile via a short-lived flock/lockf helper (lib/core/pidfile.ts); the bin/shiny-server launcher script; and the privilege model: server stays root, workers drop to `run_as` by shelling out to `su`, supplementary groups, root-vs-non-root config validation, macOS/dev vs Linux. Read before touching user switching, `run_as`, log-file ownership, `members_of`, the pidfile lock, reading files in users' home directories, site_dir or app_dir, or anything under src/.
 ---
 
 # Native Component And The Privilege Model
@@ -36,7 +36,7 @@ It is **committed ready-built** in `lib/native`, for x64 and arm64 with glibc. A
 `tools/build-native.sh` and commit the result; the `native` CI job builds it again
 and compares. It uses only Node-API, so one file works with every Node version.
 On other Linux machines, such as other processors, `npm install` runs
-`tools/compile-native.js`, which compiles `lib/native/posix-compiled-here.node`.
+`tools/compile-native.mts`, which compiles `lib/native/posix-compiled-here.node`.
 That file is used only if no ready-built one loads. Alpine still doesn't work:
 `user-db.ts` calls `getent` with `--`, and `pidfile.ts` calls `flock` with `-E`,
 which Alpine's own versions don't know. On macOS and FreeBSD nothing is loaded.

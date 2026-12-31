@@ -1,10 +1,10 @@
-var fs = require("fs");
-var path = require("path");
+import fs from "node:fs";
+import path from "node:path";
 
 // Some package maintainers cannot be bothered to put license info
 // in their package.json, but have the info available elsewhere
 
-var KNOWN_LICENSES = {
+var KNOWN_LICENSES: Record<string, string> = {
   "bash@0.0.1":           "MIT",
   "commander@0.6.1":      "MIT",
   "commander@2.3.0":      "MIT",
@@ -24,7 +24,7 @@ var KNOWN_LICENSES = {
 // Some licenses are ambiguous and require manual investigation
 // to prove they are both GPL- and commercial-compatible
 
-var OVERRIDE_LICENSES = {
+var OVERRIDE_LICENSES: Record<string, string> = {
   "argparse@2.0.1":       "BSD-3-Clause", // Actually Python-2.0 is in the package.json but the real license is GPL compatible whereas Python-2.0 is ambiguous
   // PSF-2.0 (the Python Software Foundation License, version 2) is permissive
   // and GPL-compatible per the FSF license list, so it is treated like
@@ -32,11 +32,17 @@ var OVERRIDE_LICENSES = {
   "argparse@3.0.4":       "BSD-3-Clause",
 };
 
-function readJSON(file) {
-  return JSON.parse(fs.readFileSync(file));
+interface LicenseInfo {
+  name: string;
+  path: string;
+  license: string | undefined;
 }
 
-function getLicense(packageJson) {
+function readJSON(file: string) {
+  return JSON.parse(fs.readFileSync(file, "utf8"));
+}
+
+function getLicense(packageJson: any): string | undefined {
   var pkgKey = packageJson.name + "@" + packageJson.version;
 
   var overrideLicense = OVERRIDE_LICENSES[pkgKey];
@@ -59,8 +65,8 @@ function getLicense(packageJson) {
   }
 }
 
-function getPackageJson(basedir) {
-  var result = [];
+function getPackageJson(basedir: string) {
+  var result: string[] = [];
   var children = fs.readdirSync(basedir);
   children.forEach(function(child) {
     child = basedir + "/" + child;
@@ -77,45 +83,33 @@ function getPackageJson(basedir) {
   return result;
 }
 
-function isApprovedLicense(license) {
+function isApprovedLicense(license: string | undefined) {
   // BlueOak-1.0.0 is the Blue Oak Model License: OSI-approved and permissive,
   // written to say what MIT/BSD say with fewer ambiguities. Compatible with
   // AGPL distribution and with commercial use. Reached us via
   // nodemon -> minimatch@10.
-  return /^(MIT|MIT\/X11|BSD|0BSD|BSD-3-Clause|BSD-2-Clause|ISC|Apache[- ]2.0|Apache License, Version 2.0|WTFPL|Public Domain|MPL[- ]2.0|zlib|Unlicense|BlueOak-1.0.0|\(MIT OR CC0-1.0\))$/.test(license);
+  return /^(MIT|MIT\/X11|BSD|0BSD|BSD-3-Clause|BSD-2-Clause|ISC|Apache[- ]2.0|Apache License, Version 2.0|WTFPL|Public Domain|MPL[- ]2.0|zlib|Unlicense|BlueOak-1.0.0|\(MIT OR CC0-1.0\))$/.test(String(license));
 }
 
-function getLicenses(path) {
-  return getPackageJson(path).map(function(package) {
+function getLicenses(folder: string): LicenseInfo[] {
+  return getPackageJson(folder).map(function(file) {
     try {
-      var packageInfo = readJSON(package);
+      var packageInfo = readJSON(file);
       var license = getLicense(packageInfo);
       return {
         name: packageInfo.name + "@" + packageInfo.version,
-        path: package,
+        path: file,
         license: license
       };
-    } catch (err) {
-      throw new Error("Error reading " + package + ": " + err.message);
+    } catch (err: any) {
+      throw new Error("Error reading " + file + ": " + err.message);
     }
   }).sort(function(a, b) {
-    a = a.name.toUpperCase();
-    b = b.name.toUpperCase();
-    return (a < b) ? -1 :
-      (b < a) ? 1 :
+    var nameA = a.name.toUpperCase();
+    var nameB = b.name.toUpperCase();
+    return (nameA < nameB) ? -1 :
+      (nameB < nameA) ? 1 :
       0;
-  });
-}
-
-function showAllLicenses(unapprovedOnly) {
-  getLicenses("node_modules").forEach(function(info) {
-    if (!unapprovedOnly || !isApprovedLicense(info.license)) {
-      console.log(
-        (info.license || "[NONE]") + "\t" +
-        info.name + "\t" +
-        info.path
-      );
-    }
   });
 }
 

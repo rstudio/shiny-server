@@ -80,7 +80,7 @@ removed. There is no config directive that switches transports.
 
 The history is worth knowing: commit `e9d1c7d` ("Go back to using TCP sockets
 for communication", Aug 2013) is what created this abstraction. Unix domain
-sockets came *first*; a load test (`manual.test/loadtest.js`) showed TCP was "far
+sockets came *first*; a load test (`manual.test/loadtest.mts`) showed TCP was "far
 more stable", so TCP won and the transport interface was extracted specifically
 so the two could be swapped again cheaply. The instability was never root-caused
 in the commit message.

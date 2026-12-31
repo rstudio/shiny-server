@@ -57,12 +57,12 @@ describe('the native part (Linux)', function() {
     assert.throws(() => readlinkFd(-1), TypeError);
   });
 
-  describe('tools/compile-native.js', function() {
+  describe('tools/compile-native.mts', function() {
     this.timeout(60000);
     let compiled;
 
     beforeEach(function() {
-      for (const name of ['dist/core/posix.js', 'lib/native', 'src', 'tools/compile-native.js'])
+      for (const name of ['dist/core/posix.js', 'lib/native', 'src', 'tools/compile-native.mts'])
         fs.cpSync(path.join(project, name), path.join(dir, name), {recursive: true});
       fs.symlinkSync(path.join(project, 'node_modules'), path.join(dir, 'node_modules'));
       compiled = path.join(dir, 'lib/native/posix-compiled-here.node');
@@ -71,7 +71,7 @@ describe('the native part (Linux)', function() {
 
     function compile(env) {
       return child_process.spawnSync(process.execPath,
-        [path.join(dir, 'tools/compile-native.js')],
+        [path.join(dir, 'tools/compile-native.mts')],
         {encoding: 'utf8', env: Object.assign({}, process.env, env)});
     }
 
@@ -109,7 +109,7 @@ describe('the native part (Linux)', function() {
       const result = compile({CXX: '/no/such/compiler'});
       assert.strictEqual(result.status, 1);
       assert.match(result.stderr, /Fix: install a C\+\+ compiler/);
-      assert.match(load().stderr, /Fix: run `node .*compile-native\.js`/);
+      assert.match(load().stderr, /Fix: run `node .*compile-native\.mts`/);
     });
   });
 });

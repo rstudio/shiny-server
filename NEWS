@@ -21,7 +21,9 @@ shiny-server 1.5.28
 * To run Shiny Server from source, run `npm run build` after `npm install`. It
   writes the JavaScript that runs to `dist/`, which is no longer in git. `npm
   start` and `packaging/make-package.sh` do this for you. The server now starts
-  from `dist/main.js`, not `lib/main.js`.
+  from `dist/main.js`, not `lib/main.js`. This needs Node.js 22.18 or later, and a
+  clone of the repository: `npm install` can't install Shiny Server from its git
+  URL any more.
 
 * There are now installers (.deb and .rpm) for 64-bit ARM (arm64), for the same
   systems as the ones for 64-bit Intel/AMD. (#532)

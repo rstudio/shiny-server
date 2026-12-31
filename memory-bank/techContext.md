@@ -1,6 +1,6 @@
 ---
 title: Tech Context
-description: The npm dependency set and the non-obvious rules around it — why three dependencies are pinned GitHub forks (optimist, shiny-server-client, sockjs-client), the lockfile policy (package-lock.json, and getting ready for npm 12), the license-compliance gate (tools/check-licenses.js, tools/preflight.sh, the hand-maintained NOTICE.md), Node version pinning via .nvmrc and the vendored ext/node (and why `nan` moves with it), the `.npmrc` min-release-age, the `allowScripts` install-script policy (and why fsevents is denied), the zero-advisory policy (the `overrides` themselves are documented in OVERRIDES.md at the repo root), the npm traps hit while updating (`@latest` vs `@*`, stale lock entries, bogus `audit fix --force` downgrades), dependencies deliberately not upgraded (q, sockjs, @types/node), the two permanent `npm outdated` rows, and upstream tracking. Read before adding, upgrading or auditing a dependency.
+description: The npm dependency set and the non-obvious rules around it — why three dependencies are pinned GitHub forks (optimist, shiny-server-client, sockjs-client), the lockfile policy (package-lock.json, and getting ready for npm 12), the license-compliance gate (tools/check-licenses.mts, tools/preflight.sh, the hand-maintained NOTICE.md), Node version pinning via .nvmrc and the vendored ext/node (and why `nan` moves with it), the `.npmrc` min-release-age, the `allowScripts` install-script policy (and why fsevents is denied), the zero-advisory policy (the `overrides` themselves are documented in OVERRIDES.md at the repo root), the npm traps hit while updating (`@latest` vs `@*`, stale lock entries, bogus `audit fix --force` downgrades), dependencies deliberately not upgraded (q, sockjs, @types/node), the two permanent `npm outdated` rows, and upstream tracking. Read before adding, upgrading or auditing a dependency.
 ---
 
 # Tech Context
@@ -42,7 +42,7 @@ The non-obvious entries:
   copy and send's copy are the same hoisted instance; declaring it guarantees
   that instead of leaving it to hoisting luck.
 - **`bash`** is a tiny shell-quoting helper with no license field, which is
-  why it is listed in `KNOWN_LICENSES` in `tools/check-licenses.js`.
+  why it is listed in `KNOWN_LICENSES` in `tools/check-licenses.mts`.
 - **`sockjs`** (the server) is the unforked registry package and is
   abandoned. Don't confuse it with `sockjs-client`. Do not "just upgrade" it to
   the unreleased 0.4 line: that removes `Server.prototype.middleware()`, which
@@ -67,7 +67,7 @@ would swap them for the registry package. Upgrading them is a human decision.
    `lib/proxy/robust-sockjs.ts` `require`s modules from its `common/`
    directory so both ends of the reconnect protocol share one implementation.
    Bump its tag in lockstep with a release of that repo; the wire protocol is
-   shared. `tools/check-licenses.js` exempts it from the license check by name.
+   shared. `tools/check-licenses.mts` exempts it from the license check by name.
 3. **`sockjs-client` → `jcheng5/sockjs-client`.** A personal fork carrying a
    workaround for upstream issue sockjs/sockjs-client#563. Check whether that
    is fixed upstream before moving back to the registry version. The fork
@@ -99,7 +99,7 @@ Shiny Server is AGPLv3, and Posit also ships a commercial derivative (Shiny
 Server Pro), so every bundled dependency must be GPL-compatible *and*
 commercially redistributable.
 
-**`tools/check-licenses.js`** walks every `package.json` under `node_modules/`
+**`tools/check-licenses.mts`** walks every `package.json` under `node_modules/`
 and checks its declared license against the allowlist regex in
 `isApprovedLicense`. Anything else is printed and the script exits 1. The
 escape hatches:
@@ -132,11 +132,26 @@ before a release.
   and `bin/npm` exec out of there. The vendored Node ships in the package, so
   Shiny Server has no system Node prerequisite.
 - **`engines` in `package.json` is a floor, not a target.** It tracks the
-  highest minimum among the dependencies.
+  highest minimum among the dependencies, and 22.18, the first version that runs
+  the TypeScript in `tools/` and `test/` without a flag.
 - **Use the `.nvmrc` Node for every `npm` and `node` command** (`nvm use`, or
   `ext/node/bin` first on `PATH`). `bin/npm` alone is not enough: scripts it
   launches, such as mocha, use whatever `node` is on `PATH`. An older npm also ignores `.npmrc`
   settings it doesn't know.
+
+## Not installable as an npm package
+
+Shiny Server is installed with the .deb or .rpm, or run from a clone of the
+repository. `npm install <git url>` in another project fails on purpose, and the
+package is not on the npm registry. `tools/refuse-npm-install.mjs`, the
+`preinstall` script, stops it, and says why. npm 12 skips that script by default,
+but it also refuses git dependencies by default.
+
+To support it, `tools/compile-native.mts` would have to be JavaScript, and a
+`prepare` script would have to build `dist/`, which an `.npmignore` would have to
+let through. `prepare` also runs on `npm install --only=production` in
+`packaging/make-package.sh`, where `tsc` is gone, and on `npm ci` in
+`docker/root-tests/Dockerfile`, before the source is there.
 
 ## `.npmrc`: minimum release age
 
