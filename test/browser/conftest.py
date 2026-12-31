@@ -54,6 +54,7 @@ def server(tmp_path_factory):
             process.terminate()
         assert process.poll() is None, f"No server:\n{log.read_text()}"
         yield url
+        assert process.poll() is None, "The server stopped during the tests"
     finally:
         process.terminate()
         process.wait(timeout=30)

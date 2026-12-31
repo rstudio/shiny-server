@@ -156,8 +156,7 @@ describe('config schema', function() {
     });
 
     it('lets a vararg match zero arguments', function() {
-      // This is why `run_as;` with no users parses -- the manual.test script
-      // that expected a rejection had gone stale, not the product.
+      // This is why `run_as;` with no users parses.
       var s = 'thing { param String users... "u"; at $; }';
       assert.strictEqual(apply('thing;', s).children[0].values.users, undefined);
     });

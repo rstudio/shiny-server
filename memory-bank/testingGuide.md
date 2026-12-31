@@ -1,6 +1,6 @@
 ---
 title: Testing Guide
-description: How Shiny Server is tested — the three tiers (unit tests in test/, the in-process integration harness in test/integration/ built on test/support/, and the real-R tier in test/integration-r/), the checks of an installed package with real apps (test/package/), the Mocha/Should.js/Sinon/Rewire conventions, what each file covers and the gaps that remain, the bit-rotted manual.test/ scripts, fixtures and tools/test-config.sh, Q-promise async conventions, and the traps (wrong Node ABI, ephemeral-port shadowing, socket pooling across recycled ports, no-op `.should.be.true`, root-only paths, fake timers vs. nextTick) to avoid when adding tests.
+description: How Shiny Server is tested — the three tiers (unit tests in test/, the in-process integration harness in test/integration/ built on test/support/, and the real-R tier in test/integration-r/), the checks of an installed package with real apps (test/package/), the Mocha/Should.js/Sinon/Rewire conventions, what each file covers and the gaps that remain, the manual.test/ load generators, fixtures and tools/test-config.sh, Q-promise async conventions, and the traps (wrong Node ABI, ephemeral-port shadowing, socket pooling across recycled ports, no-op `.should.be.true`, root-only paths, fake timers vs. nextTick) to avoid when adding tests.
 ---
 
 # Testing Guide
@@ -48,7 +48,8 @@ Python, with pytest and `shiny.playwright`, whose controls also work for apps in
 both have the same browser code. The same app exists in R and in Python, and most
 tests run for both, each with WebSockets and with `disable_protocols websocket`.
 They cover what needs a real browser or its files: file upload and download, and
-continuing a session after its connection drops.
+continuing a session after its connection drops, and visitors who leave at any
+moment. The server must still be running after the last test.
 
 `conftest.py` starts the server as the current user, from this checkout or with the
 command in `SHINY_SERVER`. CI sets that to test the installed .deb. That job, like
@@ -333,7 +334,7 @@ message with a regex (`test/nested-locations.js:27-43`); the newer style uses
 | `lib/core/root-path.ts` (opening `access_log` and `log_dir`) | **Good.** `test/root-path-root.js` (planted symlinks, hard links, FIFOs and swaps, as root) and `test/root-path.js` |
 | `lib/core/read-as-user.ts`, `posix.openAsUser`, and their callers (home-directory reads for `user_dirs`/`user_apps`) | **Good.** `test/read-as-user.js` (owner-only fallback anywhere; on Linux non-root, that the kernel check refuses rather than reading as root, and the native argument checks), `test/read-as-user-root.js` (the kernel check: groups, ACLs, directory search permission, hard links, FIFOs, `O_CLOEXEC`, and that no other thread's credentials ever change; **Linux and root only**, run in Docker by the `test-root` CI job, which fails on skips), `test/directory-router-user.js` (static files over HTTP: GET/HEAD/304/ranges/listings/index.html all 404 for what the user can't read; no descriptor leaks), `test/user-dirs-files.js` (`.shiny_app.conf`, log tail, the setting `UserDirsRouter` sets), `test/site-files-root.js` (`site_dir`, `app_dir`, `.shiny_app.conf` and `python` as the `run_as` account; **Linux and root only**), `test/user-log-root.js` (logs in home directories, end to end through a real `su`; **Linux and root only**) and `test/user-log.js` (development fallback, log deletion). Checked by mutation, including swapping the raw `setgroups` syscall for glibc's. `test/support/read-as-user.js` has the owner-only rewire and fixtures. |
 | `lib/proxy/http.ts` | **Moderate.** `test/proxy-http.js` pins `httpListener`'s dispatch contract against a doubled router/registry: the strict `appSpec === true` check, the 404/500/503 paths, and the acquire/release accounting. `test/integration/proxy.js` covers the same ground against a live server. `test/proxy-events.js` separately greps `node_modules/http-proxy` for `.emit(` calls and diffs them against `knownEvents` (`lib/proxy/http.ts:61`) — a canary for upstream event churn, not a behavior test. |
-| `lib/config/lexer.ts`, `parser.ts`, `config.ts`, `schema.ts` | **Good.** `test/config-lexer.js` (33), `test/config-parser.js` (32, incl. `ConfigNode` inheritance and `search` ordering), `test/config-schema.js` (46, incl. the real `shiny-server-rules.config`). Ported and expanded from the `manual.test/` scripts. |
+| `lib/config/lexer.ts`, `parser.ts`, `config.ts`, `schema.ts` | **Good.** `test/config-lexer.js` (33), `test/config-parser.js` (32, incl. `ConfigNode` inheritance and `search` ordering), `test/config-schema.js` (46, incl. the real `shiny-server-rules.config`). |
 | `lib/core/python.ts` | **Narrow.** `test/python.js`, 5 tests on `resolvePython_p` only: the venv-directory contract, the two rejection messages, and a bare name deferred to `PATH`. `test/site-files-root.js` checks the path as the `run_as` account, through `createPyShinySpawnSpec` (**Linux and root only**). `test/integration-r/app-folders.js` and `reconnect-timeout.js` launch real `shiny-python` apps (`npm run test:r` only). |
 | `lib/core/qutil.ts` | **Good.** `test/qutil.js` — `forEachPromise_p`, `map_p` sequencing, `serialized`, `wrap`, `.eat()`. |
 | `lib/server-init.ts`, the Express stack | **Moderate.** `test/integration/` — `__assets__` rewriting, static/`send` behavior, the proxy path, the access log, `X-Powered-By`. |
@@ -381,29 +382,20 @@ worth:
   actually run against it in the automated suite. It's also the app served by
   `tools/test-config.sh`.
 
-## `manual.test/` — what it is and its current state
+## `manual.test/` — load generators
 
-These are **not mocha tests**. They are standalone scripts you run by hand with
-`./bin/node manual.test/<script>.js`; most either print output for a human to eyeball or
-`assert()` at module top level and crash on failure. Nothing runs them in CI. Several
-have bit-rotted.
+Two scripts to run by hand against a **running** server that hosts an app (so R or
+Python is needed too). Nothing runs them in CI.
 
-| Script | Purpose | State (verified) |
+| Script | Purpose | State |
 |---|---|---|
-| `test-config-lexer.js` | Top-level `assert()`s over the config lexer's character classification and tokenization. | **Ported** to `test/config-lexer.js`. Kept for reference only. |
-| `test-config-parser.js` | Parses two snippets and `console.log`s the AST for eyeballing. Its "assertions" at lines 9-11 are bare expressions that assert nothing. | **Superseded** by `test/config-parser.js`. |
-| `test-config-config.js` | Config + schema validation, incl. good/bad fixtures under `manual.test/config/`. | **Fails**, and it is the script that is wrong: it asserts `bad2.config` (`run_as;`) is rejected for "too few arguments", but the schema declares `param String users...` (`config/shiny-server-rules.config:6`), so zero args is legal. `test/config-schema.js` pins the correct behaviour ("lets a vararg match zero arguments"). **Superseded.** |
-| `test-serialized.js` | Demonstrates `qutil.serialized()` by interleaving sleeps; verify by reading the printed ordering. Takes ~10s. | **Superseded** by `test/qutil.js`, which also pins the queued-caller defect below. |
-| `test-proxy.js` | Stands up a `ShinyProxy` on :8001. | **Dead.** Requires `lib/worker/worker-registry` and `router.AutouserRouter`, neither of which exists anymore. |
-| `test-worker-registry.js`, `test-worker-registry-leak.js` | Worker registry smoke test / memory-leak logger. | **Dead** — same missing `worker-registry` module; the leak script also wants `webkit-devtools-agent` and hardcodes `/Users/jcheng/...`. |
 | `loadtest.mts` | Load generator: N sessions at once, each fetching what the app's page links to, plus a WebSocket session that waits for output. Usage: `node manual.test/loadtest.mts <app-url> [session-count]` (default 200). The `init` message is written for `01_hello`, but any app with an output works. `SHINY_SERVER=false` at the top switches it to a bare Shiny process. | Works (checked 2026-12). Needs a live server. |
 | `loadtest-xhr.mts` | The same through SockJS `xhr_streaming`/`xhr_send` instead of WebSockets, 50 at once, until you stop it. Takes the app's URL, or else uses `http://localhost:3838/01_hello/`. | Works (checked 2026-12). Needs a live server. |
-| `phantomjs/*.js` | `loadtest.js`, `loadtest-user.js`, `loadtime.js` — browser-driven load and page-load timing, hardcoded to `localhost:3838`. | **Obsolete.** PhantomJS is dead and isn't a dependency. Treat as historical. |
 
-**Prerequisites summary:** the config/qutil scripts need nothing but Node. The load
-tests need a running server (via `tools/test-config.sh`) and therefore R installed.
-Nothing in `manual.test/` needs root. Nothing in `test/` needs root either — by design,
-see the `checkPermissions` rewire.
+What else used to be here is covered elsewhere: the config and `qutil` scripts by
+`test/config-*.js` and `test/qutil.js`, and the PhantomJS visitors by
+`test_visitors_who_leave_at_any_moment_do_not_stop_the_server` in
+`test/browser/test_apps.py`.
 
 ## Adding a test
 
