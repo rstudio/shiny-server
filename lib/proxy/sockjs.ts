@@ -11,12 +11,12 @@
  *
  */ 
 import pause = require('pause');
-import Q = require('q');
 import sockjs = require('sockjs');
 import { OutOfCapacity as OutOfCapacityError } from '../core/errors';
 import _ = require('underscore');
 import fsutil = require('../core/fsutil');
 import shutdown = require('../core/shutdown');
+import { crashOnFailure } from '../core/qutil';
 import render = require('../core/render');
 import MultiplexSocket = require('./multiplex');
 import RobustSockJS = require('./robust-sockjs');
@@ -132,8 +132,16 @@ export function createServer(router: Router, schedulerRegistry: SchedulerRegistr
     // data and close events in order to not let data get lost while we wait
     var paused = pause(conn);
     // What app is the client trying to reach?
-    router.getAppSpec_p(conn)
-    .then(function(appSpec: AppSpec | true | null): any {
+    crashOnFailure(routeChannel_p(conn, robust, physicalUrl).finally(function() {
+      // Now that event handlers are hooked up to the connection, it's safe
+      // to unpause
+      paused.resume();
+    }));
+  };
+
+  async function routeChannel_p(conn: any, robust: boolean, physicalUrl: string) {
+    try {
+      const appSpec: AppSpec | true | null = await router.getAppSpec_p(conn);
       if (!appSpec) {
         logger.error('Websocket 404: ' + redactToken(conn.url));
         return;
@@ -141,26 +149,21 @@ export function createServer(router: Router, schedulerRegistry: SchedulerRegistr
       if (appSpec === true) {
         return;  // Request was fully handled
       }
-      return routesToSameApp_p(conn, physicalUrl, appSpec)
-      .then(function(sameApp: boolean) {
-        if (!sameApp) {
-          logger.warn('Refusing multiplex channel to ' + redactToken(conn.url) +
-            ', which is not the app its connection was opened for');
-          conn.close(errorcode.ACCESS_DENIED, "Access denied");
-          return;
-        }
-        if (!appSpec.settings.appDefaults.reconnect && robust) {
-          logger.info("Shutting down robust connection for non-reconnect app");
-          conn.close(errorcode.ACCESS_DENIED, "Access denied");
-          return;
-        }
-        connectToApp(conn, appSpec);
-      });
-    })
-    .fail(function(err: any) {
+      if (!await routesToSameApp_p(conn, physicalUrl, appSpec)) {
+        logger.warn('Refusing multiplex channel to ' + redactToken(conn.url) +
+          ', which is not the app its connection was opened for');
+        conn.close(errorcode.ACCESS_DENIED, "Access denied");
+        return;
+      }
+      if (!appSpec.settings.appDefaults.reconnect && robust) {
+        logger.info("Shutting down robust connection for non-reconnect app");
+        conn.close(errorcode.ACCESS_DENIED, "Access denied");
+        return;
+      }
+      connectToApp(conn, appSpec);
+    } catch (err) {
       // A router can reject for operational reasons, e.g. a user_dirs account
-      // lookup that times out. Without this, .done() rethrows, and lib/main.ts
-      // turns the uncaught exception into a shutdown of the whole server.
+      // lookup that times out. That must not stop the whole server.
       logger.error('Error routing SockJS connection for ' +
         redactToken(conn.url) + ': ' + err);
       try {
@@ -168,14 +171,8 @@ export function createServer(router: Router, schedulerRegistry: SchedulerRegistr
       } catch (closeErr: any) {
         logger.error('Failed to close SockJS conn: ' + closeErr.message);
       }
-    })
-    .fin(function() {
-      // Now that event handlers are hooked up to the connection, it's safe
-      // to unpause
-      paused.resume();
-    })
-    .done();
-  };
+    }
+  }
 
   // Whether `channel` reaches the same app as the URL of the physical
   // connection it was opened on. The client chooses each channel's URL, but a
@@ -183,14 +180,13 @@ export function createServer(router: Router, schedulerRegistry: SchedulerRegistr
   // let through to one path could reach any app on the server. Apps embedded
   // in a page (shiny's subapps, as in R Markdown) are served by the page's own
   // worker, so they pass.
-  function routesToSameApp_p(channel: any, physicalUrl: string, appSpec: AppSpec): Q.Promise<boolean> {
+  async function routesToSameApp_p(channel: any, physicalUrl: string, appSpec: AppSpec) {
     if (channel.url === physicalUrl)
-      return Q(true);
-    return router.getAppSpec_p(_.extend({}, channel, {url: physicalUrl}))
-    .then(function(physicalAppSpec: AppSpec | true | null) {
-      return !!physicalAppSpec && physicalAppSpec !== true &&
-        physicalAppSpec.getKey() === appSpec.getKey();
-    });
+      return true;
+    const physicalAppSpec: AppSpec | true | null =
+      await router.getAppSpec_p(_.extend({}, channel, {url: physicalUrl}));
+    return !!physicalAppSpec && physicalAppSpec !== true &&
+      physicalAppSpec.getKey() === appSpec.getKey();
   }
 
   function connectToApp(conn: any, appSpec: AppSpec) {
@@ -214,10 +210,6 @@ export function createServer(router: Router, schedulerRegistry: SchedulerRegistr
       }
     });
 
-
-    //TODO: clean this up. This should be a part of the promise chain, but
-    // when returning an error, it would just crash as an unhandled excptn
-    // and never make it into the .fail().
     var wrk: ReturnType<SchedulerRegistry['getWorker']>;
     try{
       // Can't specify the URL that we're requesting, so provide 'ws' to
@@ -247,7 +239,7 @@ export function createServer(router: Router, schedulerRegistry: SchedulerRegistr
       wrk.release('sock');
     }));
 
-    wrk.getAppWorkerHandle_p().then(function(appWorkerHandle) {
+    crashOnFailure(wrk.getAppWorkerHandle_p().then(function(appWorkerHandle) {
       if (conn.readyState >= 2) // closing or closed
         return;
 
@@ -292,49 +284,10 @@ export function createServer(router: Router, schedulerRegistry: SchedulerRegistr
 
         // Send error message and stderr to client via websocket; this
         // is an unexpected close (i.e. the R process terminated).
-        fsutil.safeTail_p(appWorkerHandle.logFilePath, 8192,
-          appSpec.settings.readFilesAs, appSpec.runAs as string)
-        .fail(function() {
-          return '';
-        })
-        .then(function(consoleLog) {
-          if (appSpec.settings.appDefaults.sanitizeErrors) {
-            var moreInfo = consoleLog
-              ? "\r\n\r\nDiagnostic information is private. Please ask your system admin for " +
-              "permission if you need to check the R logs."
-              : "";
-          } else {
-            render.sendClientConsoleMessage(conn, consoleLog);
-            var moreInfo = consoleLog
-              ? "\r\n\r\nDiagnostic information has been dumped to the JavaScript error console."
-              : "";
-          }
-          var exitMessage = shutdown.shuttingDown ?
-              'The server is restarting.\r\n\r\nPlease wait a few moments, then refresh the page.' :
-              'The application unexpectedly exited.' + moreInfo;
-          render.sendClientAlertMessage(conn, exitMessage);
-        })
-        .fail(function(err) {
-          logger.error('Failed to send client close message: ' + err.message);
-        })
-        .fin(function() {
-          try {
-            if (shutdown.shuttingDown) {
-              // Tell client not to try to reconnect to old session; but if
-              // Shiny wants to automatically start a new session, that's OK.
-              conn.close(errorcode.SHUTTING_DOWN, "The server is shutting down");
-            } else {
-              conn.close(errorcode.APP_EXIT, "The application unexpectedly exited");
-            }
-          } catch (err: any) {
-            logger.error('Failed to close SockJS conn: ' + err.message);
-          }
-        })
-        .done();
+        crashOnFailure(explainExit_p(conn, appSpec, appWorkerHandle.logFilePath));
       };
 
-    })
-    .fail(function(err: any) {
+    }).catch(function(err: any) {
       // TODO: Write error to websocket, or something
       logger.error('Error getting worker: ' + err);
       try {
@@ -342,9 +295,44 @@ export function createServer(router: Router, schedulerRegistry: SchedulerRegistr
       } catch (err: any) {
         logger.error('Failed to close SockJS conn: ' + err.message);
       }
-    })
-    .done();
+    }));
 
+  }
+
+  // Tells the client why the app's connection closed, then closes the client's.
+  async function explainExit_p(conn: any, appSpec: AppSpec, logFilePath: string) {
+    try {
+      // Never rejects; resolves to '' if there is nothing to show.
+      const consoleLog = await fsutil.safeTail_p(logFilePath, 8192,
+        appSpec.settings.readFilesAs, appSpec.runAs as string);
+      let moreInfo = '';
+      if (appSpec.settings.appDefaults.sanitizeErrors) {
+        if (consoleLog)
+          moreInfo = "\r\n\r\nDiagnostic information is private. Please ask your system admin for " +
+            "permission if you need to check the R logs.";
+      } else {
+        render.sendClientConsoleMessage(conn, consoleLog);
+        if (consoleLog)
+          moreInfo = "\r\n\r\nDiagnostic information has been dumped to the JavaScript error console.";
+      }
+      var exitMessage = shutdown.shuttingDown ?
+          'The server is restarting.\r\n\r\nPlease wait a few moments, then refresh the page.' :
+          'The application unexpectedly exited.' + moreInfo;
+      render.sendClientAlertMessage(conn, exitMessage);
+    } catch (err: any) {
+      logger.error('Failed to send client close message: ' + err.message);
+    }
+    try {
+      if (shutdown.shuttingDown) {
+        // Tell client not to try to reconnect to old session; but if
+        // Shiny wants to automatically start a new session, that's OK.
+        conn.close(errorcode.SHUTTING_DOWN, "The server is shutting down");
+      } else {
+        conn.close(errorcode.APP_EXIT, "The application unexpectedly exited");
+      }
+    } catch (err: any) {
+      logger.error('Failed to close SockJS conn: ' + err.message);
+    }
   }
 
   return sockjsServer;

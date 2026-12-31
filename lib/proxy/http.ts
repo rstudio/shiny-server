@@ -16,6 +16,7 @@ import _ = require('underscore');
 import { OutOfCapacity as OutOfCapacityError } from '../core/errors';
 import fsutil = require('../core/fsutil');
 import render = require('../core/render');
+import { crashOnFailure, ignoreFailure } from '../core/qutil';
 import url_util = require('../core/url-util');
 import type { AppSpec } from '../worker/app-spec';
 import type AppWorkerHandle = require('../worker/app-worker-handle');
@@ -28,13 +29,16 @@ var errorAppOverloaded = render.errorAppOverloaded;
 // Send a 500 error response
 function error500(req: Request, res: Response, errorText: string, detail: any, templateDir: string | undefined,
     consoleLogFile?: string, appSpec?: AppSpec) {
-  fsutil.safeTail_p(consoleLogFile, 8192,
-    appSpec ? appSpec.settings.readFilesAs : undefined,
-    appSpec ? appSpec.runAs as string : undefined)
-  .fail(function(): any {
-    return;
-  })
-  .then(function(consoleLog) {
+  crashOnFailure(sendError500_p(res, errorText, detail, templateDir, consoleLogFile, appSpec));
+}
+
+async function sendError500_p(res: Response, errorText: string, detail: any, templateDir: string | undefined,
+    consoleLogFile?: string, appSpec?: AppSpec) {
+  try {
+    // Never rejects; resolves to '' if there is nothing to show.
+    const consoleLog = await fsutil.safeTail_p(consoleLogFile, 8192,
+      appSpec ? appSpec.settings.readFilesAs : undefined,
+      appSpec ? appSpec.runAs as string : undefined);
     render.sendPage(res, 500, 'An error has occurred', {
       template: 'error-500',
       templateDir: templateDir,
@@ -44,18 +48,17 @@ function error500(req: Request, res: Response, errorText: string, detail: any, t
         console: (appSpec && appSpec.settings.appDefaults.sanitizeErrors) ? null : consoleLog
       }
     });
-  })
-  .fail(function(err) {
+  } catch (err: any) {
     logger.error('Failed to render error 500 page: ' + err.message);
-  })
-  .fin(function() {
+    if (!res.headersSent)
+      res.statusCode = 500;
+  } finally {
     try {
       res.end();
     } catch(err) {
       logger.error('Error while cleaning up response: ' + err);
     }
-  })
-  .done();
+  }
 }
 
 // All the http_proxy events we know about. They have a frustrating habit of
@@ -104,10 +107,14 @@ export class ShinyProxy {
       // asynchronously hook things up.
       req.pause();
       
-      // Figure out what application this URL belongs to, who it should run as,
-      // where the log file goes, etc.
-      router.getAppSpec_p(req, res)
-      .then(function(appSpec: AppSpec | true | null) {
+      crashOnFailure(handleRequest_p(req, res));
+    };
+
+    async function handleRequest_p(req: Request, res: Response) {
+      try {
+        // Figure out what application this URL belongs to, who it should run as,
+        // where the log file goes, etc.
+        const appSpec: AppSpec | true | null = await router.getAppSpec_p(req, res);
 
         if (!req.socket.writable) {
           logger.debug("Socket closed, httpListener aborting");
@@ -143,9 +150,6 @@ export class ShinyProxy {
         const pathname = req.url.match(/([^\?]+)(\?.*)?/)![1];
         const isAppPage = !worker && url_util.isAppPagePath(pathname);
 
-        //TODO: clean this up. This should be a part of the promise chain, but
-        // when returning an error, it would just crash as an unhandled excptn
-        // and never make it into the .fail().
         var wrk: ReturnType<SchedulerRegistry['getWorker']>;
         try{
           // Launch a new, or reuse an existing, R process for this app.
@@ -183,56 +187,64 @@ export class ShinyProxy {
         res.on("finish", cleanup);
         res.on("close", cleanup);
 
-        wrk.getAppWorkerHandle_p().then(function(appWorkerHandle: ProxiedHandle) {
-          if (!req.socket.writable) {
-            logger.debug("Socket closed, ignoring appWorkerHandle and returning");
-            return;
-          }
-
-          if (!appWorkerHandle.proxy) {
-            // Cache an HTTP proxy right on the appWorkerHandle.
-            appWorkerHandle.proxy = createHttpProxy(appWorkerHandle);
-            appWorkerHandle.exitPromise
-            .fin(function() {
-              appWorkerHandle.proxy.close();
-              logger.trace(appWorkerHandle.endpoint.ToString() + ' proxy closed');
-            })
-            .eat();
-          }
-          
-          // We add this listener before trying to proxy, so it will be handled 
-          // first, meaning we won't yet have nulled out the req object.
-          req.on('error', function(err: any) {
-            logger.error('Error during proxy: ' + err.message);
-            error500(req, res, 'An error occurred while transferring data from the application.',
-                err.message, appSpec.settings.templateDir, appWorkerHandle.logFilePath, appSpec);
-          });
-
-          logger.trace('Proxying request: ' + req.url);
-          req.headers['shiny-shared-secret'] = appWorkerHandle.endpoint.getSharedSecret();
-          // Remember that we will null out req and res in the proxy, so be careful
-          // trying to subscribe to events on them after we've started this proxy.
-          appWorkerHandle.proxy.web(req, res);
-          req.resume();
-        })
-        .fail(function(err: any) {
-          logger.info('Error getting worker: ' + err);
-          if (err.code === 'ENOTFOUND')
-            error404(req, res, appSpec.settings.templateDir);
-          else {
-            error500(req, res, 'The application failed to start.', err.message,
-                appSpec.settings.templateDir, err.consoleLogFile, appSpec);
-          }
-        })
-        .done();
-      })
-      .fail(function(err: any){
+        crashOnFailure(sendToWorker_p(req, res, appSpec, wrk));
+      } catch (err: any) {
         logger.error(err);
-        error500(req, res, 'Invalid application configuration.', err.message, 
+        error500(req, res, 'Invalid application configuration.', err.message,
           req.templateDir);
-      })
-      .done();
-    };
+      }
+    }
+
+    async function sendToWorker_p(req: Request, res: Response, appSpec: AppSpec,
+        wrk: ReturnType<SchedulerRegistry['getWorker']>) {
+      try {
+        const appWorkerHandle: ProxiedHandle = await wrk.getAppWorkerHandle_p();
+        if (!req.socket.writable) {
+          logger.debug("Socket closed, ignoring appWorkerHandle and returning");
+          return;
+        }
+
+        if (!appWorkerHandle.proxy) {
+          // Cache an HTTP proxy right on the appWorkerHandle.
+          appWorkerHandle.proxy = createHttpProxy(appWorkerHandle);
+          ignoreFailure(appWorkerHandle.exitPromise.finally(function() {
+            appWorkerHandle.proxy.close();
+            logger.trace(appWorkerHandle.endpoint.ToString() + ' proxy closed');
+          }));
+        }
+        
+        // We add this listener before trying to proxy, so it will be handled 
+        // first, meaning we won't yet have nulled out the req object.
+        req.on('error', function(err: any) {
+          logger.error('Error during proxy: ' + err.message);
+          error500(req, res, 'An error occurred while transferring data from the application.',
+              err.message, appSpec.settings.templateDir, appWorkerHandle.logFilePath, appSpec);
+        });
+
+        logger.trace('Proxying request: ' + req.url);
+        req.headers['shiny-shared-secret'] = appWorkerHandle.endpoint.getSharedSecret();
+        // Remember that we will null out req and res in the proxy, so be careful
+        // trying to subscribe to events on them after we've started this proxy.
+        appWorkerHandle.proxy.web(req, res);
+        req.resume();
+      } catch (err: any) {
+        logger.info('Error getting worker: ' + err);
+        if (err.code === 'ENOTFOUND') {
+          try {
+            error404(req, res, appSpec.settings.templateDir);
+          } catch (err: any) {
+            // A mistake in a custom template, for example.
+            logger.error('Failed to render error 404 page: ' + err.message);
+            if (!res.headersSent)
+              res.statusCode = 404;
+            res.end();
+          }
+        } else {
+          error500(req, res, 'The application failed to start.', err.message,
+              appSpec.settings.templateDir, err.consoleLogFile, appSpec);
+        }
+      }
+    }
 
     // Create an HTTP proxy object for the given socket; we need one of these per
     // active socket. node-http-proxy has a RoutingProxy that provides a more

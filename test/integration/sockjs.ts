@@ -419,7 +419,7 @@ describe('sockjs', function() {
     // Routers can fail for operational reasons -- UserDirsRouter rejects when
     // an account lookup times out. That router needs root, so stand in for it
     // by making the site_dir router reject. Before sockjs.ts handled the
-    // rejection, .done() rethrew it and lib/main.ts shut the server down.
+    // rejection, it was an uncaught exception, and lib/main.ts shut the server down.
     var stub;
 
     beforeEach(function() {

@@ -163,7 +163,7 @@ describe('ShinyProxy.httpListener', function() {
     return res.done_p.then(function() {
       // 1 has no .prefix, so the prefix check fails and the code reaches for
       // `appSpec.settings.templateDir` to render the 404 -- which throws, and
-      // the outer .fail() turns that into a 500. An ugly answer, but an
+      // the outer catch turns that into a 500. An ugly answer, but an
       // unmistakable one: a truthy non-true value is emphatically not treated
       // as "the router already handled it".
       assert.strictEqual(res.statusCode, 500);
@@ -271,17 +271,21 @@ describe('ShinyProxy.httpListener', function() {
     });
   });
 
-  it('ends the response, and carries on, if the error page can\'t be shown', function() {
-    var proxy = makeProxy(makeAppSpec('/app'), function() {
-      return makeWorkerEntry(Q.reject(new Error('no such app')));
+  // An error that got out would stop the server, and mocha would report it.
+  for (const [code, status] of [['EFAILED', 500], ['ENOTFOUND', 404]] as [string, number][]) {
+    it('ends the response, and carries on, if the error page can\'t be shown: ' + code, function() {
+      var proxy = makeProxy(makeAppSpec('/app'), function() {
+        return makeWorkerEntry(Q.reject(Object.assign(new Error('no such app'), {code: code})));
+      });
+      var res = makeRes();
+      res.writeHead = function() { throw new Error('too late'); };
+      proxy.httpListener(makeReq('/app/'), res);
+      return res.done_p.then(function() {
+        assert.strictEqual(res.body, '');
+        assert.strictEqual(res.statusCode, status);
+      });
     });
-    var res = makeRes();
-    res.writeHead = function() { throw new Error('too late'); };
-    proxy.httpListener(makeReq('/app/'), res);
-    return res.done_p.then(function() {
-      assert.strictEqual(res.body, '');
-    });
-  });
+  }
 
   describe('connection accounting', function() {
     it('acquires http, and pending for an app page, then releases on finish', function() {
