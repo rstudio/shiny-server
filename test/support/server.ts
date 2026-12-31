@@ -66,30 +66,26 @@ function start_p(configText, options) {
     }
     return new TestServer(handle, cfg, worker, addresses[0].port);
   })
-  .fail(function(err) {
+  .catch(function(err) {
     // Don't leak the temp dir or the patched launcher if startup failed.
-    if (worker) worker.uninstall_p().eat();
+    if (worker) worker.uninstall_p().catch(function() {});
     cfg.cleanup();
     throw err;
   });
 }
 
 /**
- * Rejects with `message` if `promise` hasn't settled within `ms`. Unlike
- * qutil.withTimeout_p, this clears its timer, so it doesn't keep the process
- * alive after a successful start.
+ * Rejects with `message` if `promise` hasn't settled within `ms`. Clears its
+ * timer, so it doesn't keep the process alive after a successful start.
  */
 function withTimeout_p(promise, ms, message) {
-  var Q = require('q');
-  var deferred = Q.defer();
-  var timer = setTimeout(function() {
-    deferred.reject(new Error(message));
-  }, ms);
-  promise.then(
-    function(value) { clearTimeout(timer); deferred.resolve(value); },
-    function(err) { clearTimeout(timer); deferred.reject(err); }
-  );
-  return deferred.promise;
+  var timer;
+  return Promise.race([
+    promise,
+    new Promise(function(_resolve, reject) {
+      timer = setTimeout(function() { reject(new Error(message)); }, ms);
+    })
+  ]).finally(function() { clearTimeout(timer); });
 }
 
 /**
@@ -196,7 +192,7 @@ function TestServer(handle, cfg, worker, port) {
     .then(function() {
       return self.worker ? self.worker.uninstall_p() : null;
     })
-    .fin(function() {
+    .finally(function() {
       self.config.cleanup();
     });
   };

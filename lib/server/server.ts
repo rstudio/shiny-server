@@ -14,8 +14,8 @@ import assert = require('assert');
 import events = require('events');
 import http = require('http');
 import url = require('url');
-import Q = require('q');
 import _ = require('underscore');
+import { ignoreFailure } from '../core/qutil';
 import iputil = require('../core/iputil');
 import map = require('../core/map');
 
@@ -85,7 +85,7 @@ class Server extends events.EventEmitter {
     });
   }
 
-  setAddresses(addresses: Address[]): Q.Promise<any[]> {
+  setAddresses(addresses: Address[]): Promise<any[]> {
     var wildcardKeys: string[] = [];
     var hostKeys: string[] = [];
     _.each(addresses, function(address) {
@@ -114,14 +114,12 @@ class Server extends events.EventEmitter {
     // listeners stop accepting immediately either way; making the caller wait
     // for them would stall the next reload behind them, since loadConfig_p is
     // serialized.
-    // (Not `.eat()`: that is installed on Q's prototype by lib/core/qutil, and
-    // this module doesn't require it.)
-    Q.all([
+    ignoreFailure(Promise.all([
       this.$close(this.$wildcards, toCloseW),
       this.$close(this.$hosts, toCloseH)
-    ]).fail(function() {});
+    ]));
 
-    var opened_p = Q.all([
+    var opened_p = Promise.all([
       this.$open(this.$wildcards, toOpenW),
       this.$open(this.$hosts, toOpenH)
     ]);
@@ -130,7 +128,7 @@ class Server extends events.EventEmitter {
     // the array of bind errors (empty on full success). Callers can rely on
     // addresses() being populated by then.
     return opened_p.then(function(results) {
-      return _.flatten(results, true);
+      return results.flat();
     });
   }
 
@@ -148,7 +146,7 @@ class Server extends events.EventEmitter {
   }
 
   destroy() {
-    return Q.all([
+    return Promise.all([
       this.$close(this.$wildcards, _.keys(this.$wildcards)),
       this.$close(this.$hosts, _.keys(this.$hosts))
     ]).then(function() {});
@@ -156,7 +154,7 @@ class Server extends events.EventEmitter {
 
   $close(table: Servers, keys: string[]) {
     function doClose(server: http.Server, key: string) {
-      return Q.Promise<void>(function(resolve) {
+      return new Promise<void>(function(resolve) {
         function closeNow() {
           logger.info('Stopping listener on ' + key);
           try {
@@ -199,7 +197,7 @@ class Server extends events.EventEmitter {
       return closed_p;
     });
 
-    return Q.all(promises);
+    return Promise.all(promises);
   }
 
   /**
@@ -265,7 +263,7 @@ class Server extends events.EventEmitter {
 
       // Resolves (never rejects) once this listener has either come up or
       // failed to bind, so that callers can wait for startup to settle.
-      var bound_p = Q.Promise(function(resolve) {
+      var bound_p = new Promise<Error | null>(function(resolve) {
         server.once('listening', function() { resolve(null); });
         server.once('error', function(err) { resolve(err); });
       });
@@ -279,7 +277,7 @@ class Server extends events.EventEmitter {
       return bound_p;
     }
 
-    return Q.all(_.map(keys, function(key) {
+    return Promise.all(_.map(keys, function(key) {
       return doOpen(table, key);
     })).then(function(results) {
       return _.filter(results, function(err) { return !!err; });

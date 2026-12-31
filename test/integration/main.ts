@@ -77,6 +77,36 @@ describe('the server process', function() {
     assert.strictEqual(server.exitCode, null);
   });
 
+  describe('when a promise is rejected', function() {
+    // Makes the server run `code` when it gets SIGUSR2.
+    async function startWith(code) {
+      const preload = path.join(dir, 'preload.js');
+      fs.writeFileSync(preload, `process.on('SIGUSR2', () => { ${code} });`);
+      writeConfig();
+      start('--require', preload);
+      await prints('Starting listener');
+      server.kill('SIGUSR2');
+    }
+
+    it('logs one that nobody handles, and keeps running', async function() {
+      await startWith('Promise.reject(new Error("forgotten"))');
+      await prints('Unhandled rejection: Error: forgotten');
+      server.kill('SIGHUP');
+      await prints('SIGHUP received');
+      assert.strictEqual(server.exitCode, null);
+    });
+
+    it('stops for one that must not happen', async function() {
+      const promises = path.join(__dirname, '../../dist/core/qutil');
+      await startWith(`require(${JSON.stringify(promises)})` +
+        '.crashOnFailure(Promise.reject(new Error("a bug")))');
+      // Node.js's status for an uncaughtException handler that throws.
+      assert.strictEqual(await server.exited, 7);
+      assert.match(output, /Uncaught exception: Error: a bug/);
+      assert.match(output, /Shutting down worker processes/);
+    });
+  });
+
   it('exits with status 143 on SIGTERM', async function() {
     writeConfig();
     start();

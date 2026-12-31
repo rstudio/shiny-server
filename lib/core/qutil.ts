@@ -21,27 +21,40 @@ import _ = require('underscore');
 };
 
 /**
+ * For work whose failure doesn't matter, or was already reported. A rejection
+ * that nobody handles is logged as an error (see lib/main.ts), so say so.
+ */
+export function ignoreFailure(promise: PromiseLike<unknown>) {
+  promise.then(undefined, function() {});
+}
+
+/**
+ * For work that has already handled every failure it could have. Another one is a
+ * bug, and is thrown where nothing can catch it: that stops the server (see
+ * lib/main.ts), instead of leaving it running in an unknown state.
+ */
+export function crashOnFailure(promise: PromiseLike<unknown>) {
+  promise.then(undefined, function(err) {
+    setImmediate(function() { throw err; });
+  });
+}
+
+/**
  * Takes a function that returns a promise, and returns a wrapped version that
  * ensures that multiple invocations are serialized (only one at a time).
+ *
+ * A call that had to wait gets the result of the call before it, not its own.
  */
-export function serialized<A extends any[], T>(func: (...args: A) => Q.Promise<T>) {
-  var currentPromise: Q.Promise<T> | null = null;
-  var wrapped = function(this: any, ...args: A): Q.Promise<T> {
-    var self = this;
-    if (currentPromise) {
-      return currentPromise.fin(function() {
-        return wrapped.apply(self, args);
-      });
-    }
+export function serialized<A extends any[], T>(func: (...args: A) => Promise<T>) {
+  var currentPromise: Promise<T> | null = null;
+  var wrapped = function(this: any, ...args: A): Promise<T> {
+    if (currentPromise)
+      return currentPromise.finally(() => wrapped.apply(this, args));
 
-    currentPromise = func.apply(self, args);
-    
-    currentPromise
-    .fin(function() {
+    currentPromise = func.apply(this, args);
+    ignoreFailure(currentPromise.finally(function() {
       currentPromise = null;
-    })
-    .eat();
-    
+    }));
     return currentPromise;
   };
   return wrapped;
