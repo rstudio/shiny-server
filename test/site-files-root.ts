@@ -451,7 +451,7 @@ describe('files served by a server running as root (Linux, as root)', function()
     const server = await support.startRouterServer_p(
       new DirectoryRouter(site, 'daemon', false, '/s', null, {}, null, 'daemon'));
     const stubs = [
-      sinon.stub(fs, 'readdir').callsFake((p, ...rest) => rest.at(-1)(refused)),
+      sinon.stub(fs.promises, 'readdir').rejects(refused),
       sinon.stub(fs.promises, 'stat').rejects(refused)
     ];
     try {

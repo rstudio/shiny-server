@@ -48,8 +48,8 @@ describe('DirectoryRouter, looking for apps', function() {
   });
 
   function failToList(code) {
-    sandbox.stub(fs, 'readdir').callsFake((p, ...rest) =>
-      rest.at(-1)(Object.assign(new Error(code), {code: code})));
+    sandbox.stub(fs.promises, 'readdir')
+      .rejects(Object.assign(new Error(code), {code: code}));
   }
 
   function get_p(url) {
@@ -70,6 +70,30 @@ describe('DirectoryRouter, looking for apps', function() {
       const router = new DirectoryRouter(dir, 'nobody', false, '/s', null, {});
       const appSpec = await router.getAppSpec_p({url: '/s/mixed/'}, null);
       assert.strictEqual(appSpec.settings.mode, mode);
+    });
+  }
+
+  for (const [problem, breakTemplate] of [
+    ['a mistake in it', file => fs.writeFileSync(file, '{{#if}')],
+    ['it is a folder', file => fs.mkdirSync(file)]
+  ] as [string, (file: string) => void][]) {
+    it('ends the response if it can show neither the index.html nor an error page: ' + problem, async function() {
+      fs.writeFileSync(path.join(dir, 'rmd', 'index.html'), 'INDEX');
+      fs.mkdirSync(path.join(dir, 'templates'));
+      breakTemplate(path.join(dir, 'templates', 'error-500.html'));
+      const broken = await support.startRouterServer_p(new DirectoryRouter(dir,
+        'nobody', false, '/s', null, {templateDir: path.join(dir, 'templates')}));
+      const logError = sandbox.stub(logger, 'error');
+      sandbox.stub(fs.promises, 'readFile').rejects(new Error('unreadable'));
+      try {
+        // An error that got out would stop the server, and mocha would report it.
+        const response = await support.request_p(broken.address().port, 'GET', '/s/rmd/');
+        assert.deepStrictEqual([response.status, response.body], [500, '']);
+        assert.match(logError.firstCall.args[0], /Error serving .*index\.html: /);
+      } finally {
+        broken.closeAllConnections();
+        broken.close();
+      }
     });
   }
 

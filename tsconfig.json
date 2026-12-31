@@ -8,6 +8,7 @@
     // Pinned rather than left to the compiler default. Every Node in
     // `engines.node` fully supports ES2022.
     "target": "es2022",
+    "lib": ["es2024"], // for Promise.withResolvers, which they have, too
     "strict": true,
     "noImplicitAny": true,
     "noImplicitOverride": true,

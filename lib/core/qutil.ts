@@ -11,7 +11,6 @@
  *
  */
 import Q = require('q');
-import _ = require('underscore');
 
 /**
  * Adds an eat() method to promises that swallows exceptions.
@@ -72,53 +71,23 @@ export function serialized<A extends any[], T>(func: (...args: A) => Promise<T>)
  * If the end of the array is reached without any values being accepted,
  * defaultValue is the result.
  */
-export function forEachPromise_p<T, R>(array: ArrayLike<T>,
+export async function forEachPromise_p<T, R>(array: ArrayLike<T>,
     iterator: (el: T) => PromiseLike<R>, accept: (result: R) => any,
-    defaultValue?: any): Q.Promise<any> {
-  var deferred = Q.defer();
-  var i = 0;
-  function tryNext() {
-    if (i >= array.length) {
-      // We've reached the end of the list--give up
-      deferred.resolve(defaultValue);
-    }
-    else {
-      try {
-        // Try the next item in the list
-        iterator(array[i++])
-        .then(
-          function(result: any) {
-            // If the promise returns a result, see if it is acceptable; if
-            // so, we're done, otherwise move on to the next item in the list
-            if (accept(result)) {
-              deferred.resolve(result);
-            } else {
-              tryNext();
-            }
-          },
-          function(err: any) {
-            deferred.reject(err);
-          }
-        );
-      } catch(ex) {
-        deferred.reject(ex);
-      }
-    }
+    defaultValue?: any): Promise<any> {
+  for (var i = 0; i < array.length; i++) {
+    var result = await iterator(array[i]);
+    if (accept(result))
+      return result;
   }
-  tryNext();
-  return deferred.promise;
+  return defaultValue;
 }
 
 /**
  * Pass in a synchronous function, returns a promise-returning version
  */
 export function wrap<A extends any[], T>(func: (...args: A) => T | PromiseLike<T>) {
-  return function(this: any, ...args: A): Q.Promise<T> {
-    try {
-      return Q.resolve(func.apply(this, args));
-    } catch(err) {
-      return Q.reject(err);
-    }
+  return async function(this: any, ...args: A): Promise<T> {
+    return func.apply(this, args);
   }
 }
 
@@ -126,23 +95,9 @@ export function wrap<A extends any[], T>(func: (...args: A) => T | PromiseLike<T
  * Pass in a collection and a promise-returning function, and map_p will
  * do a sequential map operation and resolve to the results.
  */
-export function map_p<T, R>(collection: ArrayLike<T>, func_p: (el: T) => PromiseLike<R>): Q.Promise<R[]> {
-  if (collection.length === 0)
-    return Q.resolve([]);
-
+export async function map_p<T, R>(collection: ArrayLike<T>, func_p: (el: T) => PromiseLike<R>): Promise<R[]> {
   var results: R[] = [];
-
-  var lastFunc: Q.Promise<any> = Q.resolve(true);
-
-  _.each(collection, function(el: any, index: number) {
-    lastFunc = lastFunc.then(function() {
-      return func_p(collection[index])
-      .then(function(result: any) {
-	results[index] = result;
-	return results;
-      });
-    });
-  });
-
-  return lastFunc;
+  for (var i = 0; i < collection.length; i++)
+    results.push(await func_p(collection[i]));
+  return results;
 }
