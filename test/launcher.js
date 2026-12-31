@@ -108,6 +108,33 @@ describe('installing the dependencies', function() {
     assert.strictEqual(require('../package.json').allowScripts.fsevents, false);
   });
 
+  it('stops with an explanation in the node_modules of another project', function() {
+    // npm runs this first, before Node.js refuses the TypeScript in `install`.
+    const command = require('../package.json').scripts.preinstall;
+    const script = command.replace(/^node /, '');
+    const run = cwd => child_process.spawnSync(process.execPath, [script],
+      {cwd, encoding: 'utf8'});
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'npm-install-'));
+    try {
+      const installed = path.join(dir, 'node_modules/shiny-server');
+      const clone = path.join(dir, 'shiny-server');
+      for (const root of [installed, clone]) {
+        fs.mkdirSync(path.join(root, 'tools'), {recursive: true});
+        fs.copyFileSync(path.join(project, script), path.join(root, script));
+      }
+      const refused = run(installed);
+      assert.strictEqual(refused.status, 1);
+      assert.match(refused.stderr, /can't be installed as an npm package/);
+      assert.match(refused.stderr, /https:\/\/docs\.posit\.co\/shiny-server/);
+
+      const allowed = run(clone);
+      assert.strictEqual(allowed.stderr, '');
+      assert.strictEqual(allowed.status, 0);
+    } finally {
+      fs.rmSync(dir, {recursive: true});
+    }
+  });
+
   it('works with npm 12, which reads one lockfile and refuses git', function() {
     // npm 11 prefers this file, and npm 12 ignores it.
     assert.ok(!fs.existsSync(path.join(project, 'npm-shrinkwrap.json')));

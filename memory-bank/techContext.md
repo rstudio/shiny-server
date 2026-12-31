@@ -139,6 +139,20 @@ before a release.
   launches, such as mocha, use whatever `node` is on `PATH`. An older npm also ignores `.npmrc`
   settings it doesn't know.
 
+## Not installable as an npm package
+
+Shiny Server is installed with the .deb or .rpm, or run from a clone of the
+repository. `npm install <git url>` in another project fails on purpose, and the
+package is not on the npm registry. `tools/refuse-npm-install.mjs`, the
+`preinstall` script, stops it, and says why. npm 12 skips that script by default,
+but it also refuses git dependencies by default.
+
+To support it, `tools/compile-native.mts` would have to be JavaScript, and a
+`prepare` script would have to build `dist/`, which an `.npmignore` would have to
+let through. `prepare` also runs on `npm install --only=production` in
+`packaging/make-package.sh`, where `tsc` is gone, and on `npm ci` in
+`docker/root-tests/Dockerfile`, before the source is there.
+
 ## `.npmrc`: minimum release age
 
 `.npmrc` sets `min-release-age=7`: npm resolves only versions that have been on

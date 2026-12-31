@@ -10,6 +10,7 @@
     "test": "npm run build && mocha test test/integration",
     "build": "rm -rf dist && tsc",
     "typecheck": "npm run build && tsc -p tsconfig.scripts.json",
+    "preinstall": "node tools/refuse-npm-install.mjs",
     "install": "node tools/compile-native.mts",
     "test:unit": "npm run build && mocha test",
     "test:integration": "npm run build && mocha test/integration",
