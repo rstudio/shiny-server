@@ -11,19 +11,13 @@
  *
  */
 
-// Scheduler.shutdown() and Scheduler.dump() are the only places in the codebase
-// that inspect a promise *synchronously*, via Q's isFulfilled() and
-// inspect().value. Native promises have no equivalent, so both will need an
-// actual design change during the Q removal -- most likely tracking the
-// resolved handle on the WorkerEntry alongside the promise.
-//
-// The behaviour those two methods rely on is therefore pinned here in terms of
-// observable outcomes ("a worker whose launch has completed gets killed; one
-// still starting up does not"), so that a reimplementation can be checked
-// against it without having to reproduce the Q idiom.
+// Scheduler.shutdown() and Scheduler.dump() can't wait for a launch: they need
+// to know right away which workers have a handle (WorkerEntry's `handle`).
+// These tests pin what follows from that ("a worker whose launch has completed
+// gets killed; one still starting up does not").
 
 var assert = require('assert');
-var Q = require('q');
+var { setTimeout: delay } = require('timers/promises');
 var sinon = require('sinon');
 var rewire = require('rewire');
 var { AppSpec } = require('../dist/worker/app-spec.js');
@@ -41,8 +35,8 @@ describe('Scheduler introspection', function() {
 
   beforeEach(function() {
     killSpy = sinon.spy();
-    launchDeferred = Q.defer();
-    exitDeferred = Q.defer();
+    launchDeferred = Promise.withResolvers<any>();
+    exitDeferred = Promise.withResolvers<any>();
 
     Scheduler.__set__('app_worker', {
       launchWorker_p: function() {
@@ -62,12 +56,12 @@ describe('Scheduler introspection', function() {
     scheduler = new Scheduler(new SimpleEventBus(), appSpec);
     scheduler.setTransport({
       alloc_p: function() {
-        return Q({
+        return Promise.resolve({
           getLogFileSuffix: function() { return ''; },
           ToString: function() { return 'Port 1234'; },
           toString: function() { return 'port 1234'; },
           getSharedSecret: function() { return 'secret'; },
-          connect_p: function() { return Q(true); },
+          connect_p: function() { return Promise.resolve(true); },
           free: function() {}
         });
       }
@@ -92,7 +86,7 @@ describe('Scheduler introspection', function() {
     });
     // Let spawnWorker's promise chain run to the point where the WorkerEntry's
     // promise is resolved with an AppWorkerHandle.
-    return Q.delay(null, 20);
+    return delay(20);
   }
 
   describe('shutdown()', function() {
@@ -107,10 +101,10 @@ describe('Scheduler introspection', function() {
     });
 
     it('leaves a still-launching worker alone', function() {
-      // The launch promise is still pending, so isFulfilled() is false and
-      // inspect().value would be undefined; calling .kill on it would throw.
+      // The launch promise is still pending, so there is no handle
+      // yet; calling .kill on it would throw.
       scheduler.spawnWorker(appSpec, null, true);
-      return Q.delay(null, 20).then(function() {
+      return delay(20).then(function() {
         assert.doesNotThrow(function() { scheduler.shutdown(); });
         assert.strictEqual(killSpy.callCount, 0);
       });
@@ -119,7 +113,7 @@ describe('Scheduler introspection', function() {
     it('does not throw when a worker failed to launch', function() {
       scheduler.spawnWorker(appSpec, null, true);
       launchDeferred.reject(new Error('R would not start'));
-      return Q.delay(null, 20).then(function() {
+      return delay(20).then(function() {
         assert.doesNotThrow(function() { scheduler.shutdown(); });
         assert.strictEqual(killSpy.callCount, 0);
       });
@@ -155,11 +149,11 @@ describe('Scheduler introspection', function() {
       scheduler = new Scheduler(eventBus, appSpec);
       scheduler.setTransport({
         alloc_p: function() {
-          return Q({
+          return Promise.resolve({
             getLogFileSuffix: function() { return '1234'; },
             ToString: function() { return 'Port 1234'; },
             toString: function() { return 'port 1234'; },
-            connect_p: function() { return Q(connects); },
+            connect_p: function() { return Promise.resolve(connects); },
             free: free
           });
         }
@@ -236,7 +230,7 @@ describe('Scheduler introspection', function() {
 
     it('reports an unresolved worker rather than throwing', function() {
       scheduler.spawnWorker(appSpec, null, true);
-      return Q.delay(null, 20).then(function() {
+      return delay(20).then(function() {
         scheduler.dump();
         assert.deepStrictEqual(logged, ['[unresolved promise]']);
       });

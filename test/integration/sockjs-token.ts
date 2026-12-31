@@ -24,7 +24,6 @@ var testConfig = require('../support/config.ts');
 var sockjsClient = require('../support/sockjs-client.ts');
 var errorcode = require('../../dist/proxy/errorcode');
 var DirectoryRouter = require('../../dist/router/directory-router');
-var Q = require('q');
 
 var APP_FILES = {
   'site/myapp/server.R': '# not actually run\n',
@@ -280,7 +279,7 @@ describe('SockJS connection tokens', function() {
         await post_p(base + '/xhr', undefined, origin);
 
         var stub = sinon.stub(DirectoryRouter.prototype, 'getAppSpec_p')
-          .callsFake(function() { return Q.reject(new Error('lookup timed out')); });
+          .callsFake(function() { return Promise.reject(new Error('lookup timed out')); });
         try {
           await post_p(base + '/xhr_send', JSON.stringify(['1|o|']), origin);
           while (!logged().some(function(line) { return /lookup timed out/.test(line); }))

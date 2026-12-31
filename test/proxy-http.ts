@@ -17,7 +17,7 @@
 // that are handled by hand rather than by the promise chain.
 
 var assert = require('assert');
-var Q = require('q');
+var { setTimeout: delay } = require('timers/promises');
 var proxy_http = require('../dist/proxy/http');
 var OutOfCapacityError = require('../dist/core/errors').OutOfCapacity;
 var AppSpec = require('../dist/worker/app-spec').AppSpec;
@@ -36,7 +36,7 @@ describe('ShinyProxy.httpListener', function() {
    * end() is called, since httpListener answers asynchronously.
    */
   function makeRes() {
-    var deferred = Q.defer();
+    var deferred = Promise.withResolvers<any>();
     var res = {
       statusCode: null,
       headers: null,
@@ -91,7 +91,7 @@ describe('ShinyProxy.httpListener', function() {
   function makeProxy(appSpecValue, getWorker?) {
     var router = {
       getAppSpec_p: function() {
-        return Q.resolve(appSpecValue);
+        return Promise.resolve(appSpecValue);
       }
     };
     var schedulerRegistry = {
@@ -121,7 +121,7 @@ describe('ShinyProxy.httpListener', function() {
     var res = makeRes();
     proxy.httpListener(req, res);
 
-    return Q.delay(null, 20).then(function() {
+    return delay(20).then(function() {
       assert.strictEqual(res.finished, false);
       assert.strictEqual(res.statusCode, null);
     });
@@ -177,7 +177,7 @@ describe('ShinyProxy.httpListener', function() {
     var res = makeRes();
     proxy.httpListener(req, res);
 
-    return Q.delay(null, 20).then(function() {
+    return delay(20).then(function() {
       assert.strictEqual(res.finished, false);
     });
   });
@@ -229,7 +229,7 @@ describe('ShinyProxy.httpListener', function() {
 
   it('500s when the router itself rejects', function() {
     var router = {
-      getAppSpec_p: function() { return Q.reject(new Error('bad config')); }
+      getAppSpec_p: function() { return Promise.reject(new Error('bad config')); }
     };
     var proxy = new proxy_http.ShinyProxy(router, {});
     var req = makeReq('/app/');
@@ -245,7 +245,7 @@ describe('ShinyProxy.httpListener', function() {
     var err: any = new Error('no such app');
     err.code = 'ENOTFOUND';
     var proxy = makeProxy(makeAppSpec('/app'), function() {
-      return makeWorkerEntry(Q.reject(err));
+      return makeWorkerEntry(Promise.reject(err));
     });
     var req = makeReq('/app/');
     var res = makeRes();
@@ -258,7 +258,7 @@ describe('ShinyProxy.httpListener', function() {
 
   it('500s when getting the worker handle fails for any other reason', function() {
     var proxy = makeProxy(makeAppSpec('/app'), function() {
-      return makeWorkerEntry(Q.reject(new Error('the app failed to start')));
+      return makeWorkerEntry(Promise.reject(new Error('the app failed to start')));
     });
     var req = makeReq('/app/');
     var res = makeRes();
@@ -275,7 +275,7 @@ describe('ShinyProxy.httpListener', function() {
   for (const [code, status] of [['EFAILED', 500], ['ENOTFOUND', 404]] as [string, number][]) {
     it('ends the response, and carries on, if the error page can\'t be shown: ' + code, function() {
       var proxy = makeProxy(makeAppSpec('/app'), function() {
-        return makeWorkerEntry(Q.reject(Object.assign(new Error('no such app'), {code: code})));
+        return makeWorkerEntry(Promise.reject(Object.assign(new Error('no such app'), {code: code})));
       });
       var res = makeRes();
       res.writeHead = function() { throw new Error('too late'); };
@@ -289,13 +289,13 @@ describe('ShinyProxy.httpListener', function() {
 
   describe('connection accounting', function() {
     it('acquires http, and pending for an app page, then releases on finish', function() {
-      var entry = makeWorkerEntry(Q.defer().promise);
+      var entry = makeWorkerEntry(Promise.withResolvers<any>().promise);
       var proxy = makeProxy(makeAppSpec('/app'), function() { return entry; });
       var req = makeReq('/app/');
       var res = makeRes();
       proxy.httpListener(req, res);
 
-      return Q.delay(null, 20).then(function() {
+      return delay(20).then(function() {
         assert.deepStrictEqual(entry.acquired, ['http', 'pending']);
         res.proxySuccess = true;
         res.emit('finish');
@@ -307,13 +307,13 @@ describe('ShinyProxy.httpListener', function() {
     });
 
     it('releases the pending reservation when the app page did not succeed', function() {
-      var entry = makeWorkerEntry(Q.defer().promise);
+      var entry = makeWorkerEntry(Promise.withResolvers<any>().promise);
       var proxy = makeProxy(makeAppSpec('/app'), function() { return entry; });
       var req = makeReq('/app/');
       var res = makeRes();
       proxy.httpListener(req, res);
 
-      return Q.delay(null, 20).then(function() {
+      return delay(20).then(function() {
         res.proxySuccess = false;
         res.emit('close');
         assert.deepStrictEqual(entry.released, ['http', 'pending']);
@@ -325,13 +325,13 @@ describe('ShinyProxy.httpListener', function() {
       // The cleanup is wrapped in _.once, and it is registered on both events
       // because which of them fires (and in what order) depends on the Node
       // version and on whether compression wrapped res.end.
-      var entry = makeWorkerEntry(Q.defer().promise);
+      var entry = makeWorkerEntry(Promise.withResolvers<any>().promise);
       var proxy = makeProxy(makeAppSpec('/app'), function() { return entry; });
       var req = makeReq('/app/');
       var res = makeRes();
       proxy.httpListener(req, res);
 
-      return Q.delay(null, 20).then(function() {
+      return delay(20).then(function() {
         res.emit('finish');
         res.emit('close');
         assert.deepStrictEqual(entry.released, ['http', 'pending']);
@@ -339,13 +339,13 @@ describe('ShinyProxy.httpListener', function() {
     });
 
     it('does not take a pending reservation for a non-app-page URL', function() {
-      var entry = makeWorkerEntry(Q.defer().promise);
+      var entry = makeWorkerEntry(Promise.withResolvers<any>().promise);
       var proxy = makeProxy(makeAppSpec('/app'), function() { return entry; });
       var req = makeReq('/app/style.css');
       var res = makeRes();
       proxy.httpListener(req, res);
 
-      return Q.delay(null, 20).then(function() {
+      return delay(20).then(function() {
         assert.deepStrictEqual(entry.acquired, ['http']);
         res.emit('finish');
         assert.deepStrictEqual(entry.released, ['http']);
@@ -355,13 +355,13 @@ describe('ShinyProxy.httpListener', function() {
     it('does not take a pending reservation when a specific worker was requested', function() {
       // isAppPage is `!worker && isAppPagePath(...)`: an explicit ?w= means the
       // client already has a session, so no new one should be reserved.
-      var entry = makeWorkerEntry(Q.defer().promise);
+      var entry = makeWorkerEntry(Promise.withResolvers<any>().promise);
       var proxy = makeProxy(makeAppSpec('/app'), function() { return entry; });
       var req = makeReq('/app/?w=abc123');
       var res = makeRes();
       proxy.httpListener(req, res);
 
-      return Q.delay(null, 20).then(function() {
+      return delay(20).then(function() {
         assert.deepStrictEqual(entry.acquired, ['http']);
       });
     });
@@ -372,13 +372,13 @@ describe('ShinyProxy.httpListener', function() {
     var proxy = makeProxy(makeAppSpec('/app'), function(appSpec, pathname, worker) {
       seen.pathname = pathname;
       seen.worker = worker;
-      return makeWorkerEntry(Q.defer().promise);
+      return makeWorkerEntry(Promise.withResolvers<any>().promise);
     });
     var req = makeReq('/app/sub/page?w=abc123&other=1');
     var res = makeRes();
     proxy.httpListener(req, res);
 
-    return Q.delay(null, 20).then(function() {
+    return delay(20).then(function() {
       assert.strictEqual(seen.worker, 'abc123');
       // The prefix has been stripped and the query removed by this point.
       assert.strictEqual(seen.pathname, '/sub/page');

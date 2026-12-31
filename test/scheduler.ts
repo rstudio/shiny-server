@@ -13,7 +13,6 @@
 
 var { AppSpec } = require('../dist/worker/app-spec.js');
 var sinon = require('sinon');
-var Q = require('q');
 var _ = require('underscore');
 var SimpleEventBus = require('../dist/events/simple-event-bus');
 var rewire = require("rewire");
@@ -24,11 +23,11 @@ var should = require('should');
 
 var Scheduler = rewire('../dist/scheduler/scheduler.js');
 
-var exitPromise = Q.defer();
+var exitPromise = Promise.withResolvers<any>();
 
 var killSpy = sinon.spy();
 var launchWorkerSpy = sinon.spy(function() {
-  return Q({
+  return Promise.resolve({
     kill: killSpy,
     getExit_p: function(){ return exitPromise.promise; },
     isRunning: function(){ return true }
@@ -48,25 +47,20 @@ describe('Scheduler', function(){
   var clock;
 
   before(function() {
-    // Q drains its promise queue through process.nextTick, and it captures the
-    // "flushing" state in module scope. As of sinon 19 (fake-timers 13),
-    // useFakeTimers() fakes nextTick and queueMicrotask by default, so Q's
-    // drain gets queued on the fake clock -- and clock.restore() discards that
-    // queue without running it. Q is then wedged for the whole process, which
-    // hangs every Q-based test in every file mocha loads after this one, not
-    // just the ones here. Leave the microtask queue alone; these tests only
-    // ever wanted control of setTimeout.
+    // useFakeTimers() also fakes nextTick and queueMicrotask by default. Node.js
+    // itself needs those to run while the clock stands still, and these tests
+    // only want control of setTimeout.
     clock = sinon.useFakeTimers({toNotFake: ['nextTick', 'queueMicrotask']});
   });
 
   beforeEach(function(){
     scheduler = new Scheduler(new SimpleEventBus(), appSpec.getKey());
     scheduler.setTransport({alloc_p: function(){
-      return Q({
+      return Promise.resolve({
         getLogFileSuffix: function(){ return "" },
         ToString: function(){ return "" },
         toString: function(){ return "" },
-        connect_p: function(){ return Q(true) }
+        connect_p: function(){ return Promise.resolve(true) }
       })
     }});
 
@@ -74,7 +68,7 @@ describe('Scheduler', function(){
     launchWorkerSpy.resetHistory();
     lookupUserStub.reset();
     lookupUserStub.resolves(jeffPw);
-    exitPromise = Q.defer();
+    exitPromise = Promise.withResolvers<any>();
   });
 
 
@@ -95,7 +89,7 @@ describe('Scheduler', function(){
         worker.should.have.keys('data', 'promise');
         worker.data.should.have.keys('a', 'b', 'sockConn', 'httpConn');
       })      
-      .then(done, done).done();
+      .then(done, done);
     }),
     it('launches the worker as the looked-up run_as user.', function() {
       return scheduler.spawnWorker(appSpec, {}).getAppWorkerHandle_p()
@@ -124,7 +118,7 @@ describe('Scheduler', function(){
       var free = sinon.spy();
       var sched = new Scheduler(eventBus, appSpec);
       sched.setTransport({alloc_p: function() {
-        return Q({
+        return Promise.resolve({
           getLogFileSuffix: function() { return ""; },
           ToString: function() { return ""; },
           free: free
@@ -199,11 +193,12 @@ describe('Scheduler', function(){
 
         // Mark the process as killed
         exitPromise.resolve(true);
-        return exitPromise.promise.then(function(){
+        // From here, nextTick waits until every promise callback has run.
+        return new Promise<void>(resolve => process.nextTick(resolve)).then(function(){
           Object.keys(scheduler.$workers).should.have.length(0);
         })
       })      
-      .then(done, done).done();
+      .then(done, done);
     })
   })
 

@@ -30,7 +30,6 @@
 // this stub.
 
 var http = require('http');
-var Q = require('q');
 var app_worker = require('../../dist/worker/app-worker');
 
 /**
@@ -58,7 +57,6 @@ function install(options) {
     var worker = new FakeAppWorker(appSpec, endpoint, logFilePath, workerId,
       handler, options.onUpgrade);
     workers.push(worker);
-    // Must be a Q promise: Scheduler calls .invoke('getExit_p') on it.
     return worker.$listening_p.then(function() { return worker; });
   };
 
@@ -80,7 +78,7 @@ function install(options) {
 
     uninstall_p: function() {
       app_worker.launchWorker_p = original;
-      return Q.all(workers.map(function(w) { return w.destroy_p(); }));
+      return Promise.all(workers.map(function(w) { return w.destroy_p(); }));
     }
   };
 }
@@ -103,7 +101,7 @@ function FakeAppWorker(appSpec, endpoint, logFilePath, workerId, handler, onUpgr
   /** Sockets handed to onUpgrade, so that kill() can hang them up. */
   this.upgradedSockets = [];
 
-  this.$exit = Q.defer();
+  this.$exit = Promise.withResolvers<any>();
   this.$running = true;
 
   this.server = http.createServer(function(req, res) {
@@ -127,7 +125,7 @@ function FakeAppWorker(appSpec, endpoint, logFilePath, workerId, handler, onUpgr
     });
   }
 
-  this.$listening_p = Q.Promise(function(resolve, reject) {
+  this.$listening_p = new Promise<void>(function(resolve, reject) {
     self.server.once('error', reject);
     // TcpTransport picked this port by binding and immediately closing a probe
     // socket, so there is a small window in which someone else could take it.

@@ -24,7 +24,7 @@ import * as fs from "fs";
 import * as fs_promises from "fs/promises";
 import path = require("path");
 import bash = require("bash");
-import Q = require("q");
+import { ignoreFailure } from "../core/qutil";
 import split = require("split");
 import map = require("../core/map");
 import paths = require("../core/paths");
@@ -118,61 +118,57 @@ async function exists(path: string): Promise<boolean> {
  *   listen on.
  * @param {String} logFilePath - The file path to write stderr to.
  */
-export function launchWorker_p(
+export async function launchWorker_p(
   appSpec: AppSpec,
   pw: Passwd,
   endpoint: Endpoint,
   logFilePath: string,
   workerId: string
-): Q.Promise<AppWorker> {
+): Promise<AppWorker> {
   if (!pw)
-    return Q.reject(new Error("User " + appSpec.runAs + " does not exist"));
+    throw new Error("User " + appSpec.runAs + " does not exist");
 
   if (!pw.home)
-    return Q.reject(
-      new Error("User " + appSpec.runAs + " does not have a home directory")
+    throw new Error(
+      "User " + appSpec.runAs + " does not have a home directory"
     );
 
-  if (!appSpec.appDir) return Q.reject(new Error("No app directory specified"));
+  if (!appSpec.appDir) throw new Error("No app directory specified");
 
-  return Q.resolve(exists(appSpec.appDir)).then(async function (
-    exists
-  ): Promise<AppWorker> {
-    // TODO: does this need to be as user?
-    if (!exists) {
-      var err = new Error("App dir " + appSpec.appDir + " does not exist");
-      (err as any).code = "ENOTFOUND";
-      throw err;
-    }
+  // TODO: does this need to be as user?
+  if (!(await exists(appSpec.appDir))) {
+    var err = new Error("App dir " + appSpec.appDir + " does not exist");
+    (err as any).code = "ENOTFOUND";
+    throw err;
+  }
 
-    let logStream: fs.WriteStream | string;
-    if (appSpec.settings.readFilesAs) {
-      // In a home directory. This also returns a WriteStream.
-      logStream = await createHomeLogFile(
-        pw,
-        appSpec,
-        appSpec.settings.readFilesAs,
-        logFilePath
-      );
-    } else if (!appSpec.settings.logAsUser) {
-      logStream = await createLogFile(pw, appSpec, logFilePath);
-      // logStream is now a WriteStream; it is the responsibility of the
-      // AppWorker to close it, either on failure in the constructor or
-      // (if construction succeeds) when the worker process exits.
-    } else {
-      logStream = await createLogFileAsUser(pw, appSpec, logFilePath);
-    }
-
-    var worker = await createAppWorker(
+  let logStream: fs.WriteStream | string;
+  if (appSpec.settings.readFilesAs) {
+    // In a home directory. This also returns a WriteStream.
+    logStream = await createHomeLogFile(
+      pw,
       appSpec,
-      endpoint,
-      logStream,
-      workerId,
-      pw
+      appSpec.settings.readFilesAs,
+      logFilePath
     );
+  } else if (!appSpec.settings.logAsUser) {
+    logStream = await createLogFile(pw, appSpec, logFilePath);
+    // logStream is now a WriteStream; it is the responsibility of the
+    // AppWorker to close it, either on failure in the constructor or
+    // (if construction succeeds) when the worker process exits.
+  } else {
+    logStream = await createLogFileAsUser(pw, appSpec, logFilePath);
+  }
 
-    return worker;
-  });
+  var worker = await createAppWorker(
+    appSpec,
+    endpoint,
+    logStream,
+    workerId,
+    pw
+  );
+
+  return worker;
 }
 
 /**
@@ -453,7 +449,7 @@ async function createAppWorker(
       // worker process that it spawns as well
     });
 
-    const dfEnd = Q.defer<ExitStatus>();
+    const dfEnd = Promise.withResolvers<ExitStatus>();
     const appWorker = new AppWorker(dfEnd.promise, proc);
 
     try {
@@ -542,12 +538,12 @@ async function createAppWorker(
  *   to the worker proc to have it handle the logging itself.
  */
 class AppWorker {
-  $end: Q.Promise<ExitStatus>;
+  $end: Promise<ExitStatus>;
   $proc: child_process.ChildProcess;
   exited: boolean;
   pid: number | null;
 
-  constructor(end: Q.Promise<ExitStatus>, proc: child_process.ChildProcess) {
+  constructor(end: Promise<ExitStatus>, proc: child_process.ChildProcess) {
     this.$end = end;
     this.$proc = proc;
     this.exited = false;
@@ -561,7 +557,7 @@ class AppWorker {
    * terminated due to receipt of a signal, signal is the string
    * name of the signal, otherwise null.
    */
-  getExit_p(): Q.Promise<ExitStatus> {
+  getExit_p(): Promise<ExitStatus> {
     return this.$end;
   }
 
@@ -575,8 +571,7 @@ class AppWorker {
    * is still alive after a few seconds, we send SIGTERM.
    */
   kill(force = false) {
-    var exitPromise = this.getExit_p();
-    if (!exitPromise.isPending()) return;
+    if (this.exited) return;
 
     const signal = force ? "SIGTERM" : "SIGINT";
 
@@ -603,11 +598,11 @@ class AppWorker {
         }, 20000); // TODO: Should this be configurable?
       }
 
-      exitPromise
-        .then(function () {
+      ignoreFailure(
+        this.getExit_p().then(function () {
           clearTimeout(timerId);
         })
-        .eat();
+      );
     } catch (e) {
       logger.trace(`Failure sending ${signal}: ` + e);
     }

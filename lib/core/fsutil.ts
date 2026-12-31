@@ -11,7 +11,7 @@
  *
  */
 import fs = require('graceful-fs');
-import Q = require('q');
+import { promisify } from 'util';
 import readAsUser = require('./read-as-user');
 import userDb = require('./user-db');
 
@@ -32,20 +32,15 @@ export function directoryExistsSync(path: string) {
 /**
  * Returns true if the path exists, false if ENOENT, error otherwise.
  */
-export function exists_p(path: string) {
-  const defer = Q.defer<boolean>();
-  fs.access(path, err => {
-    if (err) {
-      if (err.code === "ENOENT") {
-        defer.resolve(false);
-      } else {
-        defer.reject(err);
-      }
-    } else {
-      defer.resolve(true);
-    }
-  });
-  return defer.promise;
+export async function exists_p(path: string) {
+  try {
+    await fs.promises.access(path);
+    return true;
+  } catch (err: any) {
+    if (err.code === "ENOENT")
+      return false;
+    throw err;
+  }
 }
 
 /**
@@ -68,106 +63,81 @@ export function exists_p(path: string) {
  *   can often write to the log folder, and could replace the log with a link
  *   to a file that only root can read.
  */
-export function safeTail_p(path: string | null | undefined, maxlen: number, readAs?: string, owner?: string) {
+export async function safeTail_p(path: string | null | undefined, maxlen: number, readAs?: string, owner?: string) {
   if (!path)
-    return Q.resolve('');
+    return '';
 
-  var defer = Q.defer<string>();
-
-  var encoding: BufferEncoding = 'utf8';
-
-  openForTail_p(path, readAs)
-  .then(function(fd) {
-    return Q.nfcall<fs.Stats>(fs.fstat, fd)
-    .then(function(stat) {
+  try {
+    var fd = await openForTail_p(path, readAs);
+    try {
+      var stat = await promisify(fs.fstat)(fd);
       if (stat.size > 0 && !readAs && owner)
-        return checkOwner_p(path, stat, owner).then(function() { return stat; });
-      return stat;
-    })
-    .then(function(stat) {
-      var len = stat.size;
-      if (len == 0)
-        return '';
-
-      var index = Math.max(0, len - maxlen);
-      var bytesToRead = len - index;
-      var buffer = Buffer.alloc(bytesToRead);
-
-      return Q.nfcall<any>(fs.read, fd, buffer, 0, bytesToRead, index)
-      .then(function(result) {
-        var pos = 0;
-        // Skip UTF-8 continuation bytes
-        while (pos < result[0] && buffer.readUInt8(pos) >= 0x80) {
-          pos++;
-        }
-        var str = buffer.toString(encoding, pos, result[0]);
-        if (index != 0) {
-          str = str.substring(str.indexOf('\n') + 1, str.length);
-        }
-        return str;
-      });
-    })
-    .fin(function() {
+        await checkOwner_p(path, stat, owner);
+      return await readTail_p(fd, stat.size, maxlen);
+    } finally {
       fs.close(fd, function(err) {
         if (err)
           logger.error("Couldn't close safeTail_p fd: " + err.message);
       });
-    });
-  })
-  .then(
-    function(val) {
-      defer.resolve(val);
-    },
-    function(err) {
-      if (!err.code || err.code !== "ENOENT") {
-        logger.error(err);
-      }
-      defer.resolve('');
     }
-  )
-  .done();
+  } catch (err: any) {
+    if (!err.code || err.code !== "ENOENT") {
+      logger.error(err);
+    }
+    return '';
+  }
+}
 
-  return defer.promise;
+async function readTail_p(fd: number, len: number, maxlen: number) {
+  if (len == 0)
+    return '';
+
+  var index = Math.max(0, len - maxlen);
+  var bytesToRead = len - index;
+  var buffer = Buffer.alloc(bytesToRead);
+
+  var { bytesRead } = await promisify(fs.read)(fd, buffer, 0, bytesToRead, index);
+  var pos = 0;
+  // Skip UTF-8 continuation bytes
+  while (pos < bytesRead && buffer.readUInt8(pos) >= 0x80) {
+    pos++;
+  }
+  var str = buffer.toString('utf8', pos, bytesRead);
+  if (index != 0) {
+    str = str.substring(str.indexOf('\n') + 1, str.length);
+  }
+  return str;
 }
 
 // Rejects unless `owner` owns the open file that `stat` describes.
-function checkOwner_p(path: string, stat: fs.Stats, owner: string) {
-  return Q(userDb.lookupUser_p(owner))
-  .then(function(pw) {
-    if (!pw || stat.uid !== pw.uid)
-      throw new Error('Refused to read ' + path + ': not owned by ' + owner);
-  });
+async function checkOwner_p(path: string, stat: fs.Stats, owner: string) {
+  var pw = await userDb.lookupUser_p(owner);
+  if (!pw || stat.uid !== pw.uid)
+    throw new Error('Refused to read ' + path + ': not owned by ' + owner);
 }
 
 // Resolves to a descriptor for reading `path`; with `readAs`'s permissions if
 // given.
-function openForTail_p(path: string, readAs?: string): Q.Promise<number> {
+async function openForTail_p(path: string, readAs?: string) {
   if (!readAs) {
     // O_NOFOLLOW: a log is never a symlink, and just opening what a planted
     // one leads to, such as a device, can have an effect.
     // O_NONBLOCK: don't wait forever if the path is a FIFO.
-    return Q.nfcall<number>(fs.open, path, fs.constants.O_RDONLY |
+    return promisify(fs.open)(path, fs.constants.O_RDONLY |
       fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
   }
 
-  return Q(readAsUser.lookupFileUser(readAs))
-  .then(function(user) {
-    if (!user)
-      throw new Error('No such user: ' + readAs);
-    return readAsUser.openFileAsUser(user, path);
-  })
-  .then(function(opened) {
-    return opened.fd;
-  });
+  var user = await readAsUser.lookupFileUser(readAs);
+  if (!user)
+    throw new Error('No such user: ' + readAs);
+  return (await readAsUser.openFileAsUser(user, path)).fd;
 }
 
-export function safeStat_p(path: string) {
-  var deferred = Q.defer<fs.Stats | null>();
-  fs.stat(path, function(err, stat) {
-    if (err)
-      deferred.resolve(null);
-    else
-      deferred.resolve(stat);
-  })
-  return deferred.promise;
+/** Resolves to null if there is no such file, or it can't be looked at. */
+export async function safeStat_p(path: string) {
+  try {
+    return await fs.promises.stat(path);
+  } catch (err) {
+    return null;
+  }
 }
